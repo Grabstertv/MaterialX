@@ -250,7 +250,7 @@ fun PostMenu(post: Post) {
                     confirm = null
                     container.appScope.launch {
                         runCatching { container.repo.deletePost(post.id) }
-                            .onSuccess { nav.showMessage("Post deleted") }
+                            .onSuccess { container.deletedPosts.value = container.deletedPosts.value + post.id; nav.showMessage("Post deleted") }
                             .onFailure { nav.showMessage("Couldn't delete the post") }
                     }
                 }) { Text("Delete", color = MaterialTheme.colorScheme.error) }

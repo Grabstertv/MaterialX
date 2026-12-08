@@ -153,6 +153,7 @@ fun ComposeSheet(controller: ComposeController) {
                 }
                 container.repo.createPost(body, request.replyTo?.id, request.quote?.let { it.url() }, ids, long)
             }.onSuccess { post ->
+                container.createdPosts.tryEmit(post to request.replyTo?.id)
                 nav.showMessage(
                     when { request.replyTo != null -> "Reply posted"; request.quote != null -> "Quote posted"; else -> "Posted" },
                     action = post?.let { p -> "View" to { nav.open(PostKey(p.id)) } },

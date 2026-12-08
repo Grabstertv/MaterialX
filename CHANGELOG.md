@@ -5,6 +5,15 @@ User-facing changes only. Newest first.
 ## 0.1.0 (unreleased)
 
 ### Latest
+- **Writing posts:** the Post button, Reply and Quote open a composer.
+  - It has a character ring and up to four photos (or one video or GIF) with alt text.
+  - If you leave with unsent text, it asks first.
+  - Posting continues in the background, with a View button when done.
+  - A thread you're viewing refreshes to show your reply.
+- **Post menu:**
+  - Delete your own posts, with confirmation; they disappear everywhere at once.
+  - Mute or block the author, with Undo.
+  - Report on x.com.
 - **Notifications:** mentions, replies, likes, reposts and new followers arrive as system notifications, checked every 15 minutes. Tap one to open it. Settings → Notifications turns them off.
 - **Notifications tab:** shows an unread badge.
 - **Chat and Grok:** stay loaded when you switch tabs, so coming back is instant. The navigation bar stays put on these pages.
