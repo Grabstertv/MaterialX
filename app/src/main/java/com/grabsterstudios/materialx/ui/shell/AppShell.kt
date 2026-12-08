@@ -205,6 +205,8 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
     val stacks: Map<Tab, NavBackStack<NavKey>> = Tab.entries.associateWith { rememberNavBackStack(it.root) }
     val stack = stacks.getValue(tab)
     var barVisible by remember { mutableStateOf(true) }
+    // The compose button comes back whenever the screen changes (it only tucks away while scrolling).
+    LaunchedEffect(tab, stacks.getValue(tab).size) { barVisible = true }
 
     LaunchedEffect(Unit) {
         runCatching { container.repo.viewer() }

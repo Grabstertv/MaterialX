@@ -32,7 +32,7 @@ fun AltTextSheet(alt: String, onDismiss: () -> Unit) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
             Text("Image description", style = MaterialTheme.typography.titleLargeEmphasized)
             Spacer(Modifier.padding(top = 12.dp))
-            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.weight(1f, fill = false).heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
                 Text(alt, style = MaterialTheme.typography.bodyLarge)
             }
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
