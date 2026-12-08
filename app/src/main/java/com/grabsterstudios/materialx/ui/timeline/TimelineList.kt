@@ -1,0 +1,285 @@
+package com.grabsterstudios.materialx.ui.timeline
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.grabsterstudios.materialx.LocalAppContainer
+import com.grabsterstudios.materialx.model.Post
+import com.grabsterstudios.materialx.model.TimelineItem
+import com.grabsterstudios.materialx.model.User
+import com.grabsterstudios.materialx.ui.nav.LocalNavigator
+import com.grabsterstudios.materialx.ui.nav.PostKey
+import com.grabsterstudios.materialx.ui.nav.ProfileKey
+import com.grabsterstudios.materialx.ui.nav.SearchKey
+import com.grabsterstudios.materialx.ui.post.Avatar
+import com.grabsterstudios.materialx.ui.post.PostCard
+import com.grabsterstudios.materialx.ui.post.VerifiedBadge
+import com.grabsterstudios.materialx.ui.post.CardPosition
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.Surface
+import androidx.compose.material3.toShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import kotlinx.coroutines.flow.distinctUntilChanged
+
+/**
+ * Renders a [TimelineViewModel] state: pull-to-refresh with the expressive indicator, infinite
+ * scroll, inline errors with retry. [header] goes above the items (profile header, tabs...).
+ * [focal] marks the post a detail screen is about, so its ancestors get thread connectors.
+ */
+@Composable
+fun TimelineList(
+    vm: TimelineViewModel,
+    listState: LazyListState,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(),
+    refreshable: Boolean = true,
+    focal: String? = null,
+    focalContent: (@Composable (Post, CardPosition) -> Unit)? = null,
+    emptyText: String = "Nothing to see here yet.",
+    header: (LazyListScope.() -> Unit)? = null,
+) {
+    val s by vm.state.collectAsState()
+
+    LaunchedEffect(listState, vm) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 6
+        }.distinctUntilChanged().collect { nearEnd -> if (nearEnd) vm.loadMore() }
+    }
+
+    val list = @Composable {
+        LazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.Top) {
+            header?.invoke(this)
+            when {
+                s.initialLoading -> item("loading") { CenterBox { LoadingIndicator() } }
+                s.items.isEmpty() && s.error != null -> item("error") { ErrorBox(s.error!!) { vm.retry() } }
+                s.items.isEmpty() -> item("empty") {
+                    CenterBox { Text(emptyText, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center) }
+                }
+            }
+            val focalIndex = focal?.let { id -> s.items.indexOfFirst { it is TimelineItem.PostItem && it.post.id == id } } ?: -1
+            itemsIndexed(s.items, key = { _, it -> it.key }, contentType = { _, it -> it::class }) { i, item ->
+                Box(Modifier.animateItem(fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec())) {
+                    TimelineRow(item, isAncestor = i < focalIndex, firstAncestor = i == 0, isFocal = i == focalIndex, hasAncestors = focalIndex > 0, focalContent = focalContent)
+                }
+            }
+            if (s.items.isNotEmpty()) {
+                when {
+                    s.appending -> item("append") { Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { LoadingIndicator() } }
+                    s.error != null -> item("append-error") {
+                        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(s.error!!, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            OutlinedButton(onClick = { vm.retry() }) { Text("Retry") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (refreshable) {
+        PullToRefreshBox(isRefreshing = s.refreshing, onRefresh = { vm.refresh() }, modifier = modifier) { list() }
+    } else Box(modifier) { list() }
+}
+
+@Composable
+private fun TimelineRow(
+    item: TimelineItem, isAncestor: Boolean, firstAncestor: Boolean, isFocal: Boolean, hasAncestors: Boolean,
+    focalContent: (@Composable (Post, CardPosition) -> Unit)?,
+) {
+    when (item) {
+        is TimelineItem.PostItem -> when {
+            isFocal && focalContent != null -> focalContent(item.post, if (hasAncestors) CardPosition.Last else CardPosition.Single)
+            isAncestor -> PostCard(item.post, position = if (firstAncestor) CardPosition.First else CardPosition.Middle)
+            else -> PostCard(item.post, socialContext = item.socialContext)
+        }
+        // A reply chain is one connected group of cards.
+        is TimelineItem.Thread -> Column {
+            item.posts.forEachIndexed { i, p ->
+                val pos = when {
+                    item.posts.size == 1 -> CardPosition.Single
+                    i == 0 -> CardPosition.First
+                    i == item.posts.lastIndex -> CardPosition.Last
+                    else -> CardPosition.Middle
+                }
+                PostCard(p, position = pos)
+            }
+        }
+        is TimelineItem.UserItem -> UserRow(item.user)
+        is TimelineItem.Trend -> TrendRow(item)
+        is TimelineItem.Notification -> NotificationRow(item)
+        is TimelineItem.CommunityItem -> com.grabsterstudios.materialx.ui.communities.CommunityRow(item.community)
+        is TimelineItem.Unsupported -> Unit
+    }
+}
+
+@Composable
+fun UserRow(user: User, modifier: Modifier = Modifier) {
+    val nav = LocalNavigator.current
+    Surface(
+        onClick = { nav.open(ProfileKey(user.handle)) },
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(user, 52.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(user.name, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    VerifiedBadge(user.verification)
+                }
+                Text("@${user.handle}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+                user.bio?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            FollowButton(user)
+        }
+    }
+}
+
+/** Follow / Following toggle with optimistic state shared app-wide; morphs shape when toggled. */
+@Composable
+fun FollowButton(user: User, modifier: Modifier = Modifier) {
+    val interactions = LocalAppContainer.current.interactions
+    val follows by interactions.follows.collectAsState()
+    val following = follows[user.id] ?: user.following
+    androidx.compose.material3.ToggleButton(
+        checked = following,
+        onCheckedChange = { interactions.toggleFollow(user) },
+        // "Follow" is the call to action (filled primary); "Following" settles into a tonal, squarer chip.
+        colors = androidx.compose.material3.ToggleButtonDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+            checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ),
+        modifier = modifier.heightIn(min = 40.dp),
+    ) { Text(if (following) "Following" else if (user.followedBy) "Follow back" else "Follow") }
+}
+
+@Composable
+private fun TrendRow(t: TimelineItem.Trend) {
+    val nav = LocalNavigator.current
+    Surface(
+        onClick = { nav.open(SearchKey(t.name)) },
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
+            t.context?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Text(t.name, style = MaterialTheme.typography.titleMediumEmphasized)
+            t.postCount?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+    }
+}
+
+/** Notification cards lead with a playful shaped badge (heart cookie, repost clover, follow sun...). */
+@Composable
+private fun NotificationRow(n: TimelineItem.Notification) {
+    val nav = LocalNavigator.current
+    val scheme = MaterialTheme.colorScheme
+    data class Badge(val icon: ImageVector, val shape: androidx.compose.ui.graphics.Shape, val bg: Color, val fg: Color)
+    val badge = when {
+        n.icon?.contains("heart") == true -> Badge(Icons.Filled.Favorite, MaterialShapes.Cookie9Sided.toShape(), scheme.tertiaryContainer, scheme.onTertiaryContainer)
+        n.icon?.contains("retweet") == true -> Badge(Icons.Filled.Repeat, MaterialShapes.Clover4Leaf.toShape(), scheme.secondaryContainer, scheme.onSecondaryContainer)
+        n.icon?.contains("person") == true -> Badge(Icons.Filled.Person, MaterialShapes.Sunny.toShape(), scheme.primaryContainer, scheme.onPrimaryContainer)
+        n.icon?.contains("star") == true || n.icon?.contains("milestone") == true ->
+            Badge(Icons.Filled.Star, MaterialShapes.SoftBurst.toShape(), scheme.tertiary, scheme.onTertiary)
+        else -> Badge(Icons.Filled.Notifications, MaterialShapes.Pentagon.toShape(), scheme.surfaceContainerHighest, scheme.onSurface)
+    }
+    Surface(
+        onClick = { n.post?.let { nav.open(PostKey(it.id)) } ?: n.users.firstOrNull()?.let { nav.open(ProfileKey(it.handle)) } },
+        shape = MaterialTheme.shapes.extraLarge,
+        color = scheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        Row(Modifier.padding(16.dp)) {
+            Box(Modifier.size(44.dp).clip(badge.shape).background(badge.bg), contentAlignment = Alignment.Center) {
+                Icon(badge.icon, null, tint = badge.fg, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                if (n.users.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
+                        n.users.take(6).forEach { Avatar(it, 32.dp, Modifier.border(2.dp, scheme.surfaceContainer, CircleShape)) }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                Text(n.text, style = MaterialTheme.typography.titleSmall)
+                n.post?.let {
+                    Text(
+                        it.text, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
+                        maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CenterBox(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxWidth().padding(vertical = 64.dp, horizontal = 32.dp), Alignment.Center) { content() }
+}
+
+@Composable
+private fun ErrorBox(message: String, onRetry: () -> Unit) {
+    CenterBox {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Outlined.ErrorOutline, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.error)
+            Text(message, textAlign = TextAlign.Center)
+            Button(onClick = onRetry) { Text("Retry") }
+        }
+    }
+}

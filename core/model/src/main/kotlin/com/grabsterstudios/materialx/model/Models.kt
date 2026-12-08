@@ -1,0 +1,165 @@
+package com.grabsterstudios.materialx.model
+
+import kotlinx.serialization.Serializable
+
+/** A user/account as shown in the UI. */
+@Serializable
+data class User(
+    val id: String,
+    val handle: String,
+    val name: String,
+    val avatarUrl: String? = null,
+    val bannerUrl: String? = null,
+    val bio: String? = null,
+    val location: String? = null,
+    val url: String? = null,
+    val followersCount: Long = 0,
+    val followingCount: Long = 0,
+    val postsCount: Long = 0,
+    val verification: Verification = Verification.None,
+    val isProtected: Boolean = false,
+    val following: Boolean = false,
+    val followedBy: Boolean = false,
+    val createdAt: String? = null,
+    val affiliateBadgeUrl: String? = null,
+)
+
+enum class Verification { None, Blue, Business, Government }
+
+/** An X Community. [role] is X's wire value: NonMember, Member, Moderator or Admin. */
+data class Community(
+    val id: String,
+    val name: String,
+    val description: String? = null,
+    val memberCount: Long = 0,
+    val isMember: Boolean = false,
+    val role: String? = null,
+    /** "Open", or a restricted policy where joining needs a moderator's approval. */
+    val joinPolicy: String? = null,
+    val bannerUrl: String? = null,
+    val facepile: List<String> = emptyList(),
+    val rules: List<CommunityRule> = emptyList(),
+    val topic: String? = null,
+    val createdAtMs: Long? = null,
+) {
+    val isOpen: Boolean get() = joinPolicy == null || joinPolicy == "Open"
+    val isModerator: Boolean get() = role == "Moderator" || role == "Admin"
+}
+
+data class CommunityRule(val name: String, val description: String? = null)
+
+@Serializable
+data class Media(
+    val type: MediaType,
+    val url: String,
+    val previewUrl: String,
+    val width: Int,
+    val height: Int,
+    val altText: String? = null,
+    /** Best playable variant (mp4 or HLS) for video and GIF. */
+    val videoUrl: String? = null,
+    val durationMs: Long? = null,
+)
+
+enum class MediaType { Photo, Video, Gif }
+
+@Serializable
+data class Poll(
+    val options: List<PollOption>,
+    val endsAt: String? = null,
+    val closed: Boolean = false,
+    val totalVotes: Long = 0,
+)
+
+@Serializable
+data class PollOption(val label: String, val votes: Long)
+
+@Serializable
+data class LinkCard(
+    val url: String,
+    val title: String?,
+    val description: String?,
+    val domain: String?,
+    val imageUrl: String?,
+    val large: Boolean,
+)
+
+/** A post (tweet). Reposts wrap the original in [repostOf]. */
+@Serializable
+data class Post(
+    val id: String,
+    val author: User,
+    val text: String,
+    val createdAt: String,
+    val replyCount: Long = 0,
+    val repostCount: Long = 0,
+    val likeCount: Long = 0,
+    val quoteCount: Long = 0,
+    val bookmarkCount: Long = 0,
+    val viewCount: Long? = null,
+    val liked: Boolean = false,
+    val reposted: Boolean = false,
+    val bookmarked: Boolean = false,
+    val media: List<Media> = emptyList(),
+    val quoted: Post? = null,
+    val repostOf: Post? = null,
+    val poll: Poll? = null,
+    val card: LinkCard? = null,
+    val inReplyToHandle: String? = null,
+    val conversationId: String? = null,
+    val communityNote: String? = null,
+    val isEdited: Boolean = false,
+    val lang: String? = null,
+    val promoted: Boolean = false,
+    val sensitive: Boolean = false,
+)
+
+/** One row in a timeline, after parsing and filtering. */
+sealed interface TimelineItem {
+    val key: String
+
+    data class PostItem(override val key: String, val post: Post, val socialContext: String? = null) : TimelineItem
+
+    /** A reply chain shown together (home conversation module / thread). */
+    data class Thread(override val key: String, val posts: List<Post>) : TimelineItem
+
+    /** [moduleKind] is e.g. "who-to-follow" when the user came from an inserted module. */
+    data class UserItem(
+        override val key: String,
+        val user: User,
+        val promoted: Boolean = false,
+        val moduleKind: String? = null,
+    ) : TimelineItem
+
+    data class Trend(
+        override val key: String,
+        val name: String,
+        val context: String?,
+        val postCount: String?,
+        val promoted: Boolean = false,
+    ) : TimelineItem
+
+    /** A community card (Explore, your memberships). */
+    data class CommunityItem(override val key: String, val community: Community) : TimelineItem
+
+    /** An inserted module we don't render natively yet (sports carousel, upsell…), kept so filters can count it. */
+    data class Unsupported(override val key: String, val kind: String) : TimelineItem
+
+    data class Notification(
+        override val key: String,
+        val icon: String?,
+        val text: String,
+        val users: List<User>,
+        val post: Post? = null,
+        val timestamp: String? = null,
+    ) : TimelineItem
+}
+
+/** A page of timeline items plus the cursors to page further. */
+data class TimelinePage(
+    val items: List<TimelineItem>,
+    val topCursor: String?,
+    val bottomCursor: String?,
+    /** Entries removed by the ad blocker / filters, for the stats counter. */
+    val blockedCount: Int = 0,
+)

@@ -1,0 +1,78 @@
+package com.grabsterstudios.materialx.data
+
+import com.grabsterstudios.materialx.model.Post
+import com.grabsterstudios.materialx.model.User
+import com.grabsterstudios.materialx.network.XRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/**
+ * App-wide optimistic state for likes, reposts, bookmarks and follows, so a change made on one
+ * screen shows on every other screen at once. Failed calls roll back and emit a message.
+ */
+class PostInteractions(private val repo: XRepository, private val scope: CoroutineScope) {
+
+    data class PostState(
+        val liked: Boolean, val likeCount: Long,
+        val reposted: Boolean, val repostCount: Long,
+        val bookmarked: Boolean, val bookmarkCount: Long,
+    )
+
+    private val _posts = MutableStateFlow<Map<String, PostState>>(emptyMap())
+    val posts: StateFlow<Map<String, PostState>> = _posts
+
+    private val _follows = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    val follows: StateFlow<Map<String, Boolean>> = _follows
+
+    /** Optimistic state belongs to one account: drop it when switching. */
+    fun reset() { _posts.value = emptyMap(); _follows.value = emptyMap() }
+
+    private val _errors = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val errors: SharedFlow<String> = _errors
+
+    fun stateOf(post: Post): PostState = _posts.value[post.id] ?: PostState(
+        post.liked, post.likeCount, post.reposted, post.repostCount, post.bookmarked, post.bookmarkCount,
+    )
+
+    fun toggleLike(post: Post) = mutate(post, "like", { it.copy(liked = !it.liked, likeCount = it.likeCount + if (it.liked) -1 else 1) }) {
+        repo.setLiked(post, it.liked)
+    }
+
+    fun toggleRepost(post: Post) = mutate(post, "repost", { it.copy(reposted = !it.reposted, repostCount = it.repostCount + if (it.reposted) -1 else 1) }) {
+        repo.setReposted(post, it.reposted)
+    }
+
+    fun toggleBookmark(post: Post) = mutate(post, "bookmark", { it.copy(bookmarked = !it.bookmarked, bookmarkCount = it.bookmarkCount + if (it.bookmarked) -1 else 1) }) {
+        repo.setBookmarked(post, it.bookmarked)
+    }
+
+    fun isFollowing(user: User): Boolean = _follows.value[user.id] ?: user.following
+
+    fun toggleFollow(user: User) {
+        val before = isFollowing(user)
+        _follows.update { it + (user.id to !before) }
+        scope.launch {
+            runCatching { repo.setFollowing(user, !before) }.onFailure {
+                _follows.update { m -> m + (user.id to before) }
+                _errors.tryEmit("Couldn't ${if (before) "unfollow" else "follow"} @${user.handle}")
+            }
+        }
+    }
+
+    private fun mutate(post: Post, what: String, change: (PostState) -> PostState, call: suspend (PostState) -> Unit) {
+        val before = stateOf(post)
+        val after = change(before)
+        _posts.update { it + (post.id to after) }
+        scope.launch {
+            runCatching { call(after) }.onFailure {
+                _posts.update { m -> m + (post.id to before) }
+                _errors.tryEmit("Couldn't update $what. Try again.")
+            }
+        }
+    }
+}
