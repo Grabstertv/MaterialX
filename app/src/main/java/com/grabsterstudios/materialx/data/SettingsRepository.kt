@@ -32,6 +32,8 @@ class SettingsRepository(private val context: Context) {
         val expressive = booleanPreferencesKey("theme_expressive")
         val filters = stringPreferencesKey("filters_json")
         val tabs = stringPreferencesKey("nav_items")
+        val cleanLinks = booleanPreferencesKey("privacy_clean_links")
+        val blockTrackers = booleanPreferencesKey("privacy_block_trackers")
     }
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -44,6 +46,18 @@ class SettingsRepository(private val context: Context) {
 
     /** Navigation bar destinations in order (see [Tab.DEFAULT_TABS]). */
     val tabs: Flow<List<Tab>> = context.dataStore.data.map { p -> parseTabs(p[K.tabs]) }
+
+    val privacy: Flow<PrivacySettings> = context.dataStore.data.map { p ->
+        PrivacySettings(cleanLinks = p[K.cleanLinks] ?: true, blockTrackers = p[K.blockTrackers] ?: true)
+    }
+
+    suspend fun updatePrivacy(transform: (PrivacySettings) -> PrivacySettings) {
+        context.dataStore.edit { p ->
+            val t = transform(PrivacySettings(cleanLinks = p[K.cleanLinks] ?: true, blockTrackers = p[K.blockTrackers] ?: true))
+            p[K.cleanLinks] = t.cleanLinks
+            p[K.blockTrackers] = t.blockTrackers
+        }
+    }
 
     suspend fun setTabs(tabs: List<Tab>) {
         context.dataStore.edit { p -> p[K.tabs] = tabs.joinToString(",") { it.name } }
@@ -90,3 +104,11 @@ class SettingsRepository(private val context: Context) {
         )
     }
 }
+
+/** Privacy features, both on by default. */
+data class PrivacySettings(
+    /** Strip tracking parameters from links you copy, share or open. */
+    val cleanLinks: Boolean = true,
+    /** Block X's telemetry and ad trackers in web pages. */
+    val blockTrackers: Boolean = true,
+)

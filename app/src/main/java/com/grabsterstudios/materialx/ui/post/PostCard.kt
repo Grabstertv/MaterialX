@@ -78,6 +78,7 @@ fun PostCard(
 ) {
     val nav = LocalNavigator.current
     val shown = post.repostOf ?: post
+    remember(shown.id) { PostCache.put(shown) }
     val role = com.grabsterstudios.materialx.ui.nav.LocalPaneRole.current
     val selected = role == com.grabsterstudios.materialx.ui.nav.PaneRole.List && com.grabsterstudios.materialx.ui.nav.LocalSelectedPostId.current == shown.id
     val interaction = remember { MutableInteractionSource() }

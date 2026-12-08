@@ -36,6 +36,8 @@ class XApiClient(
     private val configStore: WebConfigStore,
     private val sessionStore: SessionStore,
     private val language: () -> String = { java.util.Locale.getDefault().language.ifEmpty { "en" } },
+    /** Debug log sink (timings, retries); the app wires it to logcat. */
+    private val logger: (String) -> Unit = {},
 ) {
     private val configMutex = Mutex()
     @Volatile private var config: WebConfig? = null
@@ -53,9 +55,12 @@ class XApiClient(
 
     /** Loads cached config, or discovers it. Forces a fresh discovery when [force]. */
     suspend fun ensureConfig(force: Boolean = false): WebConfig = configMutex.withLock {
-        val current = config ?: configStore.load()
-        // Configs saved before unnamed chunks were mapped (D22) can't find lazy community ops: refresh them.
-        val stale = current != null && current.chunks.keys.none { it.all(Char::isDigit) }
+        val inMemory = config
+        val current = inMemory ?: configStore.load()
+        // Configs saved before unnamed chunks were mapped (D22) can't find lazy community ops: refresh
+        // them. Only checked for a config read from disk: a fresh discovery that happens to have no
+        // numeric chunks must not trigger a full rediscovery on every request.
+        val stale = inMemory == null && current != null && current.chunks.keys.none { it.all(Char::isDigit) }
         val cfg = if (current == null || force || stale) {
             discovery.discover(session(), current).also { configStore.save(it) }
         } else current
@@ -91,18 +96,19 @@ class XApiClient(
 
     /** GraphQL query (GET). Returns the `data` object. */
     suspend fun query(op: String, variables: JsonObject, fieldToggles: Map<String, Boolean> = emptyMap()): JsonObject =
-        graphql(op, variables, fieldToggles, post = false)
+        graphql(op, variables, fieldToggles, post = false, retry = true)
 
     /** GraphQL mutation, or a query the web client sends as POST (e.g. HomeTimeline). */
-    suspend fun mutate(op: String, variables: JsonObject): JsonObject = graphql(op, variables, emptyMap(), post = true)
+    suspend fun mutate(op: String, variables: JsonObject): JsonObject = graphql(op, variables, emptyMap(), post = true, retry = false)
 
-    suspend fun postQuery(op: String, variables: JsonObject): JsonObject = graphql(op, variables, emptyMap(), post = true)
+    suspend fun postQuery(op: String, variables: JsonObject): JsonObject = graphql(op, variables, emptyMap(), post = true, retry = true)
 
     private suspend fun graphql(
         op: String,
         variables: JsonObject,
         fieldToggles: Map<String, Boolean>,
         post: Boolean,
+        retry: Boolean,
         retried: Boolean = false,
     ): JsonObject {
         val (cfg, info) = operation(op)
@@ -112,7 +118,8 @@ class XApiClient(
             fieldToggles.forEach { (k, v) -> put(k, v) }
         }
         val path = "/i/api/graphql/${info.queryId}/$op"
-        val request = if (post) {
+        // Built fresh per attempt: every request needs its own transaction id.
+        suspend fun request() = if (post) {
             val body = buildJsonObject {
                 put("variables", variables)
                 if (info.features.isNotEmpty()) put("features", features)
@@ -129,16 +136,42 @@ class XApiClient(
             baseRequest(path, "GET", cfg).url(url).get().build()
         }
         return try {
-            execute(request).let { json.parseToJsonElement(it).jsonObject }.also { checkGraphqlErrors(it) }["data"]
+            // Mutations aren't retried: a timed-out write may have gone through.
+            val body = if (retry) withTransientRetry(op) { execute(request()) } else execute(request())
+            body.let { json.parseToJsonElement(it).jsonObject }.also { checkGraphqlErrors(it) }["data"]
                 ?.jsonObject ?: JsonObject(emptyMap())
         } catch (e: XApiException) {
             // Stale queryId / feature set after a web deploy → rediscover once and retry.
             if (!retried && e.code in setOf(400, 404, 422)) {
                 ensureConfig(force = true)
-                graphql(op, variables, fieldToggles, post, retried = true)
+                graphql(op, variables, fieldToggles, post, retry, retried = true)
             } else throw e
         }
     }
+
+    /**
+     * X's edge answers heavy reads (TweetDetail especially) with Cloudflare 52x / 5xx or a stalled
+     * connection now and then; a quick retry almost always succeeds. Two retries, jittered backoff.
+     */
+    private suspend fun <T> withTransientRetry(op: String, block: suspend () -> T): T {
+        var attempt = 0
+        while (true) {
+            val started = System.nanoTime()
+            try {
+                return block().also { log("$op ok in ${(System.nanoTime() - started) / 1_000_000} ms (attempt ${attempt + 1})") }
+            } catch (e: Exception) {
+                val transient = (e is XApiException && isTransient(e.code)) || e is java.io.InterruptedIOException || e is java.net.SocketException
+                log("$op failed in ${(System.nanoTime() - started) / 1_000_000} ms: ${e.message}")
+                if (!transient || attempt >= MAX_RETRIES) throw e
+                kotlinx.coroutines.delay(BACKOFF_MS[attempt] + (0..250).random())
+                attempt++
+            }
+        }
+    }
+
+    private fun isTransient(code: Int) = code == 500 || code in 502..504 || code in 520..524
+
+    private fun log(msg: String) = logger(msg)
 
     /** Legacy REST v1.1 form POST (follow, mute, block…). */
     suspend fun restPost(path: String, form: Map<String, String>): JsonElement {
@@ -210,6 +243,8 @@ class XApiClient(
 
     companion object {
         private val JSON_TYPE = "application/json".toMediaType()
+        private const val MAX_RETRIES = 2
+        private val BACKOFF_MS = longArrayOf(500, 1500)
     }
 }
 
