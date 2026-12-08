@@ -46,6 +46,7 @@ import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Share
@@ -170,14 +171,26 @@ fun PostHeader(post: Post, modifier: Modifier = Modifier, avatar: Dp = 44.dp, sh
                 )
                 VerifiedBadge(post.author.verification)
             }
-            Text(
-                "@${post.author.handle} · ${relativeTime(post.createdAt)}",
-                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "@${post.author.handle} · ${relativeTime(post.createdAt)}",
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                )
+                SlopLabel(post, Modifier.padding(start = 6.dp))
+            }
         }
         if (showMenu) PostMenu(post)
     }
+}
+
+/** The post's Zero Slop label (when that's on), opening the Zero Slop sheet. */
+@Composable
+fun SlopLabel(post: Post, modifier: Modifier = Modifier) {
+    val info = com.grabsterstudios.materialx.ui.slop.rememberSlopInfo(post) ?: return
+    val top = info.top ?: return
+    val sheet = com.grabsterstudios.materialx.ui.slop.LocalSlopSheet.current
+    com.grabsterstudios.materialx.ui.slop.SlopPill(top.label, top.tone, { sheet.target = com.grabsterstudios.materialx.ui.slop.SlopTarget.OfPost(post) }, modifier)
 }
 
 @Composable
@@ -235,6 +248,13 @@ fun PostMenu(post: Post) {
                     text = { Text("Block @${author.handle}") }, leadingIcon = { Icon(Icons.Outlined.Block, null) },
                     onClick = { open = false; confirm = Confirm.Block },
                 )
+                if (container.zeroSlopSettings.collectAsState().value.enabled) {
+                    val sheet = com.grabsterstudios.materialx.ui.slop.LocalSlopSheet.current
+                    DropdownMenuItem(
+                        text = { Text("Zero Slop…") }, leadingIcon = { Icon(Icons.Outlined.SmartToy, null) },
+                        onClick = { open = false; sheet.target = com.grabsterstudios.materialx.ui.slop.SlopTarget.OfPost(post.repostOf ?: post) },
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text("Report post") }, leadingIcon = { Icon(Icons.Outlined.Flag, null) },
                     // X's report flow is a guided web form: open the post on x.com, where its menu has Report.
@@ -508,9 +528,9 @@ fun QuoteCard(post: Post, modifier: Modifier = Modifier) {
         Column(Modifier.padding(vertical = 12.dp)) {
             PostHeader(post, Modifier.padding(horizontal = 12.dp), avatar = 28.dp, showMenu = false)
             if (post.text.isNotBlank()) {
-                Text(
-                    post.text, style = MaterialTheme.typography.bodyMedium, maxLines = 6, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp),
+                com.grabsterstudios.materialx.ui.common.RichText(
+                    post.text, nav, style = MaterialTheme.typography.bodyMedium, maxLines = 6,
+                    modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp), styles = post.styles, bait = true,
                 )
             }
             if (post.media.isNotEmpty()) {

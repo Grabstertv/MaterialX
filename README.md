@@ -7,12 +7,13 @@ MaterialX draws every main screen natively in Jetpack Compose and talks to the s
 > Status: early development. See [`CHANGELOG.md`](CHANGELOG.md) for what's new.
 
 ## Highlights
-- **Material 3 Expressive throughout:** spring motion, shape morphs, button groups, floating toolbars, and the Allo typeface (Round or Sharp).
+- **Material 3 Expressive throughout:** spring motion, shape morphs, predictive back, and the Allo typeface (Round or Sharp).
 - **Your colours:** wallpaper colours, any custom colour, or the classic X and Twitter looks, with pure-black dark mode.
-- **Made for foldables:** on a wide screen the list and the post you open sit side by side, and the divider can be dragged. On the cover screen, a compact floating toolbar.
-- **Timelines, threads, profiles, search, notifications and communities,** all native. Post, reply, quote and write whole threads with photos, video and alt text.
+- **Made for foldables:** on a wide screen the list and the post you open sit side by side, and the divider can be dragged. On the cover screen, a regular bottom navigation bar.
+- **Timelines, threads, profiles, search, notifications and communities,** all native. Post, reply, quote and write whole threads with photos, video (or straight from the camera), alt text and, for Premium, bold and italic.
 - **Privacy:** tracking parameters are stripped from links you copy or open, and X's telemetry is blocked in web pages.
 - **Ad blocking:** promoted posts, muted words and accounts are filtered out.
+- **Zero Slop (optional):** labels from the [Zero Slop](https://github.com/woodrock/zero-slop) community registry flag slop factories, AI-heavy accounts and AI-generated posts and images. Blur or hide them, vote on labels, and report slop yourself. Bait phrases can also be underlined, on the phone.
 - **Chat and Grok** run X's own web clients, themed to match the app (chat stays end-to-end encrypted by X).
 - **Several accounts,** with system notifications for mentions, replies, likes and follows.
 
@@ -38,7 +39,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md).
 ## Disclaimer
 MaterialX is an unofficial third-party client. It is not affiliated with or endorsed by X Corp. It uses X's private web endpoints, which may change without notice, and using third-party clients may be against X's Terms of Service. Use it at your own risk.
 
-Your session cookies stay on your device. The app talks only to X's own servers.
+Your session cookies stay on your device. The app talks only to X's own servers, plus the Zero Slop registry if you turn Zero Slop on (it then checks the IDs and handles of posts you scroll past; your votes and answers are public and anonymous).
 
 ## License
-MaterialX is [GPL-3.0](LICENSE). The Allo typeface is © Josh Puckett and The Inter Project Authors, under the SIL Open Font License 1.1 (see App Settings → Open-source licences in the app).
+MaterialX is [GPL-3.0](LICENSE). The Allo typeface is © Josh Puckett and The Inter Project Authors, under the SIL Open Font License 1.1 (see App Settings → Open-source licences in the app). Zero Slop labels come from its community registry; no Zero Slop code is included.

@@ -38,6 +38,7 @@ class SettingsRepository(private val context: Context) {
         val blockTrackers = booleanPreferencesKey("privacy_block_trackers")
         val push = booleanPreferencesKey("notifications_push")
         val split = androidx.datastore.preferences.core.floatPreferencesKey("layout_split")
+        val zeroSlop = stringPreferencesKey("zeroslop_json")
         val seenNotifications = androidx.datastore.preferences.core.stringSetPreferencesKey("notifications_seen")
     }
 
@@ -61,6 +62,18 @@ class SettingsRepository(private val context: Context) {
             val t = transform(PrivacySettings(cleanLinks = p[K.cleanLinks] ?: true, blockTrackers = p[K.blockTrackers] ?: true))
             p[K.cleanLinks] = t.cleanLinks
             p[K.blockTrackers] = t.blockTrackers
+        }
+    }
+
+    /** Zero Slop labels and their options (off until the person turns them on). */
+    val zeroSlop: Flow<ZeroSlopSettings> = context.dataStore.data.map { p ->
+        p[K.zeroSlop]?.let { runCatching { json.decodeFromString<ZeroSlopSettings>(it) }.getOrNull() } ?: ZeroSlopSettings()
+    }
+
+    suspend fun updateZeroSlop(transform: (ZeroSlopSettings) -> ZeroSlopSettings) {
+        context.dataStore.edit { p ->
+            val cur = p[K.zeroSlop]?.let { runCatching { json.decodeFromString<ZeroSlopSettings>(it) }.getOrNull() } ?: ZeroSlopSettings()
+            p[K.zeroSlop] = json.encodeToString(ZeroSlopSettings.serializer(), transform(cur))
         }
     }
 
@@ -133,4 +146,19 @@ data class PrivacySettings(
     val cleanLinks: Boolean = true,
     /** Block X's telemetry and ad trackers in web pages. */
     val blockTrackers: Boolean = true,
+)
+
+/** What happens to a post Zero Slop flags (at or above [ZeroSlopSettings.threshold]). */
+enum class SlopAction { Label, Blur, Hide }
+
+/** Zero Slop (D37): community labels for AI slop and engagement farming. Off by default. */
+@kotlinx.serialization.Serializable
+data class ZeroSlopSettings(
+    val enabled: Boolean = false,
+    val imageLabels: Boolean = true,
+    val profileAlerts: Boolean = true,
+    /** Local bait-phrase highlighting; works without the registry. */
+    val highlightBait: Boolean = false,
+    val action: SlopAction = SlopAction.Blur,
+    val threshold: Int = 85,
 )

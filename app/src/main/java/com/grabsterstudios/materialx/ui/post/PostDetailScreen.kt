@@ -288,11 +288,14 @@ private fun ReplyRow(post: Post, lineTop: Boolean, lineBottom: Boolean) {
                         )
                         VerifiedBadge(post.author.verification)
                     }
-                    Text(
-                        "@${post.author.handle} · ${relativeTime(post.createdAt)}",
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "@${post.author.handle} · ${relativeTime(post.createdAt)}",
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                        )
+                        SlopLabel(post, Modifier.padding(start = 6.dp))
+                    }
                 }
                 PostMenu(post)
             }

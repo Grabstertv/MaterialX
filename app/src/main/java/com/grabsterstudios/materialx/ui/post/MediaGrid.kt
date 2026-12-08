@@ -131,6 +131,7 @@ private fun MediaCell(media: List<Media>, index: Int, modifier: Modifier) {
             MediaType.Gif -> Badge("GIF", Modifier.align(Alignment.BottomStart))
             MediaType.Photo -> if (!m.altText.isNullOrBlank()) AltChip(m.altText!!, Modifier.align(Alignment.BottomStart))
         }
+        com.grabsterstudios.materialx.ui.slop.SlopMediaChip(m.previewUrl, Modifier.align(Alignment.TopStart))
     }
 }
 

@@ -45,6 +45,10 @@ private val licenses = listOf(
         "Allo typeface", "Copyright 2026 Josh Puckett · Copyright (c) 2016 The Inter Project Authors",
         "SIL Open Font License 1.1", "licenses/Allo-OFL.txt",
     ),
+    License(
+        "Zero Slop community registry", "Zero Slop by woodrock · github.com/woodrock/zero-slop",
+        "Labels and votes come from the Zero Slop community registry. MaterialX uses its own code to read and add to it; no Zero Slop code is included.", null,
+    ),
 )
 
 /** Open-source notices: the app's own licence and the full text of bundled licences. */

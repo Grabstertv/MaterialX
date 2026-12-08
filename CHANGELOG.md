@@ -2,6 +2,26 @@
 
 User-facing changes only. Newest first.
 
+## 0.2.0 (unreleased)
+
+### Latest
+- **Zero Slop (new, off by default):** community labels for AI slop, from the Zero Slop registry. Turn it on in App Settings → Zero Slop.
+  - Posts get a label next to their time: "Slop factory", "High AI use", "Suspicious", "Human", "82% AI" or "AI image". Profiles get a label and a notice.
+  - Blur or hide flagged posts, from a threshold you choose.
+  - Tap a label to see why, vote on it, or say whether a post (or account) is slop yourself, with 5 seconds to undo.
+  - Optional: bait phrases ("comment AI and I'll DM you", "here are 7 tools…") are underlined, worked out on your phone.
+- **Bottom navigation bar:** the cover screen has a regular navigation bar again; the compose button tucks away while you scroll.
+- **Tabs:** Home, Notifications, profiles, follow lists, communities and search results switch with proper tabs.
+- **Back gesture:** posts, profiles, the post beside the list and the composer follow your finger as you swipe back.
+- **Composer:**
+  - Opens out of the button you tapped and settles smoothly, with the keyboard arriving as it lands.
+  - Take a photo or record a video right from the composer.
+  - Bold and italic for Premium accounts; formatted posts from others now show their formatting.
+- **Community notes:** open the full note, and links inside notes work.
+- **Alt text:** tap ALT on a photo (or the description in the viewer) to read it in full and copy it.
+- **Home:** no more duplicate search button; Search is in the navigation bar.
+- **Settings** is now called **App Settings**.
+
 ## 0.1.0 (2026-12-09)
 
 ### Latest

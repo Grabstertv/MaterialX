@@ -1,5 +1,8 @@
 package com.grabsterstudios.materialx.ui.profile
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.collectAsState
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -43,6 +46,7 @@ private val FollowKind.label get() = when (this) {
 @Composable
 fun FollowListScreen(userId: String, handle: String, initial: FollowKind) {
     val nav = LocalNavigator.current
+    val zeroSlopOn = com.grabsterstudios.materialx.LocalAppContainer.current.zeroSlopSettings.collectAsState().value.enabled
     val repo = LocalAppContainer.current.repo
     var kind by rememberSaveable { mutableStateOf(initial) }
     Scaffold(
@@ -75,6 +79,19 @@ fun FollowListScreen(userId: String, handle: String, initial: FollowKind) {
                         FollowKind.Following -> "@$handle isn't following anyone yet."
                         FollowKind.Followers -> "@$handle doesn't have any followers yet."
                         FollowKind.Verified -> "No verified followers yet."
+                    },
+                    header = {
+                        // Zero Slop: check this whole list against the registry, on its site.
+                        if (zeroSlopOn) item("zeroslop-audit") {
+                            val st by vm.state.collectAsState()
+                            val handles = st.items.filterIsInstance<com.grabsterstudios.materialx.model.TimelineItem.UserItem>().map { it.user.handle }
+                            val uri = androidx.compose.ui.platform.LocalUriHandler.current
+                            androidx.compose.material3.OutlinedButton(
+                                onClick = { uri.openUri(com.grabsterstudios.materialx.ui.slop.REGISTRY_URL + "?audit=" + handles.take(200).joinToString(",")) },
+                                enabled = handles.isNotEmpty(),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 48.dp),
+                            ) { Text("Audit this list in Zero Slop") }
+                        }
                     },
                 )
             }
