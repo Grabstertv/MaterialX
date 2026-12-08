@@ -9,3 +9,5 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
 -dontwarn com.google.re2j.**
+# WebView bridges: names are part of the page contract (MXChrome.dialog).
+-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }
