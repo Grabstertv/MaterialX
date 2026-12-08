@@ -1,6 +1,7 @@
 package com.grabsterstudios.materialx.network
 
 import com.grabsterstudios.materialx.model.Community
+import com.grabsterstudios.materialx.model.TextStyleSpan
 import com.grabsterstudios.materialx.model.CommunityRule
 import com.grabsterstudios.materialx.model.LinkCard
 import com.grabsterstudios.materialx.model.Media
@@ -130,6 +131,15 @@ object TimelineParser {
         val noteText = result.obj("note_tweet")?.obj("note_tweet_results")?.obj("result")?.s("text")
         val media = (legacy.obj("extended_entities") ?: legacy.obj("entities"))?.arr("media").objects().map(::parseMedia)
         val text = expandText(noteText ?: legacy.s("full_text") ?: "", legacy, noteText != null)
+        val styles = noteText?.let { raw ->
+            val tags = result.obj("note_tweet")?.obj("note_tweet_results")?.obj("result")?.obj("richtext")?.arr("richtext_tags").objects()
+            mapStyles(raw, text, tags.mapNotNull { t ->
+                val types = t.arr("richtext_types")?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
+                val from = t.s("from_index")?.toIntOrNull() ?: return@mapNotNull null
+                val to = t.s("to_index")?.toIntOrNull() ?: return@mapNotNull null
+                TextStyleSpan(from, to, bold = "Bold" in types, italic = "Italic" in types).takeIf { it.bold || it.italic }
+            })
+        }.orEmpty()
 
         return Post(
             id = result.s("rest_id") ?: legacy.s("id_str") ?: return null,
@@ -152,7 +162,9 @@ object TimelineParser {
             card = parseCard(result.obj("card")),
             inReplyToHandle = legacy.s("in_reply_to_screen_name"),
             conversationId = legacy.s("conversation_id_str"),
+            styles = styles,
             communityNote = result.obj("birdwatch_pivot")?.obj("subtitle")?.s("text"),
+            communityNoteUrl = result.obj("birdwatch_pivot")?.let { bw -> noteUrl(bw.s("destinationUrl"), bw.obj("note")?.s("rest_id")) },
             isEdited = (result.obj("edit_control")?.arr("edit_tweet_ids")?.size ?: 1) > 1,
             lang = legacy.s("lang"),
             sensitive = legacy.b("possibly_sensitive"),
@@ -322,4 +334,26 @@ object TimelineParser {
     private fun JsonObject.l(k: String) = (this[k] as? JsonPrimitive)?.longOrNull ?: s(k)?.toLongOrNull() ?: 0L
     private fun JsonObject.b(k: String) = (this[k] as? JsonPrimitive)?.booleanOrNull ?: false
     private fun JsonArray?.objects(): List<JsonObject> = this?.filterIsInstance<JsonObject>() ?: emptyList()
+
+    /** A Community Note's x.com page: X's own link (twitter.com rewritten), else built from its id. */
+    internal fun noteUrl(destination: String?, id: String?): String? =
+        destination?.takeIf { it.startsWith("http") }
+            ?.replace(Regex("""^https://(?:mobile\.)?twitter\.com/"""), "https://x.com/")
+            ?: id?.takeIf { it.isNotBlank() }?.let { "https://x.com/i/birdwatch/n/$it" }
+
+    /**
+     * Re-anchors formatting ranges from X's raw note text onto the expanded text shown (t.co links
+     * swapped for real ones move later text). Each styled run is found again in order; a run that
+     * can't be found is dropped rather than styling the wrong words.
+     */
+    internal fun mapStyles(raw: String, shown: String, spans: List<TextStyleSpan>): List<TextStyleSpan> {
+        var from = 0
+        return spans.sortedBy { it.start }.mapNotNull { s ->
+            if (s.start < 0 || s.end > raw.length || s.start >= s.end) return@mapNotNull null
+            val run = raw.substring(s.start, s.end).replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+            val at = shown.indexOf(run, from).takeIf { it >= 0 } ?: return@mapNotNull null
+            from = at + run.length
+            s.copy(start = at, end = at + run.length)
+        }
+    }
 }

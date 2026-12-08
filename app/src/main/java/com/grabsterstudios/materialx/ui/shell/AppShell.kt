@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -264,7 +265,7 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
         }
     }
     val compose = remember { com.grabsterstudios.materialx.ui.compose.ComposeController() }
-    val onCompose = { compose.open(from = compose.fabCenter) }
+    val onCompose = { compose.openFrom(compose.fabBounds) }
 
     // Tab badge: X's unread count, minus what was already there when the tab was last opened.
     val unread by container.unreadNotifications.collectAsState()
@@ -342,7 +343,7 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
                     }
                     SnackbarHost(
                         snackbar,
-                        Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (wide) 8.dp else 96.dp),
+                        Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (wide) 8.dp else 144.dp),
                     )
                 }
             }
@@ -395,7 +396,7 @@ private fun WideLayout(
                     val compose = com.grabsterstudios.materialx.ui.compose.LocalCompose.current
                     ExtendedFloatingActionButton(
                         onClick = { scope.launch { rail.collapse() }; onCompose() }, expanded = expanded,
-                        modifier = Modifier.onGloballyPositioned { compose.fabCenter = it.boundsInWindow().center },
+                        modifier = Modifier.onGloballyPositioned { compose.fabBounds = it.boundsInWindow() },
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         icon = { Icon(Icons.Filled.Edit, "Post") }, text = { Text("Post") },
@@ -432,87 +433,54 @@ private fun CompactLayout(
     val chromeless = stacks.getValue(tab).lastOrNull().let { it != null && isSettingsKey(it) } ||
         com.grabsterstudios.materialx.ui.nav.LocalChromeHost.current.hidden
     val motion = MaterialTheme.motionScheme
-    val barProgress = remember { androidx.compose.animation.core.Animatable(if (barVisible && !chromeless) 1f else 0f) }
-    LaunchedEffect(barVisible, chromeless) {
-        barProgress.animateTo(if (barVisible && !chromeless) 1f else 0f, motion.defaultSpatialSpec())
-    }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var barHeight by remember { mutableStateOf(0.dp) }
     Box(Modifier.fillMaxSize().nestedScroll(hideOnScroll)) {
-        // Lists scroll underneath the floating toolbar, so they pad by its footprint.
-        CompositionLocalProvider(LocalBottomInset provides if (chromeless) navBar else navBar + FloatingToolbarDefaults.ContainerSize + 24.dp) {
-            TabContent(tab, stacks)
-        }
-        // The toolbar is centred for symmetry and the compose button sits at the edge, where a
-        // thumb expects it. If both don't fit, the toolbar slides left just enough to clear it.
-        Layout(
-            content = {
-                // Each slot is always present (an empty box while hidden) so measuring never misses one.
-                // The bar grows out of the compose button beside it on the expressive spring (a
-                // little overshoot), and tucks back into it on scroll.
-                Box(Modifier.layoutId("bar").graphicsLayer {
-                    val p = barProgress.value
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f)
-                    scaleX = 0.35f + 0.65f * p
-                    scaleY = 0.75f + 0.25f * p
-                    translationX = (1f - p) * 48.dp.toPx()
-                    alpha = (p * 1.6f).coerceIn(0f, 1f)
-                }) {
-                    HorizontalFloatingToolbar(
-                        expanded = true,
-                        colors = FloatingToolbarDefaults.standardFloatingToolbarColors(toolbarContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                    ) {
-                        tabs.forEach { t ->
-                            Box {
-                                FilledIconToggleButton(
-                                    checked = t == tab,
-                                    onCheckedChange = { onSelect(t) },
-                                    shapes = IconButtonDefaults.toggleableShapes(),
-                                    colors = IconButtonDefaults.filledIconToggleButtonColors(
-                                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                        checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    ),
-                                ) { TabIcon(t, t == tab, badge = false) }
-                                TabBadge(t, Modifier.align(Alignment.TopEnd).offset(x = (-4).dp, y = 4.dp))
-                            }
-                        }
+        // Lists scroll underneath the bar and the compose button, so they pad by both.
+        val inset = if (chromeless) navBar else barHeight + CompactFabClearance
+        CompositionLocalProvider(LocalBottomInset provides inset) { TabContent(tab, stacks) }
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().zIndex(1f), horizontalAlignment = Alignment.End) {
+            // The compose button tucks away while scrolling down and springs back (with a little
+            // overshoot) when scrolling up.
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !chromeless && barVisible,
+                enter = scaleIn(motion.defaultSpatialSpec(), initialScale = 0.4f) + fadeIn(motion.defaultEffectsSpec()),
+                exit = androidx.compose.animation.scaleOut(motion.fastSpatialSpec(), targetScale = 0.4f) + fadeOut(motion.fastEffectsSpec()),
+            ) {
+                val compose = com.grabsterstudios.materialx.ui.compose.LocalCompose.current
+                androidx.compose.material3.FloatingActionButton(
+                    onClick = onCompose,
+                    modifier = Modifier.padding(end = 16.dp, bottom = 16.dp)
+                        .onGloballyPositioned { compose.fabBounds = it.boundsInWindow() },
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ) { Icon(Icons.Filled.Edit, "Post") }
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !chromeless,
+                enter = androidx.compose.animation.slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
+                exit = androidx.compose.animation.slideOutVertically(motion.fastSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()),
+            ) {
+                androidx.compose.material3.ShortNavigationBar(
+                    modifier = Modifier.onSizeChanged { barHeight = with(density) { it.height.toDp() } },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ) {
+                    tabs.forEach { t ->
+                        androidx.compose.material3.ShortNavigationBarItem(
+                            selected = t == tab,
+                            onClick = { onSelect(t) },
+                            icon = { TabIcon(t, t == tab) },
+                            label = { Text(t.label, maxLines = 1) },
+                        )
                     }
                 }
-                Box(Modifier.layoutId("fab")) { androidx.compose.animation.AnimatedVisibility(
-                    visible = !chromeless,
-                    enter = scaleIn(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
-                    exit = androidx.compose.animation.scaleOut(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
-                ) {
-                    val compose = com.grabsterstudios.materialx.ui.compose.LocalCompose.current
-                    androidx.compose.material3.FloatingActionButton(
-                        onClick = onCompose,
-                        modifier = Modifier.onGloballyPositioned { compose.fabCenter = it.boundsInWindow().center },
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ) { Icon(Icons.Filled.Edit, "Post") }
-                } }
-            },
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp).zIndex(1f),
-        ) { measurables, constraints ->
-            val loose = constraints.copy(minWidth = 0, minHeight = 0)
-            val bar = measurables.first { it.layoutId == "bar" }.measure(loose)
-            val barShown = barProgress.value > 0.02f
-            val fab = measurables.first { it.layoutId == "fab" }.measure(loose)
-            val w = constraints.maxWidth
-            val margin = 16.dp.roundToPx()
-            val gap = 8.dp.roundToPx()
-            val fabX = w - margin - fab.width
-            var barX = (w - bar.width) / 2
-            if (fab.width > 0 && barX + bar.width > fabX - gap) barX = maxOf(margin, fabX - gap - bar.width)
-            val h = maxOf(bar.height, fab.height)
-            layout(w, h) {
-                // Tucked away, it isn't placed at all, so it can't catch taps.
-                if (barShown) bar.place(barX, (h - bar.height) / 2)
-                fab.place(fabX, (h - fab.height) / 2)
             }
         }
     }
 }
+
+/** Room for the compose button (56dp + its 16dp margin + a little air) above the navigation bar. */
+private val CompactFabClearance = 88.dp
 
 /** The current tab's back stack. Tab switches fade and scale through; pushes slide on the shared X axis. */
 @Composable
@@ -568,6 +536,12 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
     } + NavDisplay.popTransitionSpec {
         (fadeIn(androidx.compose.animation.core.tween(250)) togetherWith fadeOut(androidx.compose.animation.core.tween(300, delayMillis = 100)))
             .apply { targetContentZIndex = -1f }
+    } + NavDisplay.predictivePopTransitionSpec {
+        // The gesture seeks the shared-bounds shrink back into the card, so the page itself only
+        // cross-fades, late, on the same timeline (no extra slide fighting the container transform).
+        (fadeIn(androidx.compose.animation.core.tween(PREDICTIVE_MS)) togetherWith
+            fadeOut(androidx.compose.animation.core.tween(PREDICTIVE_MS / 3, delayMillis = PREDICTIVE_MS * 2 / 3)))
+            .apply { targetContentZIndex = -1f }
     }
     val motion = MaterialTheme.motionScheme
     // Profiles expand out of wherever they were opened from (the tapped avatar) and shrink back
@@ -580,6 +554,13 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
         (fadeIn(motion.fastEffectsSpec()) togetherWith
             (androidx.compose.animation.scaleOut(expandScale, targetScale = 0.2f, transformOrigin = com.grabsterstudios.materialx.ui.nav.ProfileOrigin.pivot) +
                 fadeOut(motion.defaultEffectsSpec())))
+            .apply { targetContentZIndex = -1f }
+    } + NavDisplay.predictivePopTransitionSpec {
+        // Following the gesture, the profile shrinks back toward the avatar it came from, on one
+        // timeline so seeking keeps every part together; it fades only in the last stretch.
+        (fadeIn(androidx.compose.animation.core.tween(PREDICTIVE_MS)) togetherWith
+            (androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(PREDICTIVE_MS), targetScale = 0.2f, transformOrigin = com.grabsterstudios.materialx.ui.nav.ProfileOrigin.pivot) +
+                fadeOut(androidx.compose.animation.core.tween(PREDICTIVE_MS / 3, delayMillis = PREDICTIVE_MS * 2 / 3))))
             .apply { targetContentZIndex = -1f }
     }
     val offset = motion.defaultSpatialSpec<IntOffset>()
@@ -647,7 +628,7 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
  * progress moves them together (mixing springs of different lengths made the page vanish early).
  */
 private fun androidx.compose.animation.AnimatedContentTransitionScope<*>.predictivePop(edge: Int): androidx.compose.animation.ContentTransform {
-    val d = 450
+    val d = PREDICTIVE_MS
     val towardEdge = if (edge == androidx.navigationevent.NavigationEvent.EDGE_RIGHT) -1 else 1
     val enter = slideInHorizontally(androidx.compose.animation.core.tween(d)) { -it / 10 }
     val exit = androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(d), targetScale = 0.88f) +
@@ -655,6 +636,9 @@ private fun androidx.compose.animation.AnimatedContentTransitionScope<*>.predict
         fadeOut(androidx.compose.animation.core.tween(d / 4, delayMillis = d * 3 / 4))
     return (enter togetherWith exit).apply { targetContentZIndex = -1f }
 }
+
+/** One timeline for every predictive-back animation, so gesture seeking moves all parts together. */
+private const val PREDICTIVE_MS = 450
 
 @Composable
 private fun CenteredLoading() {

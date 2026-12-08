@@ -36,11 +36,12 @@ fun RichText(
     style: TextStyle = MaterialTheme.typography.bodyLarge,
     color: Color = MaterialTheme.colorScheme.onSurface,
     maxLines: Int = Int.MAX_VALUE,
+    styles: List<com.grabsterstudios.materialx.model.TextStyleSpan> = emptyList(),
 ) {
     val uri = LocalUriHandler.current
     val linkColor = MaterialTheme.colorScheme.primary
     val container = com.grabsterstudios.materialx.LocalAppContainer.current
-    val annotated = remember(text, linkColor) { annotate(text, linkColor, links) { url ->
+    val annotated = remember(text, linkColor, styles) { annotate(text, linkColor, links, styles) { url ->
         // x.com links to posts, profiles and communities stay in the app.
         val route = com.grabsterstudios.materialx.ui.web.nativeRouteFor(url)
         if (route != null && links is com.grabsterstudios.materialx.ui.nav.Navigator) links.open(route) else uri.openUri(container.cleanLink(url))
@@ -48,12 +49,20 @@ fun RichText(
     Text(annotated, modifier, style = style, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
-private fun annotate(text: String, color: Color, links: LinkHandler, openUrl: (String) -> Unit): AnnotatedString =
+private fun annotate(
+    text: String, color: Color, links: LinkHandler,
+    formatting: List<com.grabsterstudios.materialx.model.TextStyleSpan> = emptyList(),
+    openUrl: (String) -> Unit,
+): AnnotatedString =
     buildAnnotatedString {
         val styles = TextLinkStyles(SpanStyle(color = color))
+        // Source → output positions: links are shortened on screen, so formatting ranges (given
+        // over the source text) are moved across each token.
+        val tokens = ArrayList<IntArray>() // srcStart, srcEnd, outStart, outEnd
         var last = 0
         for (m in TOKEN.findAll(text)) {
             append(text, last, m.range.first)
+            val outStart = length
             val (url, handle, tag) = m.destructured
             when {
                 url.isNotEmpty() -> {
@@ -64,9 +73,28 @@ private fun annotate(text: String, color: Color, links: LinkHandler, openUrl: (S
                 handle.isNotEmpty() -> withLink(LinkAnnotation.Clickable("mention", styles) { links.onMention(handle) }) { append("@$handle") }
                 else -> withLink(LinkAnnotation.Clickable("tag", styles) { links.onHashtag(tag) }) { append("#$tag") }
             }
+            tokens += intArrayOf(m.range.first, m.range.last + 1, outStart, length)
             last = m.range.last + 1
         }
         append(text, last, text.length)
+        fun out(i: Int): Int {
+            var delta = 0
+            for (t in tokens) {
+                if (i <= t[0]) break
+                if (i >= t[1]) { delta = t[3] - t[1]; continue }
+                return t[3] // inside a shortened link: snap to its end
+            }
+            return (i + delta).coerceIn(0, length)
+        }
+        formatting.forEach { f ->
+            val a = out(f.start); val b = out(f.end)
+            if (a < b) addStyle(
+                SpanStyle(
+                    fontWeight = if (f.bold) androidx.compose.ui.text.font.FontWeight.Bold else null,
+                    fontStyle = if (f.italic) androidx.compose.ui.text.font.FontStyle.Italic else null,
+                ), a, b,
+            )
+        }
     }
 
 fun displayUrl(url: String): String {

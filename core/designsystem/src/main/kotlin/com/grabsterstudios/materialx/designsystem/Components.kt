@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.unit.dp
@@ -91,5 +93,72 @@ fun <T> ChoiceChipsRow(
                 modifier = Modifier.heightIn(min = 44.dp).semantics { role = Role.RadioButton },
             ) { Text(label(option), maxLines = 1) }
         }
+    }
+}
+
+/**
+ * Tabs for switching between content panes (feeds, profile sections, result types). Primary
+ * tabs with a rounded indicator under the label; with a [pager] the indicator follows the swipe.
+ * [scrollable] for more options than fit (search result types).
+ */
+@Composable
+fun <T> ContentTabs(
+    options: List<T>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    label: (T) -> String,
+    modifier: Modifier = Modifier,
+    pager: androidx.compose.foundation.pager.PagerState? = null,
+    scrollable: Boolean = false,
+    containerColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surface,
+) {
+    val haptics = LocalHapticFeedback.current
+    val index = options.indexOf(selected).coerceAtLeast(0)
+    val color = MaterialTheme.colorScheme.primary
+    val indicator: @Composable androidx.compose.material3.TabIndicatorScope.() -> Unit = {
+        val shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)
+        val base = if (pager == null) Modifier.tabIndicatorOffset(index, matchContentSize = true)
+        else Modifier.tabIndicatorLayout { measurable, constraints, positions ->
+            // Between two pages the indicator sits between their tabs, sized like both.
+            val p = (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, positions.lastIndex.toFloat())
+            val i = p.toInt().coerceIn(0, positions.lastIndex)
+            val j = (i + 1).coerceAtMost(positions.lastIndex)
+            val f = p - i
+            val a = positions[i]; val b = positions[j]
+            fun start(t: androidx.compose.material3.TabPosition) = t.left + (t.width - t.contentWidth) / 2
+            val w = (a.contentWidth + (b.contentWidth - a.contentWidth) * f).roundToPx()
+            val x = (start(a) + (start(b) - start(a)) * f).roundToPx()
+            val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
+            layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(x, constraints.maxHeight - placeable.height) }
+        }
+        androidx.compose.foundation.layout.Box(
+            base.height(3.dp).background(color, shape),
+        )
+    }
+    val tabs: @Composable () -> Unit = {
+        options.forEachIndexed { i, option ->
+            androidx.compose.material3.Tab(
+                selected = i == index,
+                onClick = {
+                    if (option != selected) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    onSelect(option)
+                },
+                text = { Text(label(option), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall) },
+                selectedContentColor = MaterialTheme.colorScheme.primary,
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.heightIn(min = 48.dp),
+            )
+        }
+    }
+    if (scrollable) {
+        androidx.compose.material3.PrimaryScrollableTabRow(
+            selectedTabIndex = index, modifier = modifier, containerColor = containerColor,
+            edgePadding = 8.dp, indicator = indicator, tabs = tabs,
+        )
+    } else {
+        androidx.compose.material3.PrimaryTabRow(
+            selectedTabIndex = index, modifier = modifier, containerColor = containerColor,
+            indicator = indicator, tabs = tabs,
+        )
     }
 }

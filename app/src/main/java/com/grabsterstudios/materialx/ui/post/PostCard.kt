@@ -145,13 +145,14 @@ fun PostBody(post: Post, modifier: Modifier = Modifier, large: Boolean = false, 
             RichText(
                 post.text, nav,
                 style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
+                styles = post.styles,
             )
         }
         if (post.media.isNotEmpty()) MediaGrid(post.media, post.sensitive)
         post.poll?.let { PollView(it) }
         if (post.media.isEmpty() && post.quoted == null) post.card?.let { LinkCardView(it) }
         post.quoted?.let { QuoteCard(it) }
-        post.communityNote?.let { CommunityNoteView(it) }
+        post.communityNote?.let { CommunityNoteView(it, post.communityNoteUrl) }
     }
 }
 

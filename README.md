@@ -41,4 +41,4 @@ MaterialX is an unofficial third-party client. It is not affiliated with or endo
 Your session cookies stay on your device. The app talks only to X's own servers.
 
 ## License
-MaterialX is [GPL-3.0](LICENSE). The Allo typeface is © Josh Puckett and The Inter Project Authors, under the SIL Open Font License 1.1 (see Settings → Open-source licences in the app).
+MaterialX is [GPL-3.0](LICENSE). The Allo typeface is © Josh Puckett and The Inter Project Authors, under the SIL Open Font License 1.1 (see App Settings → Open-source licences in the app).

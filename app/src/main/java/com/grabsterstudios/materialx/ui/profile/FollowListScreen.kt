@@ -57,9 +57,8 @@ fun FollowListScreen(userId: String, handle: String, initial: FollowKind) {
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
     ) { padding ->
         Column(Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize()) {
-            ConnectedChoiceGroup(
+            com.grabsterstudios.materialx.designsystem.ContentTabs(
                 listOf(FollowKind.Following, FollowKind.Followers, FollowKind.Verified), kind, { kind = it }, { it.label },
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
             val motion = MaterialTheme.motionScheme
             AnimatedContent(

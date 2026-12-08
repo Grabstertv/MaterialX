@@ -107,7 +107,11 @@ data class Post(
     val card: LinkCard? = null,
     val inReplyToHandle: String? = null,
     val conversationId: String? = null,
+    /** Premium formatting (bold / italic ranges) over [text]. */
+    val styles: List<TextStyleSpan> = emptyList(),
     val communityNote: String? = null,
+    /** The note's page on x.com (read the whole note, its sources, rate it). */
+    val communityNoteUrl: String? = null,
     val isEdited: Boolean = false,
     val lang: String? = null,
     val promoted: Boolean = false,
@@ -163,3 +167,10 @@ data class TimelinePage(
     /** Entries removed by the ad blocker / filters, for the stats counter. */
     val blockedCount: Int = 0,
 )
+
+/** Bold and/or italic over [start, end) of a post's text (X Premium formatting). */
+@kotlinx.serialization.Serializable
+data class TextStyleSpan(val start: Int, val end: Int, val bold: Boolean = false, val italic: Boolean = false) {
+    /** X's names for the styles, as sent in `richtext_types`. */
+    val types: List<String> get() = buildList { if (bold) add("Bold"); if (italic) add("Italic") }
+}
