@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Description
@@ -164,9 +165,17 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
             }
             item {
                 SettingsRow(
-                    Icons.Outlined.Description, "Open-source licences", "The app, and the Allo typeface",
-                    scheme.surfaceContainerHighest, scheme.onSurface, CircleShape, CardPosition.Last,
+                    Icons.Outlined.Description, "Open-source licences", "The app, the Allo typeface, Zero Slop",
+                    scheme.surfaceContainerHighest, scheme.onSurface, CircleShape, CardPosition.Middle,
                     onClick = { onOpen(com.grabsterstudios.materialx.ui.nav.LicensesKey) },
+                )
+            }
+            item {
+                val report = com.grabsterstudios.materialx.ui.report.LocalReport.current
+                SettingsRow(
+                    Icons.Outlined.BugReport, "Report a problem", "Anonymous, and you choose what's included",
+                    scheme.surfaceContainerHighest, scheme.onSurface, CircleShape, CardPosition.Last,
+                    onClick = { report.start(null) },
                 )
             }
             item { Spacer(Modifier.height(32.dp)) }

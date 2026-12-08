@@ -33,6 +33,9 @@ Requirements: JDK 17 or newer and the Android SDK (`compileSdk` 37).
 
 Release builds are signed only when a `keystore.properties` file (or the `MX_KEYSTORE_*` environment variables) is present. Tagging `vX.Y.Z` builds and publishes a signed APK to GitHub Releases.
 
+## Reporting a problem
+In the app, open the menu → **Report a problem** (or a post's ⋮ → **Report a display problem**). It builds an anonymous report of the screen in the app and the same page on x.com; you choose what goes in and can preview every part. Then open a [problem report](../../issues/new?template=problem-report.yml) and attach the file.
+
 ## Contributing
 See [`CONTRIBUTING.md`](CONTRIBUTING.md).
 

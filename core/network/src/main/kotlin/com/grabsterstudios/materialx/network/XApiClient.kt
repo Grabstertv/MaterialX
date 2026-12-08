@@ -38,7 +38,15 @@ class XApiClient(
     private val language: () -> String = { java.util.Locale.getDefault().language.ifEmpty { "en" } },
     /** Debug log sink (timings, retries); the app wires it to logcat. */
     private val logger: (String) -> Unit = {},
+    /** Every finished request (problem reports keep the recent ones in memory). */
+    private val onCall: (ApiCall) -> Unit = {},
 ) {
+    /** One request to X: which endpoint, how it went, and what came back. */
+    data class ApiCall(val method: String, val path: String, val code: Int, val ms: Long, val body: String?, val error: String?) {
+        /** The GraphQL operation (or REST path) it was for. */
+        val op: String get() = path.substringAfterLast('/').ifEmpty { path }
+    }
+
     private val configMutex = Mutex()
     @Volatile private var config: WebConfig? = null
     @Volatile private var generator: TransactionIdGenerator? = null
@@ -240,9 +248,15 @@ class XApiClient(
     }
 
     private suspend fun execute(request: Request): String = withContext(Dispatchers.IO) {
-        http.newCall(request).execute().use { res ->
+        val started = System.nanoTime()
+        fun report(code: Int, body: String?, error: String?) = runCatching {
+            onCall(ApiCall(request.method, request.url.encodedPath, code, (System.nanoTime() - started) / 1_000_000, body, error))
+        }
+        val res = try { http.newCall(request).execute() } catch (e: Exception) { report(0, null, e.javaClass.simpleName + ": " + e.message); throw e }
+        res.use { res ->
             updateCookies(res)
             val body = res.body.string()
+            report(res.code, body, if (res.isSuccessful) null else "HTTP ${res.code}")
             when {
                 res.code == 401 -> throw NotLoggedInException()
                 res.code == 429 -> throw RateLimitedException(res.header("x-rate-limit-reset")?.toLongOrNull())

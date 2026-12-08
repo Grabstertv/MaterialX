@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -228,8 +230,11 @@ fun ComposeSheet(controller: ComposeController) {
             present = false
         }
     }
+    // With the keyboard up, back hides the keyboard first (the system handles that).
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    val imeUp = androidx.compose.foundation.layout.WindowInsets.isImeVisible
     GestureBackHandler(
-        enabled = request != null,
+        enabled = request != null && !imeUp,
         onProgress = { p -> scope.launch { back.snapTo(p) } },
         onCancel = { scope.launch { back.animateTo(0f, motion.fastSpatialSpec()) } },
         onBack = { closer[0]?.invoke() ?: controller.close() },

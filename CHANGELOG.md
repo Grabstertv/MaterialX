@@ -2,7 +2,7 @@
 
 User-facing changes only. Newest first.
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-12-09)
 
 ### Latest
 - **Zero Slop (new, off by default):** community labels for AI slop, from the Zero Slop registry. Turn it on in App Settings → Zero Slop.
@@ -20,6 +20,7 @@ User-facing changes only. Newest first.
 - **Community notes:** open the full note, and links inside notes work.
 - **Alt text:** tap ALT on a photo (or the description in the viewer) to read it in full and copy it.
 - **Home:** no more duplicate search button; Search is in the navigation bar.
+- **Report a problem:** from the menu, App Settings or a post's ⋮. It makes an anonymous report of what you see in the app and on x.com, and you choose what goes in (screenshots and real text are off unless you tick them). Save it, attach it to a GitHub issue, or share it.
 - **Settings** is now called **App Settings**.
 
 ## 0.1.0 (2026-12-09)

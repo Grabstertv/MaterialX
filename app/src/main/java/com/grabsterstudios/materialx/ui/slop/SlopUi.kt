@@ -301,15 +301,20 @@ private fun LabelHeader(title: String, tone: Tone) {
     }
 }
 
-/** Sends a contribution with an Undo in the snackbar, and says if it couldn't be sent. */
+/**
+ * Sends a contribution with an Undo in the snackbar, and says if it couldn't be sent. The sheet
+ * closes first, so the snackbar (and its Undo) isn't hidden behind it.
+ */
 @Composable
 private fun rememberContribute(): ((onFailed: () -> Unit) -> Long) -> Unit {
     val nav = LocalNavigator.current
     val c = LocalAppContainer.current
-    return remember(nav) {
+    val sheet = LocalSlopSheet.current
+    return remember(nav, sheet) {
         { send ->
+            sheet.target = null
             val id = send { nav.showMessage("Couldn't reach Zero Slop. Nothing was sent.") }
-            nav.showMessage("Thanks, sending to Zero Slop…", action = "Undo" to { c.zeroSlop.undo(id) })
+            nav.showMessage("Thanks! Sending to Zero Slop in 5 s", action = "Undo" to { c.zeroSlop.undo(id) })
         }
     }
 }

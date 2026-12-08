@@ -1,0 +1,37 @@
+name: Problem report
+description: Something broken, looking wrong, or missing in MaterialX. Attach the report made in the app.
+labels: ["report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        In the app: open the menu (your avatar) → **Report a problem**, or a post's ⋮ → **Report a display problem**.
+        It makes an anonymous `.zip` in **Downloads/MaterialX**. Drag it into the box below.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options:
+        - Something's broken
+        - Looks wrong
+        - Missing screen or feature
+        - Crash
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, what you saw. For something missing, what x.com shows.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      placeholder: "0.2.0"
+  - type: textarea
+    id: report
+    attributes:
+      label: Report file
+      description: Drag the materialx-report-….zip here. Check its contents first if you like; you chose what went in.

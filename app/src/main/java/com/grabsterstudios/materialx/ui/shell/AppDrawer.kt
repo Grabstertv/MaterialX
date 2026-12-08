@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.ManageAccounts
 import com.grabsterstudios.materialx.ui.nav.AppSettingsKey
 import com.grabsterstudios.materialx.ui.nav.CommunitiesKey
@@ -73,7 +74,7 @@ import com.grabsterstudios.materialx.ui.post.VerifiedBadge
 
 /** Account card + switcher, then the official app's drawer order, then MaterialX's own settings. */
 @Composable
-fun AppDrawer(onOpen: (NavKey) -> Unit, onLogout: () -> Unit, onAddAccount: () -> Unit) {
+fun AppDrawer(onOpen: (NavKey) -> Unit, onLogout: () -> Unit, onAddAccount: () -> Unit, onReport: () -> Unit = {}) {
     val container = LocalAppContainer.current
     val viewer by container.viewer.collectAsState()
     val accounts by container.accounts.state.collectAsState()
@@ -147,6 +148,7 @@ fun AppDrawer(onOpen: (NavKey) -> Unit, onLogout: () -> Unit, onAddAccount: () -
             HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 16.dp))
             Item("App Settings", Icons.Outlined.Settings) { onOpen(AppSettingsKey) }
             Item("X account settings", Icons.Outlined.ManageAccounts) { onOpen(WebKey(X_SETTINGS_URL, "X settings")) }
+            Item("Report a problem", Icons.Outlined.BugReport, onClick = onReport)
             HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 16.dp))
             Item(if (viewer != null) "Log out @${viewer?.handle}" else "Log out", Icons.AutoMirrored.Outlined.Logout, onClick = onLogout)
             Spacer(Modifier.height(16.dp))
