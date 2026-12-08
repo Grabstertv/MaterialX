@@ -5,6 +5,9 @@ User-facing changes only. Newest first.
 ## 0.1.0 (unreleased)
 
 ### Latest
+- **Notifications:** mentions, replies, likes, reposts and new followers arrive as system notifications, checked every 15 minutes. Tap one to open it. Settings → Notifications turns them off.
+- **Notifications tab:** shows an unread badge.
+- **Chat and Grok:** stay loaded when you switch tabs, so coming back is instant. The navigation bar stays put on these pages.
 - **Palettes:** choose MaterialX colours, the X look (white or "Lights out" black), or classic Twitter (with "Dim" navy).
 - **Navigation:** calmer navigation colours. The compose button sits at the screen edge and stays there while the bar tucks away.
 - **Home:** For you and Following switch in the top bar, next to search.

@@ -38,11 +38,17 @@ import androidx.compose.runtime.key
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        handleDeepLink(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = (application as MaterialXApp).container
+        if (savedInstanceState == null) handleDeepLink(intent)
         setContent {
             val theme by container.settings.theme.collectAsStateWithLifecycle(ThemeSettings())
             val dark = theme.isDark()
@@ -60,6 +66,18 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+}
+
+/** A tapped system notification: open its post, profile or the Notifications tab. */
+private fun ComponentActivity.handleDeepLink(intent: android.content.Intent?) {
+    val container = (application as MaterialXApp).container
+    val extras = intent ?: return
+    val key: androidx.navigation3.runtime.NavKey = extras.getStringExtra(com.grabsterstudios.materialx.data.XNotifications.EXTRA_POST)
+        ?.let { com.grabsterstudios.materialx.ui.nav.PostKey(it) }
+        ?: extras.getStringExtra(com.grabsterstudios.materialx.data.XNotifications.EXTRA_PROFILE)?.let { com.grabsterstudios.materialx.ui.nav.ProfileKey(it) }
+        ?: extras.getStringExtra(com.grabsterstudios.materialx.data.XNotifications.EXTRA_TAB)?.let { com.grabsterstudios.materialx.ui.nav.NotificationsKey }
+        ?: return
+    container.deepLinks.tryEmit(key)
 }
 
 private enum class Root { Loading, Login, AddAccount, Main }
@@ -86,6 +104,7 @@ private fun AppRoot(container: AppContainer) {
                 onLoggedIn = { session ->
                     scope.launch {
                         container.interactions.reset()
+                        com.grabsterstudios.materialx.ui.web.WebViewCache.clear()
                         container.viewer.value = null
                         container.api.setSession(session)
                         root = Root.Main

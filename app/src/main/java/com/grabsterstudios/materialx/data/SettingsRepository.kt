@@ -15,6 +15,7 @@ import com.grabsterstudios.materialx.designsystem.DarkMode
 import com.grabsterstudios.materialx.designsystem.ThemeSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import com.grabsterstudios.materialx.ui.nav.Tab
 
@@ -34,6 +35,8 @@ class SettingsRepository(private val context: Context) {
         val tabs = stringPreferencesKey("nav_items")
         val cleanLinks = booleanPreferencesKey("privacy_clean_links")
         val blockTrackers = booleanPreferencesKey("privacy_block_trackers")
+        val push = booleanPreferencesKey("notifications_push")
+        val seenNotifications = androidx.datastore.preferences.core.stringSetPreferencesKey("notifications_seen")
     }
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -58,6 +61,16 @@ class SettingsRepository(private val context: Context) {
             p[K.blockTrackers] = t.blockTrackers
         }
     }
+
+    /** System notifications for new X notifications (checked in the background). On by default. */
+    val pushNotifications: Flow<Boolean> = context.dataStore.data.map { it[K.push] ?: true }
+
+    suspend fun setPushNotifications(on: Boolean) { context.dataStore.edit { it[K.push] = on } }
+
+    /** Keys of X notifications already shown (or present before the first check), so none repeat. */
+    suspend fun seenNotifications(): Set<String>? = context.dataStore.data.first()[K.seenNotifications]
+
+    suspend fun setSeenNotifications(keys: Set<String>) { context.dataStore.edit { it[K.seenNotifications] = keys } }
 
     suspend fun setTabs(tabs: List<Tab>) {
         context.dataStore.edit { p -> p[K.tabs] = tabs.joinToString(",") { it.name } }

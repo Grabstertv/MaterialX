@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx
 
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.stateIn
 import android.app.Application
 import coil3.ImageLoader
@@ -48,6 +49,12 @@ class AppContainer(app: Application) {
     fun cleanLink(url: String): String =
         if (privacy.value.cleanLinks) com.grabsterstudios.materialx.network.LinkCleaner.clean(url) else url
 
+    /** Unread X notifications (the Notifications tab badge), from the badge count endpoint. */
+    val unreadNotifications = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /** Places to open from outside the app (a tapped system notification). */
+    val deepLinks = kotlinx.coroutines.flow.MutableSharedFlow<androidx.navigation3.runtime.NavKey>(replay = 1, extraBufferCapacity = 4)
+
     /** The signed-in account, loaded once per session. */
     val viewer = kotlinx.coroutines.flow.MutableStateFlow<com.grabsterstudios.materialx.model.User?>(null)
 
@@ -56,6 +63,7 @@ class AppContainer(app: Application) {
         val target = accounts.state.value.accounts.firstOrNull { it.id == id } ?: return
         interactions.reset()
         viewer.value = null
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { com.grabsterstudios.materialx.ui.web.WebViewCache.clear() }
         api.setSession(target.session)
         com.grabsterstudios.materialx.ui.login.syncWebCookies(target.session)
     }
@@ -64,6 +72,7 @@ class AppContainer(app: Application) {
     suspend fun signOutActive(): Boolean {
         interactions.reset()
         viewer.value = null
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { com.grabsterstudios.materialx.ui.web.WebViewCache.clear() }
         api.setSession(null)
         val next = accounts.state.value.active ?: run { com.grabsterstudios.materialx.ui.login.clearWebCookies(); return false }
         switchAccount(next.id)
@@ -89,6 +98,11 @@ class MaterialXApp : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         WebConfigDiscovery.USER_AGENT = chromeUserAgent()
         container = AppContainer(this)
+        com.grabsterstudios.materialx.data.XNotifications.createChannels(this)
+        // The background check follows the setting (on by default).
+        container.appScope.launch {
+            container.settings.pushNotifications.collect { com.grabsterstudios.materialx.data.XNotifications.schedule(this@MaterialXApp, it) }
+        }
     }
 
     override fun newImageLoader(context: coil3.PlatformContext): ImageLoader =

@@ -192,6 +192,7 @@ fun WebScreen(key: WebKey) {
     }
 
     BackHandler(canGoBack) { webView?.goBack() }
+    val cacheKey = remember(key.url, css, dark) { "${key.url}|${css.hashCode()}|$dark" }
 
     val surface = MaterialTheme.colorScheme.surface
     val isChat = key.url.contains("/i/chat") || key.url.contains("/messages")
@@ -226,7 +227,11 @@ fun WebScreen(key: WebKey) {
                 factory = { ctx ->
                     // X's theme follows the app: 0 = light, 2 = lights out.
                     CookieManager.getInstance().setCookie("https://x.com", "night_mode=${if (dark) 2 else 0}; Domain=.x.com; Path=/; Secure")
-                    WebView(ctx).apply {
+                    // Tab roots (Chat, Grok) come back from the cache already loaded; the clients are
+                    // re-bound below so callbacks reach this composition.
+                    val docStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+                    val cached = if (key.root) WebViewCache.take(cacheKey) else null
+                    val view = cached ?: WebView(android.content.MutableContextWrapper(ctx)).apply {
                         // Must be MATCH_PARENT or X's pages measure a 0px viewport (D11).
                         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                         setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -234,8 +239,11 @@ fun WebScreen(key: WebKey) {
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
                         settings.userAgentString = WebConfigDiscovery.USER_AGENT
-                        val docStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
                         if (docStart) WebViewCompat.addDocumentStartJavaScript(this, styleScript(css.first, key.root, css.second), setOf("https://x.com", "https://twitter.com"))
+                    }
+                    (view.context as? android.content.MutableContextWrapper)?.baseContext = ctx
+                    (view.parent as? ViewGroup)?.removeView(view)
+                    view.apply {
                         webChromeClient = object : android.webkit.WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, p: Int) { progress = p / 100f }
                             override fun onReceivedTitle(view: WebView?, t: String?) {
@@ -280,11 +288,15 @@ fun WebScreen(key: WebKey) {
                                 canGoBack = view.canGoBack()
                             }
                         }
-                        loadUrl(key.url)
+                        if (cached == null) loadUrl(key.url) else {
+                            progress = 1f
+                            canGoBack = canGoBack()
+                            evaluateJavascript(BG_SCRIPT) { pageBg = parseCssColor(it) ?: pageBg }
+                        }
                         webView = this
                     }
                 },
-                onRelease = { it.destroy() },
+                onRelease = { if (key.root) WebViewCache.put(cacheKey, it) else it.destroy() },
             )
             if (progress < 1f) LinearWavyProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
         }
