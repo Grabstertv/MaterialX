@@ -181,6 +181,38 @@ class XApiClient(
         return json.parseToJsonElement(execute(req))
     }
 
+    /** JSON POST to a REST path (e.g. media alt text). */
+    suspend fun restPostJson(path: String, body: JsonObject): JsonElement {
+        val cfg = ensureConfig()
+        val req = baseRequest(path, "POST", cfg).post(body.toString().toRequestBody(JSON_TYPE)).build()
+        val text = execute(req)
+        return if (text.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(text)
+    }
+
+    /**
+     * The media upload endpoint on `upload.x.com` (INIT / APPEND / FINALIZE / STATUS), signed like
+     * the web client. [chunk] is sent as multipart `media` for APPEND.
+     */
+    suspend fun upload(params: Map<String, String>, chunk: ByteArray? = null): JsonObject {
+        val cfg = ensureConfig()
+        val path = "/i/media/upload.json"
+        val status = params["command"] == "STATUS"
+        val url = "https://upload.x.com$path".toHttpUrl().newBuilder()
+            .apply { params.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
+        val b = baseRequest(path, if (status) "GET" else "POST", cfg).url(url)
+        val req = when {
+            status -> b.get()
+            chunk != null -> b.post(
+                okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+                    .addFormDataPart("media", "blob", chunk.toRequestBody("application/octet-stream".toMediaType()))
+                    .build(),
+            )
+            else -> b.post(ByteArray(0).toRequestBody(null))
+        }.build()
+        val text = execute(req)
+        return if (text.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(text).jsonObject
+    }
+
     suspend fun restGet(path: String, params: Map<String, String> = emptyMap()): JsonElement {
         val cfg = ensureConfig()
         val url = "${WebConfigDiscovery.WEB_BASE}$path".toHttpUrl().newBuilder()

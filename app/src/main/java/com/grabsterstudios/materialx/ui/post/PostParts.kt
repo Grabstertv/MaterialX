@@ -43,6 +43,10 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FormatQuote
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.DropdownMenu
@@ -179,10 +183,25 @@ fun PostHeader(post: Post, modifier: Modifier = Modifier, avatar: Dp = 44.dp, sh
 @Composable
 fun PostMenu(post: Post) {
     var open by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf<Confirm?>(null) }
+    val author = (post.repostOf ?: post).author
+    val mine = LocalAppContainer.current.viewer.collectAsState().value?.id == author.id
     val clipboard = LocalClipboardManager.current
     val container = LocalAppContainer.current
     val uri = LocalUriHandler.current
     val nav = LocalNavigator.current
+    // Mute / block act at once, with Undo in the snackbar.
+    fun moderate(done: String, what: String, call: suspend (Boolean) -> Unit) {
+        container.appScope.launch {
+            runCatching { call(true) }
+                .onSuccess {
+                    nav.showMessage("$done @${author.handle}", action = "Undo" to {
+                        container.appScope.launch { runCatching { call(false) }.onFailure { nav.showMessage("Couldn't undo") } }
+                    })
+                }
+                .onFailure { nav.showMessage("Couldn't $what @${author.handle}") }
+        }
+    }
     Box {
         IconButton(onClick = { open = true }, shapes = IconButtonDefaults.shapes()) {
             Icon(Icons.Filled.MoreVert, "More", tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -196,9 +215,66 @@ fun PostMenu(post: Post) {
                 text = { Text("Open on x.com") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null) },
                 onClick = { uri.openUri(container.cleanLink(post.url())); open = false },
             )
+            androidx.compose.material3.HorizontalDivider()
+            if (mine) {
+                DropdownMenuItem(
+                    text = { Text("Delete post", color = MaterialTheme.colorScheme.error) },
+                    leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) },
+                    onClick = { open = false; confirm = Confirm.Delete },
+                )
+            } else {
+                DropdownMenuItem(
+                    text = { Text("Mute @${author.handle}") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.VolumeOff, null) },
+                    onClick = { open = false; moderate("Muted", "mute") { container.repo.setMuted(author, it) } },
+                )
+                DropdownMenuItem(
+                    text = { Text("Block @${author.handle}") }, leadingIcon = { Icon(Icons.Outlined.Block, null) },
+                    onClick = { open = false; confirm = Confirm.Block },
+                )
+                DropdownMenuItem(
+                    text = { Text("Report post") }, leadingIcon = { Icon(Icons.Outlined.Flag, null) },
+                    // X's report flow is a guided web form: open the post on x.com, where its menu has Report.
+                    onClick = { open = false; nav.open(com.grabsterstudios.materialx.ui.nav.WebKey(post.url(), "Report post")) },
+                )
+            }
         }
     }
+    when (confirm) {
+        Confirm.Delete -> androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirm = null },
+            icon = { Icon(Icons.Outlined.Delete, null) },
+            title = { Text("Delete this post?") },
+            text = { Text("It will be removed from your profile, the timelines of your followers and search. This can't be undone.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    confirm = null
+                    container.appScope.launch {
+                        runCatching { container.repo.deletePost(post.id) }
+                            .onSuccess { nav.showMessage("Post deleted") }
+                            .onFailure { nav.showMessage("Couldn't delete the post") }
+                    }
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+        )
+        Confirm.Block -> androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirm = null },
+            icon = { Icon(Icons.Outlined.Block, null) },
+            title = { Text("Block @${author.handle}?") },
+            text = { Text("They won't be able to follow you or see your posts, and you won't see theirs.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    confirm = null
+                    moderate("Blocked", "block") { container.repo.setBlocked(author, it) }
+                }) { Text("Block", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+        )
+        null -> Unit
+    }
 }
+
+private enum class Confirm { Delete, Block }
 
 /**
  * Reply · Repost · Like · Bookmark as M3E toggle buttons (tonal pill at rest; colored, squarer
@@ -207,6 +283,7 @@ fun PostMenu(post: Post) {
 @Composable
 fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false) {
     val container = LocalAppContainer.current
+    val compose = com.grabsterstudios.materialx.ui.compose.LocalCompose.current
     val interactions = container.interactions
     val overrides by interactions.posts.collectAsState()
     val s = overrides[post.id] ?: interactions.stateOf(post)
@@ -223,7 +300,7 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
         ActionToggle(
             Icons.Outlined.ChatBubbleOutline, Icons.Outlined.ChatBubbleOutline, post.replyCount, false,
             scheme.primaryContainer, scheme.onPrimaryContainer, large, "Reply", Modifier.weight(1f),
-        ) { collapse(); nav.showMessage("Replying arrives in Phase 6") }
+        ) { collapse(); compose.open(com.grabsterstudios.materialx.ui.compose.ComposeRequest(replyTo = post)) }
         Box(Modifier.weight(1f)) {
             ActionToggle(
                 Icons.Filled.Repeat, Icons.Filled.Repeat, s.repostCount, s.reposted || repostMenu.targetState,
@@ -235,7 +312,7 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
                     haptics.performHapticFeedback(if (s.reposted) HapticFeedbackType.ToggleOff else HapticFeedbackType.Confirm)
                     interactions.toggleRepost(post); collapse()
                 },
-                onQuote = { collapse(); nav.showMessage("Quoting arrives in Phase 6") },
+                onQuote = { collapse(); compose.open(com.grabsterstudios.materialx.ui.compose.ComposeRequest(quote = post)) },
                 onDismiss = collapse,
             )
         }
