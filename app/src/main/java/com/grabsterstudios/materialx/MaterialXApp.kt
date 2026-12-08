@@ -113,6 +113,10 @@ class MaterialXApp : Application(), SingletonImageLoader.Factory {
 
     override fun newImageLoader(context: coil3.PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
-            .components { add(OkHttpNetworkFetcherFactory(callFactory = { container.http })) }
+            .components {
+                add(OkHttpNetworkFetcherFactory(callFactory = { container.http }))
+                // A frame from local videos, for the composer's attachment previews.
+                add(coil3.video.VideoFrameDecoder.Factory())
+            }
             .build()
 }
