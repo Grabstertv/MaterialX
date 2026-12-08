@@ -5,6 +5,7 @@ User-facing changes only. Newest first.
 ## 0.1.0 (2026-12-09)
 
 ### Latest
+- **Navigation bar:** bounces back out of the compose button when you scroll up, and the Notifications count is no longer cut off.
 - **New font:** the app is set in Allo, with a Round (default) or Sharp style under Settings → Appearance → Font.
 - **Chat:**
   - The inbox runs to the bottom of the screen, with no empty band under the navigation bar.

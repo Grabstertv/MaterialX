@@ -148,8 +148,8 @@ val LocalNotificationBadge = compositionLocalOf { 0 }
 
 /** A tab's icon (filled when selected), with the unread badge on Notifications. */
 @Composable
-private fun TabIcon(t: Tab, selected: Boolean) {
-    val count = if (t == Tab.Notifications) LocalNotificationBadge.current else 0
+private fun TabIcon(t: Tab, selected: Boolean, badge: Boolean = true) {
+    val count = if (t == Tab.Notifications && badge) LocalNotificationBadge.current else 0
     // A plain overlay, not BadgedBox: BadgedBox reads the badge text's baseline, and inside the
     // modal rail's lookahead animation that crashes Compose (NPE in getAlignmentLinesOwner).
     Box {
@@ -159,6 +159,17 @@ private fun TabIcon(t: Tab, selected: Boolean) {
                 Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp)
                     .semantics { contentDescription = "$count unread" },
             ) { Text(if (count > 99) "99+" else count.toString()) }
+        }
+    }
+}
+
+/** The unread count for [t], drawn over (not inside) a toolbar button so its shape doesn't crop it. */
+@Composable
+private fun TabBadge(t: Tab, modifier: Modifier = Modifier) {
+    val count = if (t == Tab.Notifications) LocalNotificationBadge.current else 0
+    if (count > 0) {
+        androidx.compose.material3.Badge(modifier.semantics { contentDescription = "$count unread" }) {
+            Text(if (count > 99) "99+" else count.toString())
         }
     }
 }
@@ -421,6 +432,10 @@ private fun CompactLayout(
     val chromeless = stacks.getValue(tab).lastOrNull().let { it != null && isSettingsKey(it) } ||
         com.grabsterstudios.materialx.ui.nav.LocalChromeHost.current.hidden
     val motion = MaterialTheme.motionScheme
+    val barProgress = remember { androidx.compose.animation.core.Animatable(if (barVisible && !chromeless) 1f else 0f) }
+    LaunchedEffect(barVisible, chromeless) {
+        barProgress.animateTo(if (barVisible && !chromeless) 1f else 0f, motion.defaultSpatialSpec())
+    }
     Box(Modifier.fillMaxSize().nestedScroll(hideOnScroll)) {
         // Lists scroll underneath the floating toolbar, so they pad by its footprint.
         CompositionLocalProvider(LocalBottomInset provides if (chromeless) navBar else navBar + FloatingToolbarDefaults.ContainerSize + 24.dp) {
@@ -431,30 +446,38 @@ private fun CompactLayout(
         Layout(
             content = {
                 // Each slot is always present (an empty box while hidden) so measuring never misses one.
-                Box(Modifier.layoutId("bar")) { androidx.compose.animation.AnimatedVisibility(
-                    visible = barVisible && !chromeless,
-                    enter = androidx.compose.animation.slideInVertically(motion.defaultSpatialSpec()) { it * 2 } + fadeIn(motion.defaultEffectsSpec()),
-                    exit = androidx.compose.animation.slideOutVertically(motion.defaultSpatialSpec()) { it * 2 } + fadeOut(motion.fastEffectsSpec()),
-                ) {
+                // The bar grows out of the compose button beside it on the expressive spring (a
+                // little overshoot), and tucks back into it on scroll.
+                Box(Modifier.layoutId("bar").graphicsLayer {
+                    val p = barProgress.value
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f)
+                    scaleX = 0.35f + 0.65f * p
+                    scaleY = 0.75f + 0.25f * p
+                    translationX = (1f - p) * 48.dp.toPx()
+                    alpha = (p * 1.6f).coerceIn(0f, 1f)
+                }) {
                     HorizontalFloatingToolbar(
                         expanded = true,
                         colors = FloatingToolbarDefaults.standardFloatingToolbarColors(toolbarContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                     ) {
                         tabs.forEach { t ->
-                            FilledIconToggleButton(
-                                checked = t == tab,
-                                onCheckedChange = { onSelect(t) },
-                                shapes = IconButtonDefaults.toggleableShapes(),
-                                colors = IconButtonDefaults.filledIconToggleButtonColors(
-                                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                ),
-                            ) { TabIcon(t, t == tab) }
+                            Box {
+                                FilledIconToggleButton(
+                                    checked = t == tab,
+                                    onCheckedChange = { onSelect(t) },
+                                    shapes = IconButtonDefaults.toggleableShapes(),
+                                    colors = IconButtonDefaults.filledIconToggleButtonColors(
+                                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    ),
+                                ) { TabIcon(t, t == tab, badge = false) }
+                                TabBadge(t, Modifier.align(Alignment.TopEnd).offset(x = (-4).dp, y = 4.dp))
+                            }
                         }
                     }
-                } }
+                }
                 Box(Modifier.layoutId("fab")) { androidx.compose.animation.AnimatedVisibility(
                     visible = !chromeless,
                     enter = scaleIn(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
@@ -473,6 +496,7 @@ private fun CompactLayout(
         ) { measurables, constraints ->
             val loose = constraints.copy(minWidth = 0, minHeight = 0)
             val bar = measurables.first { it.layoutId == "bar" }.measure(loose)
+            val barShown = barProgress.value > 0.02f
             val fab = measurables.first { it.layoutId == "fab" }.measure(loose)
             val w = constraints.maxWidth
             val margin = 16.dp.roundToPx()
@@ -482,7 +506,8 @@ private fun CompactLayout(
             if (fab.width > 0 && barX + bar.width > fabX - gap) barX = maxOf(margin, fabX - gap - bar.width)
             val h = maxOf(bar.height, fab.height)
             layout(w, h) {
-                bar.place(barX, (h - bar.height) / 2)
+                // Tucked away, it isn't placed at all, so it can't catch taps.
+                if (barShown) bar.place(barX, (h - bar.height) / 2)
                 fab.place(fabX, (h - fab.height) / 2)
             }
         }
