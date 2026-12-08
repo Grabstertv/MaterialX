@@ -1,8 +1,8 @@
 # MaterialX R8 rules.
 # kotlinx.serialization: keep generated serializers.
 -keepattributes *Annotation*, InnerClasses
--keepclassmembers class com.orangehubx.materialx.** { *** Companion; }
--keepclasseswithmembers class com.orangehubx.materialx.** { kotlinx.serialization.KSerializer serializer(...); }
+-keepclassmembers class com.grabsterstudios.materialx.** { *** Companion; }
+-keepclasseswithmembers class com.grabsterstudios.materialx.** { kotlinx.serialization.KSerializer serializer(...); }
 # jsoup / okhttp optional deps
 -dontwarn org.jspecify.**
 -dontwarn org.conscrypt.**

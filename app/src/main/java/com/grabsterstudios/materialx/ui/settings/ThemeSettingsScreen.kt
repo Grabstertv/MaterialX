@@ -1,0 +1,202 @@
+package com.grabsterstudios.materialx.ui.settings
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.toShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.dp
+import com.materialkolor.PaletteStyle
+import com.grabsterstudios.materialx.designsystem.ColorSource
+import com.grabsterstudios.materialx.designsystem.ConnectedChoiceGroup
+import com.grabsterstudios.materialx.designsystem.DarkMode
+import com.grabsterstudios.materialx.designsystem.ThemeSettings
+
+/** Appearance settings: color source, seed color, palette style, dark mode, AMOLED, contrast, motion. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ThemeSettingsScreen(
+    settings: ThemeSettings,
+    onChange: ((ThemeSettings) -> ThemeSettings) -> Unit,
+    onBack: () -> Unit,
+) {
+    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    Scaffold(
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        topBar = {
+            LargeFlexibleTopAppBar(
+                title = { Text("Appearance") },
+                subtitle = { Text("Material You, your way") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                },
+                scrollBehavior = scroll,
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Section("Color") {
+                ConnectedChoiceGroup(
+                    options = ColorSource.entries,
+                    selected = settings.source,
+                    onSelect = { s -> onChange { it.copy(source = s) } },
+                    label = { if (it == ColorSource.Dynamic) "Wallpaper" else "Custom" },
+                )
+                if (settings.source == ColorSource.Seed) {
+                    Spacer(Modifier.height(16.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        ThemeSettings.presets.forEach { seed ->
+                            SeedSwatch(Color(seed), selected = seed == settings.seed) { onChange { it.copy(seed = seed) } }
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    HueSlider(settings.seed) { seed -> onChange { it.copy(seed = seed) } }
+                    Spacer(Modifier.height(16.dp))
+                    Text("Palette style", style = MaterialTheme.typography.labelLarge)
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(PaletteStyle.TonalSpot, PaletteStyle.Vibrant, PaletteStyle.Expressive, PaletteStyle.Fidelity, PaletteStyle.Neutral, PaletteStyle.Monochrome)
+                            .forEach { style ->
+                                androidx.compose.material3.FilterChip(
+                                    selected = settings.style == style,
+                                    onClick = { onChange { it.copy(style = style) } },
+                                    label = { Text(style.name) },
+                                )
+                            }
+                    }
+                }
+            }
+            Section("Theme") {
+                ConnectedChoiceGroup(
+                    options = DarkMode.entries,
+                    selected = settings.darkMode,
+                    onSelect = { m -> onChange { it.copy(darkMode = m) } },
+                    label = { it.name },
+                )
+                ListItem(
+                    headlineContent = { Text("Pure black") },
+                    supportingContent = { Text("True black surfaces in dark theme (AMOLED)") },
+                    trailingContent = { Switch(settings.amoled, { v -> onChange { it.copy(amoled = v) } }) },
+                    colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+                if (settings.source == ColorSource.Seed) {
+                    Text("Contrast", style = MaterialTheme.typography.labelLarge)
+                    Slider(
+                        value = settings.contrast.toFloat(),
+                        onValueChange = { v -> onChange { it.copy(contrast = v.toDouble()) } },
+                        valueRange = 0f..1f,
+                        steps = 1,
+                    )
+                }
+            }
+            Section("Motion") {
+                ListItem(
+                    headlineContent = { Text("Expressive motion") },
+                    supportingContent = { Text("Bouncy spring physics. Turn off for calmer, standard motion.") },
+                    trailingContent = { Switch(settings.expressiveMotion, { v -> onChange { it.copy(expressiveMotion = v) } }) },
+                    colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+            }
+            Spacer(Modifier.height(32.dp))
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String, content: @Composable () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        shape = MaterialTheme.shapes.extraLarge,
+        modifier = Modifier.fillMaxWidth().animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
+    ) {
+        Column(Modifier.padding(20.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(12.dp))
+            content()
+        }
+    }
+}
+
+/** A color dot; the selected one morphs into a cookie shape with a check. */
+@Composable
+private fun SeedSwatch(color: Color, selected: Boolean, onClick: () -> Unit) {
+    val size by animateDpAsState(if (selected) 52.dp else 44.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "swatch")
+    val shape = if (selected) MaterialShapes.Cookie9Sided.toShape() else CircleShape
+    Box(
+        Modifier.size(52.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(size).clip(shape).background(color)
+                .border(if (selected) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), shape)
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) Icon(Icons.Filled.Check, null, tint = Color.White)
+        }
+    }
+}
+
+/** Free hue picker: any color via a hue slider at fixed saturation/value. */
+@Composable
+private fun HueSlider(seed: Long, onSeed: (Long) -> Unit) {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(seed.toInt(), hsv)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Hue", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 12.dp))
+        Slider(
+            value = hsv[0],
+            onValueChange = { h ->
+                val argb = android.graphics.Color.HSVToColor(floatArrayOf(h, 0.75f.coerceAtLeast(hsv[1]), 0.85f))
+                onSeed(argb.toLong() and 0xFFFFFFFFL)
+            },
+            valueRange = 0f..360f,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}

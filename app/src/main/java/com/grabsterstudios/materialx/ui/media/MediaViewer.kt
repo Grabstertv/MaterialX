@@ -1,0 +1,520 @@
+package com.grabsterstudios.materialx.ui.media
+
+import android.content.Intent
+import android.view.ViewGroup
+import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledIconToggleButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventHandler
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import coil3.compose.AsyncImage
+import com.grabsterstudios.materialx.LocalAppContainer
+import com.grabsterstudios.materialx.model.Media
+import com.grabsterstudios.materialx.model.MediaType
+import com.grabsterstudios.materialx.ui.common.durationLabel
+import com.grabsterstudios.materialx.ui.nav.MediaViewerState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+private val THUMB_CORNER = 20.dp
+
+/**
+ * Full-screen media (D18). One animation drives the whole transition: the current item grows out
+ * of its thumbnail's exact bounds (clip, corners, scale) and on close shrinks back into whichever
+ * thumbnail matches the item showing, starting from wherever a drag or back gesture left it.
+ * Swipe between items, pinch / double-tap zoom, drag to dismiss, tap to show or hide the controls.
+ * Back (including predictive back) always closes the viewer, never the page underneath.
+ */
+@Composable
+fun MediaViewer(state: MediaViewerState) {
+    val progress = remember { Animatable(0f) }
+    val dragY = remember { Animatable(0f) }
+    var back by remember { mutableFloatStateOf(0f) }
+    val chrome = remember { mutableStateOf(true) }
+    var zoomed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val snackbar = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.isOpen) {
+        if (state.isOpen) {
+            state.showing = true
+            chrome.value = true
+            zoomed = false
+            dragY.snapTo(0f); back = 0f
+            progress.snapTo(0f)
+            progress.animateTo(1f, spatial)
+        } else if (state.showing) {
+            chrome.value = false
+            progress.animateTo(0f, spatial)
+            state.showing = false
+            dragY.snapTo(0f); back = 0f
+        }
+    }
+
+    ViewerBackHandler(
+        enabled = state.isOpen,
+        onProgress = { back = it },
+        onCancel = { scope.launch { Animatable(back).animateTo(0f, spatial) { back = value } } },
+        onBack = { state.close() },
+    )
+
+    if (!state.showing || state.media.isEmpty()) return
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val w = constraints.maxWidth.toFloat()
+        val h = constraints.maxHeight.toFloat()
+        val density = LocalDensity.current
+        val thumbCorner = with(density) { THUMB_CORNER.toPx() }
+        val current = state.media.getOrNull(state.index) ?: state.media.first()
+        val fit = fitSize(current, w, h)
+        val window = Rect(0f, 0f, w, h)
+        val thumb = state.thumbBounds[current.url]?.takeIf { it.width > 0f && it.overlaps(window) }
+
+        val p = progress.value
+        val dragFrac = (abs(dragY.value) / h).coerceIn(0f, 1f)
+        // Where the item rests while open: shrinks a little as it's dragged or a back swipe pulls it.
+        val holdScale = 1f - dragFrac * 0.45f - back * 0.12f
+        val backdrop = (p * (1f - dragFrac * 1.8f) * (1f - back * 0.5f)).coerceIn(0f, 1f)
+
+        val sThumb = thumb?.let { max(it.width / fit.width, it.height / fit.height) } ?: 0.85f
+        val scale = lerp(sThumb, holdScale, p)
+        val tx = thumb?.let { lerp(it.center.x - w / 2, 0f, p) } ?: 0f
+        val ty = lerp(thumb?.let { it.center.y - h / 2 } ?: 0f, dragY.value, p)
+        // Visible region in the layer's own (unscaled) space: the thumbnail's box at p=0, everything at p=1.
+        val clipW = thumb?.let { lerp(it.width / sThumb, w, p) } ?: w
+        val clipH = thumb?.let { lerp(it.height / sThumb, h, p) } ?: h
+        val corner = thumb?.let { lerp(thumbCorner / sThumb, 0f, p) } ?: 0f
+        val contentAlpha = if (thumb == null) p else 1f
+
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = backdrop)))
+
+        val pager = rememberPagerState(initialPage = state.index) { state.media.size }
+        LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { state.index = it; zoomed = false } }
+        val threshold = with(density) { 120.dp.toPx() }
+        val open = state.isOpen && p > 0.98f
+
+        Box(
+            Modifier.fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale; scaleY = scale
+                    translationX = tx; translationY = ty
+                    alpha = contentAlpha
+                }
+                .drawWithContent {
+                    if (p >= 0.999f && corner == 0f) drawContent()
+                    else {
+                        val l = (w - clipW) / 2; val t = (h - clipH) / 2
+                        val path = Path().apply { addRoundRect(RoundRect(Rect(l, t, l + clipW, t + clipH), CornerRadius(corner))) }
+                        clipPath(path) { this@drawWithContent.drawContent() }
+                    }
+                }
+                .draggable(
+                    rememberDraggableState { d -> scope.launch { dragY.snapTo(dragY.value + d) } },
+                    Orientation.Vertical,
+                    enabled = open && !zoomed,
+                    onDragStopped = { v ->
+                        if (abs(dragY.value) > threshold || abs(v) > 2500f) state.close()
+                        else dragY.animateTo(0f, spatial)
+                    },
+                ),
+        ) {
+            HorizontalPager(
+                pager,
+                modifier = Modifier.fillMaxSize(),
+                pageSpacing = 16.dp,
+                beyondViewportPageCount = 1,
+                userScrollEnabled = open && !zoomed,
+                key = { state.media[it].url },
+            ) { page ->
+                val m = state.media[page]
+                val active = page == pager.currentPage && state.isOpen
+                when (m.type) {
+                    MediaType.Photo -> ZoomableImage(m, onZoom = { if (page == pager.currentPage) zoomed = it }, onTap = { chrome.value = !chrome.value })
+                    else -> VideoPage(m, active, chrome)
+                }
+            }
+        }
+
+        // Controls: a top bar (close, position, download) and the alt text, faded with the backdrop.
+        AnimatedVisibility(
+            chrome.value && open,
+            enter = fadeIn() + slideInVertically { -it / 2 }, exit = fadeOut() + slideOutVertically { -it / 2 },
+        ) {
+            TopBar(state, current, pager.currentPage, snackbar)
+        }
+        current.altText?.takeIf { it.isNotBlank() && current.type == MediaType.Photo }?.let { alt ->
+            AnimatedVisibility(
+                chrome.value && open,
+                enter = fadeIn(), exit = fadeOut(),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                Text(
+                    alt, color = Color.White, style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.fillMaxWidth()
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f))))
+                        .navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 32.dp, bottom = 20.dp),
+                )
+            }
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp)) { Snackbar(it) }
+    }
+}
+
+/** The size an item takes when fitted (ContentScale.Fit) into the screen, centered. */
+private fun fitSize(m: Media, w: Float, h: Float): Size {
+    if (m.width <= 0 || m.height <= 0) return Size(w, h)
+    val r = m.width.toFloat() / m.height
+    return if (w / h > r) Size(h * r, h) else Size(w, w / r)
+}
+
+@Composable
+private fun TopBar(state: MediaViewerState, current: Media, page: Int, snackbar: SnackbarHostState) {
+    val container = LocalAppContainer.current
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
+    val glass = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Black.copy(alpha = 0.45f), contentColor = Color.White)
+    Row(
+        Modifier.fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent)))
+            .statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FilledIconButton(onClick = state::close, shapes = IconButtonDefaults.shapes(), colors = glass, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Filled.Close, "Close")
+        }
+        if (state.media.size > 1) {
+            Surface(color = Color.Black.copy(alpha = 0.45f), contentColor = Color.White, shape = RoundedCornerShape(50), modifier = Modifier.padding(start = 12.dp)) {
+                Text("${page + 1} / ${state.media.size}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        if (container.downloads.canSave(current)) {
+            FilledIconButton(
+                onClick = {
+                    if (saving) return@FilledIconButton
+                    saving = true
+                    scope.launch {
+                        runCatching { container.downloads.save(current) }
+                            .onSuccess { saved ->
+                                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                saving = false
+                                val r = snackbar.showSnackbar("Saved to ${saved.folder}", actionLabel = "Open", withDismissAction = true)
+                                if (r == SnackbarResult.ActionPerformed) {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW).setDataAndType(saved.uri, saved.mime)
+                                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                    }
+                                }
+                            }
+                            .onFailure { saving = false; snackbar.showSnackbar(it.message ?: "Couldn't save") }
+                    }
+                },
+                shapes = IconButtonDefaults.shapes(), colors = glass, modifier = Modifier.size(48.dp),
+            ) {
+                if (saving) CircularWavyProgressIndicator(Modifier.size(24.dp), color = Color.White)
+                else Icon(Icons.Outlined.Download, "Download")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ZoomableImage(m: Media, onZoom: (Boolean) -> Unit, onTap: () -> Unit) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    val onZoomNow by rememberUpdatedState(onZoom)
+    val transform = rememberTransformableState { zoom, pan, _ ->
+        scale = (scale * zoom).coerceIn(1f, 5f)
+        offset = if (scale == 1f) Offset.Zero else offset + pan
+        onZoomNow(scale > 1f)
+    }
+    AsyncImage(
+        model = coil3.request.ImageRequest.Builder(LocalContext.current).data(m.url).placeholderMemoryCacheKey(m.previewUrl).build(),
+        contentDescription = m.altText,
+        contentScale = ContentScale.Fit,
+        modifier = Modifier.fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { onTap() },
+                    onDoubleTap = {
+                        scale = if (scale > 1f) 1f else 2.5f
+                        if (scale == 1f) offset = Offset.Zero
+                        onZoomNow(scale > 1f)
+                    },
+                )
+            }
+            .transformable(transform, canPan = { scale > 1f })
+            .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
+    )
+}
+
+/**
+ * Video: the picture fills the page and the controls sit at the bottom over a soft gradient, out
+ * of the way. Tap shows or hides them (they hide themselves after 3 s while playing); double-tap
+ * the left or right half to skip 10 s. GIFs loop silently with no controls.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) {
+    val url = m.videoUrl ?: return ZoomableImage(m, onZoom = {}, onTap = { chrome.value = !chrome.value })
+    val context = LocalContext.current
+    val gif = m.type == MediaType.Gif
+    val player = remember(url) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(
+                MediaItem.Builder().setUri(url)
+                    .apply { if (url.contains(".m3u8")) setMimeType(MimeTypes.APPLICATION_M3U8) }
+                    .build(),
+            )
+            repeatMode = if (gif) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+            if (gif) volume = 0f
+            prepare()
+        }
+    }
+    var playing by remember { mutableStateOf(false) }
+    var position by remember { mutableLongStateOf(0L) }
+    var duration by remember { mutableLongStateOf(m.durationMs ?: 0L) }
+    var muted by remember { mutableStateOf(gif) }
+    var speed by remember { mutableFloatStateOf(1f) }
+    var scrubbing by remember { mutableStateOf<Float?>(null) }
+    var seekPill by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(active) { player.playWhenReady = active }
+    DisposableEffect(player) {
+        val l = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+            override fun onPlaybackStateChanged(s: Int) {
+                if (player.duration > 0) duration = player.duration
+                if (s == Player.STATE_ENDED) chrome.value = true
+            }
+        }
+        player.addListener(l)
+        onDispose { player.removeListener(l); player.release() }
+    }
+    LaunchedEffect(player) { while (true) { position = player.currentPosition; delay(200) } }
+    LaunchedEffect(chrome.value, playing, scrubbing) {
+        if (chrome.value && playing && scrubbing == null && !gif) { delay(3000); chrome.value = false }
+    }
+    LaunchedEffect(seekPill) { if (seekPill != null) { delay(700); seekPill = null } }
+
+    Box(Modifier.fillMaxSize()) {
+        AndroidView(
+            factory = {
+                PlayerView(it).apply {
+                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    this.player = player
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+        // Gestures sit above the video surface (a View would swallow them).
+        Box(
+            Modifier.fillMaxSize().pointerInput(gif) {
+                detectTapGestures(
+                    onTap = { if (!gif) chrome.value = !chrome.value },
+                    onDoubleTap = { o ->
+                        if (gif) return@detectTapGestures
+                        val forward = o.x > size.width / 2
+                        val target = (player.currentPosition + if (forward) 10_000 else -10_000).coerceIn(0, max(0L, player.duration))
+                        player.seekTo(target)
+                        seekPill = if (forward) "+10 s" else "−10 s"
+                    },
+                )
+            },
+        )
+        AnimatedVisibility(seekPill != null, enter = fadeIn() + scaleIn(initialScale = 0.8f), exit = fadeOut() + scaleOut(), modifier = Modifier.align(Alignment.Center)) {
+            Surface(color = Color.Black.copy(alpha = 0.55f), contentColor = Color.White, shape = RoundedCornerShape(50)) {
+                Text(seekPill.orEmpty(), style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
+            }
+        }
+        if (!gif) {
+            AnimatedVisibility(
+                chrome.value && active,
+                enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f))))
+                        .navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 40.dp, bottom = 12.dp),
+                ) {
+                    val total = max(duration, 1L).toFloat()
+                    Slider(
+                        value = scrubbing ?: (position / total).coerceIn(0f, 1f),
+                        onValueChange = { scrubbing = it },
+                        onValueChangeFinished = { scrubbing?.let { player.seekTo((it * total).toLong()) }; scrubbing = null },
+                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = 0.3f)),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledIconToggleButton(
+                            checked = playing,
+                            onCheckedChange = {
+                                if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+                                player.playWhenReady = !playing
+                            },
+                            shapes = IconButtonDefaults.toggleableShapes(),
+                            colors = IconButtonDefaults.filledIconToggleButtonColors(
+                                containerColor = Color.White, contentColor = Color.Black,
+                                checkedContainerColor = Color.White.copy(alpha = 0.22f), checkedContentColor = Color.White,
+                            ),
+                            modifier = Modifier.size(52.dp),
+                        ) { Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Pause" else "Play") }
+                        val shown = scrubbing?.let { (it * total).toLong() } ?: position
+                        Text(
+                            "${durationLabel(shown) ?: "0:00"} / ${durationLabel(duration) ?: "0:00"}",
+                            color = Color.White, style = MaterialTheme.typography.labelLarge,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = {
+                            speed = when (speed) { 1f -> 1.5f; 1.5f -> 2f; 2f -> 0.5f; else -> 1f }
+                            player.setPlaybackSpeed(speed)
+                        }) { Text("${if (speed % 1f == 0f) speed.toInt() else speed}×", color = Color.White, style = MaterialTheme.typography.labelLarge) }
+                        FilledIconToggleButton(
+                            checked = muted,
+                            onCheckedChange = { muted = it; player.volume = if (it) 0f else 1f },
+                            colors = IconButtonDefaults.filledIconToggleButtonColors(
+                                containerColor = Color.White.copy(alpha = 0.22f), contentColor = Color.White,
+                                checkedContainerColor = Color.White, checkedContentColor = Color.Black,
+                            ),
+                            modifier = Modifier.size(48.dp),
+                        ) { Icon(if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, if (muted) "Unmute" else "Mute") }
+                        Spacer(Modifier.width(4.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Back handling at overlay priority on the same dispatcher NavDisplay uses, so while the viewer is
+ * up a back gesture drives it ([onProgress]) and closes it, and never pops the page underneath.
+ */
+@Composable
+private fun ViewerBackHandler(enabled: Boolean, onProgress: (Float) -> Unit, onCancel: () -> Unit, onBack: () -> Unit) {
+    val owner = LocalNavigationEventDispatcherOwner.current ?: return
+    val progress by rememberUpdatedState(onProgress)
+    val cancel by rememberUpdatedState(onCancel)
+    val complete by rememberUpdatedState(onBack)
+    val handler = remember {
+        object : NavigationEventHandler<NavigationEventInfo>(NavigationEventInfo.None, false) {
+            override fun onBackStarted(event: NavigationEvent) = progress(0f)
+            override fun onBackProgressed(event: NavigationEvent) = progress(min(event.progress, 1f))
+            override fun onBackCancelled() = cancel()
+            override fun onBackCompleted() = complete()
+        }
+    }
+    LaunchedEffect(enabled) { handler.isBackEnabled = enabled }
+    DisposableEffect(owner) {
+        owner.navigationEventDispatcher.addHandler(handler, NavigationEventDispatcher.PRIORITY_OVERLAY)
+        onDispose { handler.remove() }
+    }
+}

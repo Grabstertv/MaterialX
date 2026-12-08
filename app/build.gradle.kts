@@ -5,13 +5,13 @@ plugins {
 }
 
 android {
-    namespace = "com.orangehubx.materialx"
+    namespace = "com.grabsterstudios.materialx"
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
 
     defaultConfig {
-        applicationId = "com.orangehubx.materialx"
+        applicationId = "com.grabsterstudios.materialx"
         minSdk = 31
         targetSdk = 37
         versionCode = 1

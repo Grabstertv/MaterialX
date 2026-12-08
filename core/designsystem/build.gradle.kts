@@ -3,7 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 android {
-    namespace = "com.orangehubx.materialx.designsystem"
+    namespace = "com.grabsterstudios.materialx.designsystem"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig { minSdk = 31 }
     compileOptions {
