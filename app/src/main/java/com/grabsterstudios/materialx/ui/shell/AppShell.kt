@@ -74,6 +74,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material3.adaptive.layout.defaultDragHandleSemantics
@@ -282,7 +283,12 @@ private fun WideLayout(
             colors = colors,
             header = {
                 // Every header control is 56dp wide so their centres line up with the item indicators.
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Collapsed: centred in the 96dp rail like the item icons. Expanded: lined up with the items' start.
+                Column(
+                    if (expanded) Modifier.padding(start = 20.dp) else Modifier.width(96.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = if (expanded) Alignment.Start else Alignment.CenterHorizontally,
+                ) {
                     Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
                         IconButton(onClick = { scope.launch { rail.collapse() }; onAvatar() }, modifier = Modifier.size(48.dp)) {
                             viewer?.let { com.grabsterstudios.materialx.ui.post.Avatar(it, 40.dp, clickable = false) }
@@ -390,8 +396,10 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
     // Two columns from 840dp (the unfolded Fold is ~860dp wide); below that a split is too cramped.
     val widthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val base = androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective(androidx.compose.material3.adaptive.currentWindowAdaptiveInfo())
-    val directive = remember(base, widthDp) {
-        base.copy(maxHorizontalPartitions = if (widthDp >= 840) 2 else 1, horizontalPartitionSpacerSize = 0.dp)
+    // Two columns only while something is open beside the list; otherwise the list has the screen.
+    val detailOpen = stack.indexOfLast { it is PostKey || it is ProfileKey || it is CommunityKey } > stack.indexOfLast { isListKey(it) }
+    val directive = remember(base, widthDp, detailOpen) {
+        base.copy(maxHorizontalPartitions = if (widthDp >= 840 && detailOpen) 2 else 1, horizontalPartitionSpacerSize = 0.dp)
     }
     // The divider between the columns can be dragged; it snaps to 40 / 50 / 60 % of the width.
     val expansion = androidx.compose.material3.adaptive.layout.rememberPaneExpansionState(
