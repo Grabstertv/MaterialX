@@ -291,6 +291,13 @@ fun WebScreen(key: WebKey) {
                     view.apply {
                         webChromeClient = object : android.webkit.WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, p: Int) { progress = p / 100f }
+                            // Page errors are kept (in memory) for problem reports.
+                            override fun onConsoleMessage(m: android.webkit.ConsoleMessage?): Boolean {
+                                if (m?.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) {
+                                    container.diagnostics.console("${m.sourceId()?.substringAfterLast('/')?.take(60)}:${m.lineNumber()} ${m.message()}")
+                                }
+                                return false
+                            }
                             override fun onReceivedTitle(view: WebView?, t: String?) {
                                 t?.substringBeforeLast(" / X")?.trim()?.takeIf { it.isNotBlank() && it != "X" && !it.startsWith("http") && !it.contains("x.com") }?.let { title = it }
                             }

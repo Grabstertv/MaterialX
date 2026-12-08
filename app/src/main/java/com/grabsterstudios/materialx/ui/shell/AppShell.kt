@@ -314,6 +314,22 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
 
     val chromeHost = remember { com.grabsterstudios.materialx.ui.nav.ChromeHost() }
     val slopSheet = remember { com.grabsterstudios.materialx.ui.slop.SlopSheetState() }
+    // Problem reports: the shell tells the report what's on screen.
+    val report = remember { com.grabsterstudios.materialx.ui.report.ReportController() }
+    val viewerNow by container.viewer.collectAsState()
+    report.ownHandle = viewerNow?.handle
+    report.current = { currentTab.value.name to stacks.getValue(currentTab.value).toList() }
+    com.grabsterstudios.materialx.ui.report.CurrentScreen.route = "${tab.name}: " + (stack.lastOrNull()?.let { it::class.simpleName } ?: "")
+    val rootView = androidx.compose.ui.platform.LocalView.current
+    fun startReport(subject: com.grabsterstudios.materialx.model.Post? = null) {
+        scope.launch {
+            if (drawer.isOpen) { drawer.close(); kotlinx.coroutines.delay(150) }
+            kotlinx.coroutines.delay(120) // let menus and sheets finish closing
+            report.capture(rootView, subject)
+            navigator.open(com.grabsterstudios.materialx.ui.nav.ReportKey)
+        }
+    }
+    report.start = { startReport(it) }
     SharedTransitionLayout {
         CompositionLocalProvider(
             LocalSharedTransition provides this,
@@ -325,6 +341,7 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
             com.grabsterstudios.materialx.ui.compose.LocalCompose provides compose,
             com.grabsterstudios.materialx.ui.nav.LocalChromeHost provides chromeHost,
             com.grabsterstudios.materialx.ui.slop.LocalSlopSheet provides slopSheet,
+            com.grabsterstudios.materialx.ui.report.LocalReport provides report,
         ) {
             ModalNavigationDrawer(
                 drawerContent = {
@@ -332,6 +349,7 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
                         onOpen = { key -> scope.launch { drawer.close() }; navigator.open(key) },
                         onLogout = { scope.launch { drawer.close() }; onLogout() },
                         onAddAccount = { scope.launch { drawer.close() }; onAddAccount() },
+                        onReport = { startReport() },
                     )
                 },
                 drawerState = drawer,
@@ -600,6 +618,7 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
             }
             entry<WebKey> { WebScreen(it) }
             entry<AdBlockKey> { AdBlockSettingsScreen(onBack = nav::back) }
+            entry<com.grabsterstudios.materialx.ui.nav.ReportKey> { com.grabsterstudios.materialx.ui.report.ReportScreen(onBack = nav::back) }
             entry<com.grabsterstudios.materialx.ui.nav.ZeroSlopKey> { com.grabsterstudios.materialx.ui.settings.ZeroSlopSettingsScreen(onBack = nav::back) }
             entry<AppSettingsKey> { AppSettingsScreen(onOpen = nav::open, onBack = nav::back) }
             entry<NavBarSettingsKey> { NavBarSettingsScreen(onBack = nav::back) }
@@ -652,6 +671,7 @@ private fun CenteredLoading() {
 /** App settings pages: shown full-screen on the cover screen. */
 private fun isSettingsKey(k: NavKey) = k is AppSettingsKey || k is AppearanceKey || k is NavBarSettingsKey || k is AdBlockKey ||
     k is com.grabsterstudios.materialx.ui.nav.LicensesKey || k is com.grabsterstudios.materialx.ui.nav.ZeroSlopKey ||
+    k is com.grabsterstudios.materialx.ui.nav.ReportKey ||
     (k is WebKey && !k.root && k.url.startsWith(com.grabsterstudios.materialx.ui.settings.X_SETTINGS_URL))
 
 /** Keys whose screens sit in the list column of the two-pane layout. */

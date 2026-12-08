@@ -46,6 +46,7 @@ import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.outlined.Info
@@ -255,6 +256,11 @@ fun PostMenu(post: Post) {
                         onClick = { open = false; sheet.target = com.grabsterstudios.materialx.ui.slop.SlopTarget.OfPost(post.repostOf ?: post) },
                     )
                 }
+                val reporter = com.grabsterstudios.materialx.ui.report.LocalReport.current
+                DropdownMenuItem(
+                    text = { Text("Report a display problem") }, leadingIcon = { Icon(Icons.Outlined.BugReport, null) },
+                    onClick = { open = false; reporter.start(post.repostOf ?: post) },
+                )
                 DropdownMenuItem(
                     text = { Text("Report post") }, leadingIcon = { Icon(Icons.Outlined.Flag, null) },
                     // X's report flow is a guided web form: open the post on x.com, where its menu has Report.

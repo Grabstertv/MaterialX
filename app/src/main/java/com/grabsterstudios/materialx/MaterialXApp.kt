@@ -25,6 +25,9 @@ class AppContainer(app: Application) {
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
+    /** Recent calls, responses and the last crash, for problem reports (memory only). */
+    val diagnostics = com.grabsterstudios.materialx.data.Diagnostics(app.filesDir)
+
     val settings = SettingsRepository(app)
     val accounts = AccountStore(app)
     val api = XApiClient(
@@ -33,6 +36,7 @@ class AppContainer(app: Application) {
         configStore = FileWebConfigStore(app),
         sessionStore = accounts,
         logger = { if (com.grabsterstudios.materialx.BuildConfig.DEBUG) android.util.Log.d("XApi", it) },
+        onCall = { diagnostics.record(it) },
     )
     val repo = XRepository(api)
     val downloads = com.grabsterstudios.materialx.data.MediaDownloader(app, http)
@@ -114,6 +118,8 @@ class MaterialXApp : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         WebConfigDiscovery.USER_AGENT = chromeUserAgent()
         container = AppContainer(this)
+        // The last crash is kept for the next problem report (the person decides whether to send it).
+        container.diagnostics.installCrashHandler { "screen=" + com.grabsterstudios.materialx.ui.report.CurrentScreen.route }
         com.grabsterstudios.materialx.data.XNotifications.createChannels(this)
         // The background check follows the setting (on by default).
         container.appScope.launch {
