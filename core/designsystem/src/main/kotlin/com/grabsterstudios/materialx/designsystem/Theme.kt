@@ -16,7 +16,8 @@ import androidx.compose.ui.platform.LocalContext
 import com.materialkolor.PaletteStyle
 import com.materialkolor.rememberDynamicColorScheme
 
-enum class ColorSource { Dynamic, Seed }
+/** Dynamic and Seed are the MaterialX palettes; X and Twitter are the brands' own looks. */
+enum class ColorSource { Dynamic, Seed, X, Twitter }
 enum class DarkMode { System, Light, Dark }
 
 /** User-chosen theme. Persisted by :app (DataStore). */
@@ -62,6 +63,8 @@ fun MaterialXTheme(settings: ThemeSettings = ThemeSettings(), content: @Composab
             val base = if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
             if (dark && settings.amoled) base.amoled() else base
         }
+        ColorSource.X -> BrandSchemes.x(dark, settings.amoled)
+        ColorSource.Twitter -> BrandSchemes.twitter(dark, settings.amoled)
         ColorSource.Seed -> rememberDynamicColorScheme(
             seedColor = Color(settings.seed),
             isDark = dark,

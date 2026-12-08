@@ -73,6 +73,10 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material3.adaptive.layout.defaultDragHandleSemantics
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.toShape
 import androidx.lifecycle.ViewModelStoreOwner
@@ -90,7 +94,6 @@ import com.grabsterstudios.materialx.designsystem.ThemeSettings
 import com.grabsterstudios.materialx.network.NotLoggedInException
 import com.grabsterstudios.materialx.ui.bookmarks.BookmarksScreen
 import com.grabsterstudios.materialx.ui.home.HomeScreen
-import com.grabsterstudios.materialx.ui.home.HomeSideDeck
 import com.grabsterstudios.materialx.ui.media.MediaViewer
 import com.grabsterstudios.materialx.ui.nav.AdBlockKey
 import com.grabsterstudios.materialx.ui.nav.AppSettingsKey
@@ -133,8 +136,8 @@ import com.grabsterstudios.materialx.ui.web.WebScreen
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 
-/** True when the window is wide enough for the multi-column deck (unfolded Fold, tablets). */
-val LocalDeckLayout = compositionLocalOf { false }
+/** True when the navigation rail is showing (unfolded Fold, tablets): the account avatar lives in the rail then. */
+val LocalWideShell = compositionLocalOf { false }
 
 /**
  * The signed-in app. Compact width: a floating M3E toolbar with the five tabs and a vibrant
@@ -185,6 +188,7 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
                     val listIndex = st.indexOfLast { isListKey(it) }
                     while (listIndex >= 0 && st.size > listIndex + 1) st.removeAt(st.lastIndex)
                 }
+                if (key is ProfileKey) com.grabsterstudios.materialx.ui.nav.ProfileOrigin.consume()
                 st.add(key); barVisible = true
             }
             override fun back() { stacks.getValue(currentTab.value).let { if (it.size > 1) it.removeAt(it.lastIndex) } }
@@ -202,8 +206,13 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
         if (s.size > 1) while (s.size > 1) s.removeAt(s.lastIndex) else reselect.tryEmit(t)
     }
 
-    BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
+    // Back, outermost first (inner handlers such as NavDisplay's predictive back, WebView history and
+    // the media viewer win while they're enabled). The fallback always pops the current stack, so a
+    // two-pane scene that reports no previous entries can't let back close the app mid-stack.
+    // Rule: back closes the most recent layer: the right pane's top, then the right pane, then the list.
     BackHandler(!drawer.isOpen && stack.size == 1 && tab != tabs.first()) { selected = tabs.first() }
+    BackHandler(!drawer.isOpen && stack.size > 1) { stack.removeAt(stack.lastIndex) }
+    BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
 
     val hideOnScroll = remember {
         object : NestedScrollConnection {
@@ -235,8 +244,8 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
             ) {
                 BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
                     val wide = maxWidth >= 600.dp
-                    CompositionLocalProvider(LocalDeckLayout provides (maxWidth >= 720.dp)) {
-                        if (wide) WideLayout(tab, tabs, stacks, ::selectTab, onCompose)
+                    CompositionLocalProvider(LocalWideShell provides wide) {
+                        if (wide) WideLayout(tab, tabs, stacks, ::selectTab, onCompose, onAvatar = navigator::openDrawer)
                         else CompactLayout(tab, tabs, stacks, barVisible, hideOnScroll, ::selectTab, onCompose)
                     }
                     SnackbarHost(
@@ -251,32 +260,58 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
 }
 
 @Composable
-private fun WideLayout(tab: Tab, tabs: List<Tab>, stacks: Map<Tab, NavBackStack<NavKey>>, onSelect: (Tab) -> Unit, onCompose: () -> Unit) {
+private fun WideLayout(
+    tab: Tab, tabs: List<Tab>, stacks: Map<Tab, NavBackStack<NavKey>>, onSelect: (Tab) -> Unit, onCompose: () -> Unit,
+    onAvatar: () -> Unit,
+) {
     val rail = rememberWideNavigationRailState(WideNavigationRailValue.Collapsed)
     val scope = rememberCoroutineScope()
     val expanded = rail.targetValue == WideNavigationRailValue.Expanded
+    val viewer by LocalAppContainer.current.viewer.collectAsState()
+    val colors = androidx.compose.material3.WideNavigationRailDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+    val itemColors = androidx.compose.material3.WideNavigationRailItemDefaults.colors(
+        selectedIndicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+        selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    )
     Row(Modifier.fillMaxSize()) {
-        WideNavigationRail(
+        // Modal while expanded: the labelled rail slides over the content instead of resizing it
+        // (re-laying out every timeline each frame was the delay and frame drops when expanding).
+        androidx.compose.material3.ModalWideNavigationRail(
             state = rail,
+            hideOnCollapse = false,
+            colors = colors,
             header = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    IconButton(onClick = { scope.launch { rail.toggle() } }, shapes = IconButtonDefaults.shapes()) {
-                        Icon(if (expanded) Icons.AutoMirrored.Filled.MenuOpen else Icons.Filled.Menu, "Toggle labels")
+                // Every header control is 56dp wide so their centres line up with the item indicators.
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+                        IconButton(onClick = { scope.launch { rail.collapse() }; onAvatar() }, modifier = Modifier.size(48.dp)) {
+                            viewer?.let { com.grabsterstudios.materialx.ui.post.Avatar(it, 40.dp, clickable = false) }
+                                ?: Icon(Icons.Filled.AccountCircle, "Account")
+                        }
+                    }
+                    Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+                        IconButton(onClick = { scope.launch { rail.toggle() } }, shapes = IconButtonDefaults.shapes()) {
+                            Icon(if (expanded) Icons.AutoMirrored.Filled.MenuOpen else Icons.Filled.Menu, if (expanded) "Collapse" else "Expand")
+                        }
                     }
                     ExtendedFloatingActionButton(
-                        onClick = onCompose, expanded = expanded,
+                        onClick = { scope.launch { rail.collapse() }; onCompose() }, expanded = expanded,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         icon = { Icon(Icons.Filled.Edit, "Post") }, text = { Text("Post") },
                     )
+                    Spacer(Modifier.size(8.dp))
                 }
             },
         ) {
             tabs.forEach { t ->
                 WideNavigationRailItem(
                     selected = t == tab,
-                    onClick = { onSelect(t) },
+                    onClick = { onSelect(t); scope.launch { rail.collapse() } },
                     icon = { Icon(if (t == tab) t.selectedIcon else t.icon, t.label) },
                     label = { Text(t.label) },
                     railExpanded = expanded,
+                    colors = itemColors,
                 )
             }
         }
@@ -298,13 +333,19 @@ private fun CompactLayout(
         CompositionLocalProvider(LocalBottomInset provides navBar + FloatingToolbarDefaults.ContainerSize + 24.dp) {
             TabContent(tab, stacks)
         }
+        // Toolbar + FAB, end-aligned (the M3E pattern): the FAB sits at the screen edge where a thumb
+        // expects it, and when the toolbar tucks away on scroll the FAB stays put at that edge.
         HorizontalFloatingToolbar(
             expanded = barVisible,
             floatingActionButton = {
-                FloatingToolbarDefaults.VibrantFloatingActionButton(onClick = onCompose) { Icon(Icons.Filled.Edit, "Post") }
+                FloatingToolbarDefaults.StandardFloatingActionButton(
+                    onClick = onCompose,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ) { Icon(Icons.Filled.Edit, "Post") }
             },
-            colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp).zIndex(1f),
+            colors = FloatingToolbarDefaults.standardFloatingToolbarColors(toolbarContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 16.dp, bottom = 12.dp).zIndex(1f),
         ) {
             tabs.forEach { t ->
                 FilledIconToggleButton(
@@ -313,9 +354,9 @@ private fun CompactLayout(
                     shapes = IconButtonDefaults.toggleableShapes(),
                     colors = IconButtonDefaults.filledIconToggleButtonColors(
                         containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        checkedContainerColor = MaterialTheme.colorScheme.primary,
-                        checkedContentColor = MaterialTheme.colorScheme.onPrimary,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     ),
                 ) { Icon(if (t == tab) t.selectedIcon else t.icon, t.label) }
             }
@@ -352,16 +393,40 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
     val directive = remember(base, widthDp) {
         base.copy(maxHorizontalPartitions = if (widthDp >= 840) 2 else 1, horizontalPartitionSpacerSize = 0.dp)
     }
-    val listDetail = rememberListDetailSceneStrategy<NavKey>(directive = directive)
+    // The divider between the columns can be dragged; it snaps to 40 / 50 / 60 % of the width.
+    val expansion = androidx.compose.material3.adaptive.layout.rememberPaneExpansionState(
+        anchors = listOf(0.4f, 0.5f, 0.6f).map { androidx.compose.material3.adaptive.layout.PaneExpansionAnchor.Proportion(it) },
+        initialAnchoredIndex = 1,
+    )
+    val listDetail = rememberListDetailSceneStrategy<NavKey>(
+        directive = directive,
+        paneExpansionState = expansion,
+        paneExpansionDragHandle = { state ->
+            val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            androidx.compose.material3.VerticalDragHandle(
+                modifier = Modifier.paneExpansionDraggable(
+                    state, androidx.compose.material3.LocalMinimumInteractiveComponentSize.current, interaction,
+                    state.defaultDragHandleSemantics(),
+                ),
+                interactionSource = interaction,
+            )
+        },
+    )
     val twoPane = widthDp >= 840
     // The post open on the right (if it came from the list) is highlighted in the list.
     val selectedPost = if (twoPane) stack.lastOrNull { it is PostKey && it.inList }?.let { (it as PostKey).id } else null
     val listRole = if (twoPane) PaneRole.List else PaneRole.Single
     val detailRole = if (twoPane) PaneRole.Detail else PaneRole.Single
     @Composable fun Pane(role: PaneRole, content: @Composable () -> Unit) {
-        CompositionLocalProvider(LocalPaneRole provides role, LocalSelectedPostId provides selectedPost, content = content)
+        CompositionLocalProvider(LocalPaneRole provides role, LocalSelectedPostId provides selectedPost) {
+            // With nothing open on the right the list has the whole width: keep it at a readable measure.
+            if (role == PaneRole.List) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.widthIn(max = 720.dp).fillMaxSize()) { content() }
+                }
+            } else content()
+        }
     }
-    val placeholder: @Composable androidx.compose.material3.adaptive.layout.ThreePaneScaffoldScope.() -> Unit = { DetailPlaceholder() }
     // Opening a post on compact is a container transform (shared bounds), so the page fades
     // through instead of sliding; the detail stays on top while it shrinks back into its card.
     val postTransitions = NavDisplay.transitionSpec {
@@ -372,6 +437,18 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
             .apply { targetContentZIndex = -1f }
     }
     val motion = MaterialTheme.motionScheme
+    // Profiles expand out of wherever they were opened from (the tapped avatar) and shrink back
+    // into it; plain pages keep the shared-axis slide below.
+    val expandScale = motion.defaultSpatialSpec<Float>()
+    val profileTransitions = NavDisplay.transitionSpec {
+        (scaleIn(expandScale, initialScale = 0.2f, transformOrigin = com.grabsterstudios.materialx.ui.nav.ProfileOrigin.pivot) +
+            fadeIn(motion.fastEffectsSpec())) togetherWith fadeOut(motion.defaultEffectsSpec())
+    } + NavDisplay.popTransitionSpec {
+        (fadeIn(motion.fastEffectsSpec()) togetherWith
+            (androidx.compose.animation.scaleOut(expandScale, targetScale = 0.2f, transformOrigin = com.grabsterstudios.materialx.ui.nav.ProfileOrigin.pivot) +
+                fadeOut(motion.defaultEffectsSpec())))
+            .apply { targetContentZIndex = -1f }
+    }
     val offset = motion.defaultSpatialSpec<IntOffset>()
     val fadeSpec = motion.defaultEffectsSpec<Float>()
     val push = slideInHorizontally(offset) { it / 3 } + fadeIn(fadeSpec) togetherWith slideOutHorizontally(offset) { -it / 6 } + fadeOut(fadeSpec)
@@ -387,19 +464,19 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
         predictivePopTransitionSpec = { edge -> predictivePop(edge) },
         entryProvider = entryProvider {
             // On wide screens Home's second column is the deck until a post or profile takes its place.
-            entry<HomeKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { Pane(detailRole) { HomeSideDeck() } })) { Pane(listRole) { HomeScreen() } }
-            entry<SearchKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = placeholder)) { Pane(listRole) { SearchScreen(it.query, isRoot = it.query == null) } }
-            entry<NotificationsKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = placeholder)) { Pane(listRole) { NotificationsScreen() } }
+            entry<HomeKey>(metadata = ListDetailSceneStrategy.listPane()) { Pane(listRole) { HomeScreen() } }
+            entry<SearchKey>(metadata = ListDetailSceneStrategy.listPane()) { Pane(listRole) { SearchScreen(it.query, isRoot = it.query == null) } }
+            entry<NotificationsKey>(metadata = ListDetailSceneStrategy.listPane()) { Pane(listRole) { NotificationsScreen() } }
             entry<PostKey>(metadata = ListDetailSceneStrategy.detailPane() + postTransitions) {
                 Pane(detailRole) { PostDetailScreen(it.id, heroVisible = !(twoPane && it.inList)) }
             }
-            entry<ProfileKey>(metadata = ListDetailSceneStrategy.detailPane()) { Pane(detailRole) { ProfileScreen(it.handle) } }
-            entry<BookmarksKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = placeholder)) { Pane(listRole) { BookmarksScreen() } }
+            entry<ProfileKey>(metadata = ListDetailSceneStrategy.detailPane() + profileTransitions) { Pane(detailRole) { ProfileScreen(it.handle) } }
+            entry<BookmarksKey>(metadata = ListDetailSceneStrategy.listPane()) { Pane(listRole) { BookmarksScreen() } }
             entry<WebKey> { WebScreen(it) }
             entry<AdBlockKey> { AdBlockSettingsScreen(onBack = nav::back) }
             entry<AppSettingsKey> { AppSettingsScreen(onOpen = nav::open, onBack = nav::back) }
             entry<NavBarSettingsKey> { NavBarSettingsScreen(onBack = nav::back) }
-            entry<SelfProfileKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = placeholder)) {
+            entry<SelfProfileKey>(metadata = ListDetailSceneStrategy.listPane()) {
                 val me by container.viewer.collectAsState()
                 Pane(listRole) { me?.let { ProfileScreen(it.handle, isRoot = stack.firstOrNull() == SelfProfileKey) } ?: CenteredLoading() }
             }
@@ -407,7 +484,7 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
                 val me by container.viewer.collectAsState()
                 me?.let { WebScreen(WebKey("https://x.com/${it.handle}/lists", "Lists", root = stack.firstOrNull() == ListsKey)) } ?: CenteredLoading()
             }
-            entry<CommunitiesKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = placeholder)) {
+            entry<CommunitiesKey>(metadata = ListDetailSceneStrategy.listPane()) {
                 Pane(listRole) { CommunitiesScreen(isRoot = stack.firstOrNull() == CommunitiesKey) }
             }
             entry<CommunityKey>(metadata = ListDetailSceneStrategy.detailPane()) { Pane(detailRole) { CommunityScreen(it.id) } }
@@ -444,25 +521,3 @@ private fun CenteredLoading() {
 /** Keys whose screens sit in the list column of the two-pane layout. */
 private fun isListKey(k: NavKey) = k is HomeKey || k is SearchKey || k is NotificationsKey || k is BookmarksKey || k is SelfProfileKey ||
     k is CommunitiesKey
-
-/** An empty detail column: a gently spinning cookie shape instead of a blank pane. */
-@Composable
-private fun DetailPlaceholder() {
-    val spin = androidx.compose.animation.core.rememberInfiniteTransition(label = "spin")
-    val angle by spin.animateFloat(
-        0f, 360f,
-        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween<Float>(16000, easing = androidx.compose.animation.core.LinearEasing)),
-        label = "angle",
-    )
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                Modifier.padding(16.dp).size(112.dp)
-                    .graphicsLayer { rotationZ = angle }
-                    .clip(MaterialShapes.Cookie9Sided.toShape())
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-            )
-            Text("Pick something to open it here", style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}

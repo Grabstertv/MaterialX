@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.ui.draw.drawBehind
@@ -94,6 +95,10 @@ import com.grabsterstudios.materialx.ui.common.relativeTime
 import com.grabsterstudios.materialx.ui.nav.LocalNavigator
 import com.grabsterstudios.materialx.ui.nav.PostKey
 import com.grabsterstudios.materialx.ui.nav.ProfileKey
+import com.grabsterstudios.materialx.ui.nav.ProfileOrigin
+import com.grabsterstudios.materialx.ui.nav.sharedProfileAvatar
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import kotlinx.coroutines.launch
 import kotlin.math.cos
 import kotlin.math.sin
@@ -112,12 +117,27 @@ fun Avatar(user: User, size: Dp, modifier: Modifier = Modifier, clickable: Boole
     val nav = LocalNavigator.current
     // Organizations get a rounded square, people a circle (unless the caller picks a shape).
     val shape = shape ?: if (user.verification == Verification.Business) RoundedCornerShape(size / 4) else CircleShape
+    // Tapping an avatar records where it sits so the profile expands out of it (and the avatar
+    // itself flies into the profile header).
+    val id = remember { Any() }
+    var center by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
     AsyncImage(
         model = user.avatarUrl,
         contentDescription = "${user.name} avatar",
         contentScale = ContentScale.Crop,
-        modifier = modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .then(if (clickable) Modifier.clickable { nav.open(ProfileKey(user.handle)) } else Modifier),
+        modifier = modifier
+            .then(if (clickable) Modifier.sharedProfileAvatar(user.handle, active = ProfileOrigin.avatarId === id) else Modifier)
+            .size(size).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .then(
+                if (clickable) Modifier
+                    .onGloballyPositioned { c -> center = c.boundsInWindow().center }
+                    .clickable {
+                        if (window.width > 0 && window.height > 0) ProfileOrigin.fromAvatar(id, center.x / window.width, center.y / window.height)
+                        nav.open(ProfileKey(user.handle))
+                    }
+                else Modifier,
+            ),
     )
 }
 
@@ -160,6 +180,7 @@ fun PostHeader(post: Post, modifier: Modifier = Modifier, avatar: Dp = 44.dp, sh
 fun PostMenu(post: Post) {
     var open by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
+    val container = LocalAppContainer.current
     val uri = LocalUriHandler.current
     val nav = LocalNavigator.current
     Box {
@@ -169,11 +190,11 @@ fun PostMenu(post: Post) {
         DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.large) {
             DropdownMenuItem(
                 text = { Text("Copy link") }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
-                onClick = { clipboard.setText(AnnotatedString(post.url())); nav.showMessage("Link copied"); open = false },
+                onClick = { clipboard.setText(AnnotatedString(container.cleanLink(post.url()))); nav.showMessage("Link copied"); open = false },
             )
             DropdownMenuItem(
                 text = { Text("Open on x.com") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null) },
-                onClick = { uri.openUri(post.url()); open = false },
+                onClick = { uri.openUri(container.cleanLink(post.url())); open = false },
             )
         }
     }
@@ -185,93 +206,137 @@ fun PostMenu(post: Post) {
  */
 @Composable
 fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false) {
-    val interactions = LocalAppContainer.current.interactions
+    val container = LocalAppContainer.current
+    val interactions = container.interactions
     val overrides by interactions.posts.collectAsState()
     val s = overrides[post.id] ?: interactions.stateOf(post)
     val nav = LocalNavigator.current
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
-    var repostOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(repostOpen) { if (repostOpen) { kotlinx.coroutines.delay(4000); repostOpen = false } }
-    val motion = MaterialTheme.motionScheme
-    val spatial = motion.defaultSpatialSpec<Float>()
-    // The repost slot widens into two buttons; its neighbours give up their counts to make room.
-    val sideWeight by animateFloatAsState(if (repostOpen) 0.55f else 1f, spatial, label = "side")
-    val repostWeight by animateFloatAsState(if (repostOpen) 2.2f else 1f, spatial, label = "repost")
-    val collapse: () -> Unit = { repostOpen = false }
+    // The repost choice floats above the button in a popup: the row itself never reflows.
+    val repostMenu = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+    LaunchedEffect(repostMenu.targetState) { if (repostMenu.targetState) { kotlinx.coroutines.delay(4000); repostMenu.targetState = false } }
+    val collapse: () -> Unit = { repostMenu.targetState = false }
 
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         ActionToggle(
             Icons.Outlined.ChatBubbleOutline, Icons.Outlined.ChatBubbleOutline, post.replyCount, false,
-            scheme.primaryContainer, scheme.onPrimaryContainer, large, "Reply", Modifier.weight(sideWeight), showCount = !repostOpen,
+            scheme.primaryContainer, scheme.onPrimaryContainer, large, "Reply", Modifier.weight(1f),
         ) { collapse(); nav.showMessage("Replying arrives in Phase 6") }
-        AnimatedContent(
-            targetState = repostOpen,
-            transitionSpec = {
-                (fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.8f)) togetherWith fadeOut(motion.fastEffectsSpec())
-            },
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.weight(repostWeight),
-            label = "repost",
-        ) { open ->
-            if (!open) {
-                ActionToggle(
-                    Icons.Filled.Repeat, Icons.Filled.Repeat, s.repostCount, s.reposted,
-                    scheme.secondaryContainer, scheme.onSecondaryContainer, large, "Repost", Modifier.fillMaxWidth(),
-                ) { repostOpen = true }
-            } else {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    val h = if (large) 48.dp else 40.dp
-                    androidx.compose.material3.Button(
-                        onClick = {
-                            haptics.performHapticFeedback(if (s.reposted) HapticFeedbackType.ToggleOff else HapticFeedbackType.Confirm)
-                            interactions.toggleRepost(post); collapse()
-                        },
-                        shape = RoundedCornerShape(topStartPercent = 50, bottomStartPercent = 50, topEndPercent = 15, bottomEndPercent = 15),
-                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = scheme.secondary, contentColor = scheme.onSecondary),
-                        contentPadding = PaddingValues(horizontal = 10.dp),
-                        modifier = Modifier.weight(1f).heightIn(min = h),
-                    ) {
-                        Icon(Icons.Filled.Repeat, null, Modifier.size(18.dp))
-                        Text(if (s.reposted) "Undo" else "Repost", Modifier.padding(start = 6.dp), maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge)
-                    }
-                    androidx.compose.material3.Button(
-                        onClick = { collapse(); nav.showMessage("Quoting arrives in Phase 6") },
-                        shape = RoundedCornerShape(topStartPercent = 15, bottomStartPercent = 15, topEndPercent = 50, bottomEndPercent = 50),
-                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = scheme.tertiaryContainer, contentColor = scheme.onTertiaryContainer),
-                        contentPadding = PaddingValues(horizontal = 10.dp),
-                        modifier = Modifier.weight(1f).heightIn(min = h),
-                    ) {
-                        Icon(Icons.Outlined.FormatQuote, null, Modifier.size(18.dp))
-                        Text("Quote", Modifier.padding(start = 6.dp), maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-            }
+        Box(Modifier.weight(1f)) {
+            ActionToggle(
+                Icons.Filled.Repeat, Icons.Filled.Repeat, s.repostCount, s.reposted || repostMenu.targetState,
+                scheme.secondaryContainer, scheme.onSecondaryContainer, large, "Repost", Modifier.fillMaxWidth(),
+            ) { repostMenu.targetState = !repostMenu.targetState }
+            RepostPopup(
+                state = repostMenu, reposted = s.reposted,
+                onRepost = {
+                    haptics.performHapticFeedback(if (s.reposted) HapticFeedbackType.ToggleOff else HapticFeedbackType.Confirm)
+                    interactions.toggleRepost(post); collapse()
+                },
+                onQuote = { collapse(); nav.showMessage("Quoting arrives in Phase 6") },
+                onDismiss = collapse,
+            )
         }
         ActionToggle(
             Icons.Outlined.FavoriteBorder, Icons.Filled.Favorite, s.likeCount, s.liked,
-            scheme.tertiaryContainer, scheme.onTertiaryContainer, large, "Like", Modifier.weight(sideWeight),
-            pulse = true, showCount = !repostOpen,
+            scheme.tertiaryContainer, scheme.onTertiaryContainer, large, "Like", Modifier.weight(1f),
+            pulse = true,
         ) { collapse(); interactions.toggleLike(post) }
-        if (!repostOpen || large) {
-            ActionToggle(
-                Icons.Outlined.BookmarkBorder, Icons.Filled.Bookmark, if (large) s.bookmarkCount else -1, s.bookmarked,
-                scheme.primary, scheme.onPrimary, large, "Bookmark", if (large) Modifier.weight(sideWeight) else Modifier,
-                showCount = !repostOpen,
-            ) { collapse(); interactions.toggleBookmark(post) }
-        }
+        ActionToggle(
+            Icons.Outlined.BookmarkBorder, Icons.Filled.Bookmark, if (large) s.bookmarkCount else -1, s.bookmarked,
+            scheme.primary, scheme.onPrimary, large, "Bookmark", if (large) Modifier.weight(1f) else Modifier,
+        ) { collapse(); interactions.toggleBookmark(post) }
         FilledTonalIconButton(
             onClick = {
                 collapse()
                 context.startActivity(
-                    Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, post.url()), null),
+                    Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, container.cleanLink(post.url())), null),
                 )
             },
             shapes = IconButtonDefaults.shapes(),
             colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = scheme.surfaceContainerHighest),
             modifier = Modifier.size(if (large) 48.dp else 40.dp),
         ) { Icon(Icons.Outlined.Share, "Share", Modifier.size(20.dp)) }
+    }
+}
+
+/**
+ * Repost | Quote as a connected button pair on a raised pill that springs up out of the repost
+ * button (scale + rise from its bottom centre). Outside taps, back, or 4 s of nothing close it,
+ * and it shrinks back into the button.
+ */
+@Composable
+private fun RepostPopup(
+    state: androidx.compose.animation.core.MutableTransitionState<Boolean>, reposted: Boolean,
+    onRepost: () -> Unit, onQuote: () -> Unit, onDismiss: () -> Unit,
+) {
+    if (!state.currentState && !state.targetState) return
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(Unit) { haptics.performHapticFeedback(HapticFeedbackType.ContextClick) }
+    val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 8.dp.roundToPx() }
+    val position = remember(gap) {
+        object : androidx.compose.ui.window.PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: androidx.compose.ui.unit.IntSize,
+                layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: androidx.compose.ui.unit.IntSize,
+            ): androidx.compose.ui.unit.IntOffset {
+                val x = (anchorBounds.center.x - popupContentSize.width / 2).coerceIn(gap, (windowSize.width - popupContentSize.width - gap).coerceAtLeast(gap))
+                val above = anchorBounds.top - popupContentSize.height - gap
+                val y = if (above >= gap) above else anchorBounds.bottom + gap
+                return androidx.compose.ui.unit.IntOffset(x, y)
+            }
+        }
+    }
+    val motion = MaterialTheme.motionScheme
+    val scheme = MaterialTheme.colorScheme
+    androidx.compose.ui.window.Popup(
+        popupPositionProvider = position,
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.PopupProperties(focusable = true),
+    ) {
+        androidx.compose.animation.AnimatedVisibility(
+            visibleState = state,
+            enter = scaleIn(motion.fastSpatialSpec(), initialScale = 0.5f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)) +
+                fadeIn(motion.fastEffectsSpec()) + slideInVertically(motion.fastSpatialSpec()) { it / 3 },
+            exit = scaleOut(motion.fastSpatialSpec(), targetScale = 0.6f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)) +
+                fadeOut(motion.fastEffectsSpec()),
+        ) {
+            androidx.compose.material3.Surface(
+                shape = RoundedCornerShape(32.dp),
+                color = scheme.surfaceContainerHigh,
+                tonalElevation = 3.dp,
+                shadowElevation = 6.dp,
+            ) {
+                Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(androidx.compose.material3.ButtonGroupDefaults.ConnectedSpaceBetween)) {
+                    androidx.compose.material3.Button(
+                        onClick = onRepost,
+                        shapes = androidx.compose.material3.ButtonGroupDefaults.connectedLeadingButtonShapes().let {
+                            androidx.compose.material3.ButtonShapes(it.shape, it.pressedShape)
+                        },
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = scheme.secondaryContainer, contentColor = scheme.onSecondaryContainer),
+                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Icon(Icons.Filled.Repeat, null, Modifier.size(20.dp))
+                        Text(if (reposted) "Undo repost" else "Repost", Modifier.padding(start = 8.dp), maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge)
+                    }
+                    androidx.compose.material3.Button(
+                        onClick = onQuote,
+                        shapes = androidx.compose.material3.ButtonGroupDefaults.connectedTrailingButtonShapes().let {
+                            androidx.compose.material3.ButtonShapes(it.shape, it.pressedShape)
+                        },
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = scheme.tertiaryContainer, contentColor = scheme.onTertiaryContainer),
+                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Icon(Icons.Outlined.FormatQuote, null, Modifier.size(20.dp))
+                        Text("Quote", Modifier.padding(start = 8.dp), maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -400,8 +465,9 @@ fun PollView(poll: Poll, modifier: Modifier = Modifier) {
 @Composable
 fun LinkCardView(card: LinkCard, modifier: Modifier = Modifier) {
     val uri = LocalUriHandler.current
+    val container = LocalAppContainer.current
     Surface(
-        onClick = { uri.openUri(card.url) }, shape = RoundedCornerShape(20.dp),
+        onClick = { uri.openUri(container.cleanLink(card.url)) }, shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = modifier.fillMaxWidth(),
     ) {
         if (card.large && card.imageUrl != null) {

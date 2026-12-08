@@ -20,7 +20,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.foundation.layout.widthIn
+import com.grabsterstudios.materialx.ui.nav.SearchKey
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,6 +65,7 @@ fun HomeScreen() {
     val pager = rememberPagerState { HomeFeed.entries.size }
     val scope = rememberCoroutineScope()
     val scroll = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    val wideShell = com.grabsterstudios.materialx.ui.shell.LocalWideShell.current
 
     val vms = HomeFeed.entries.map { feed ->
         rememberTimeline("home-${feed.name}", root = true) { cursor -> container.repo.home(feed, cursor) }
@@ -81,30 +86,38 @@ fun HomeScreen() {
 
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        // One bar: account · feed switch · search. The feed switch is the bar's title, so it tucks
+        // away with the bar on scroll. With the rail showing, the avatar lives in the rail instead.
         topBar = {
-            Column {
-                TopAppBar(
-                    title = { Text("Home", style = MaterialTheme.typography.headlineMediumEmphasized) },
-                    navigationIcon = {
+            CenterAlignedTopAppBar(
+                title = {
+                    ConnectedChoiceGroup(
+                        options = HomeFeed.entries,
+                        selected = HomeFeed.entries[pager.targetPage],
+                        onSelect = { f ->
+                            val i = f.ordinal
+                            if (pager.currentPage == i) scope.launch { lists[i].animateScrollToItem(0) }
+                            else scope.launch { pager.animateScrollToPage(i) }
+                        },
+                        label = { it.label() },
+                        modifier = Modifier.widthIn(max = 300.dp).padding(horizontal = 4.dp),
+                    )
+                },
+                navigationIcon = {
+                    if (!wideShell) {
                         IconButton(onClick = nav::openDrawer, modifier = Modifier.padding(start = 4.dp)) {
                             viewer?.let { Avatar(it, 36.dp, clickable = false) }
                                 ?: Icon(Icons.Filled.AccountCircle, "Account")
                         }
-                    },
-                    scrollBehavior = scroll,
-                )
-                ConnectedChoiceGroup(
-                    options = HomeFeed.entries,
-                    selected = HomeFeed.entries[pager.targetPage],
-                    onSelect = { f ->
-                        val i = f.ordinal
-                        if (pager.currentPage == i) scope.launch { lists[i].animateScrollToItem(0) }
-                        else scope.launch { pager.animateScrollToPage(i) }
-                    },
-                    label = { it.label() },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { nav.open(SearchKey()) }, shapes = IconButtonDefaults.shapes()) {
+                        Icon(Icons.Filled.Search, "Search")
+                    }
+                },
+                scrollBehavior = scroll,
+            )
         },
         contentWindowInsets = WindowInsets(0),
     ) { padding ->
@@ -113,45 +126,6 @@ fun HomeScreen() {
                 vms[page], lists[page],
                 contentPadding = PaddingValues(top = 4.dp, bottom = LocalBottomInset.current),
                 emptyText = if (page == 1) "Posts from accounts you follow show up here." else "Nothing to see here yet.",
-            )
-        }
-    }
-}
-
-private enum class SideColumn(val label: String) { Following("Following"), Mentions("Mentions"), Activity("Activity") }
-
-/**
- * The second deck column next to Home on wide screens, shown until a post or profile takes its
- * place: the Following feed, your mentions, or all notifications, picked with a button group.
- */
-@Composable
-fun HomeSideDeck() {
-    val container = LocalAppContainer.current
-    var column by rememberSaveable { mutableStateOf(SideColumn.Following) }
-    val following = rememberTimeline("home-${HomeFeed.Following.name}", root = true) { c -> container.repo.home(HomeFeed.Following, c) }
-    val mentions = rememberTimeline("notifications-${NotificationTab.Mentions.name}", root = true) { c -> container.repo.notifications(NotificationTab.Mentions, c) }
-    val activity = rememberTimeline("notifications-${NotificationTab.All.name}", root = true) { c -> container.repo.notifications(NotificationTab.All, c) }
-    val lists = SideColumn.entries.map { rememberLazyListState() }
-
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxSize().padding(end = 8.dp, top = 8.dp)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Row(Modifier.padding(start = 20.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Deck", style = MaterialTheme.typography.titleLargeEmphasized)
-                Spacer(Modifier.width(16.dp))
-                ConnectedChoiceGroup(
-                    options = SideColumn.entries, selected = column, onSelect = { column = it }, label = { it.label },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            val vm = when (column) {
-                SideColumn.Following -> following
-                SideColumn.Mentions -> mentions
-                SideColumn.Activity -> activity
-            }
-            TimelineList(
-                vm, lists[column.ordinal],
-                contentPadding = PaddingValues(top = 8.dp, bottom = LocalBottomInset.current),
-                emptyText = "Nothing here yet.",
             )
         }
     }

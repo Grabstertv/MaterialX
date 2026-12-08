@@ -77,13 +77,31 @@ fun ThemeSettingsScreen(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Section("Color") {
-                ConnectedChoiceGroup(
-                    options = ColorSource.entries,
-                    selected = settings.source,
-                    onSelect = { s -> onChange { it.copy(source = s) } },
-                    label = { if (it == ColorSource.Dynamic) "Wallpaper" else "Custom" },
-                )
+            Section("Palette") {
+                val materialX = settings.source == ColorSource.Dynamic || settings.source == ColorSource.Seed
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PaletteCard(
+                        "MaterialX", listOf(Color(0xFF6750A4), Color(0xFFE8DEF8), Color(0xFF7D5260)),
+                        selected = materialX, modifier = Modifier.weight(1f),
+                    ) { if (!materialX) onChange { it.copy(source = ColorSource.Dynamic) } }
+                    PaletteCard(
+                        "X", listOf(Color(0xFF1D9BF0), Color(0xFF0F1419), Color(0xFFF91880)),
+                        selected = settings.source == ColorSource.X, modifier = Modifier.weight(1f),
+                    ) { onChange { it.copy(source = ColorSource.X) } }
+                    PaletteCard(
+                        "Twitter", listOf(Color(0xFF1DA1F2), Color(0xFF15202B), Color(0xFF17BF63)),
+                        selected = settings.source == ColorSource.Twitter, modifier = Modifier.weight(1f),
+                    ) { onChange { it.copy(source = ColorSource.Twitter) } }
+                }
+                if (materialX) {
+                    Spacer(Modifier.height(16.dp))
+                    ConnectedChoiceGroup(
+                        options = listOf(ColorSource.Dynamic, ColorSource.Seed),
+                        selected = settings.source,
+                        onSelect = { s -> onChange { it.copy(source = s) } },
+                        label = { if (it == ColorSource.Dynamic) "Wallpaper" else "Custom" },
+                    )
+                }
                 if (settings.source == ColorSource.Seed) {
                     Spacer(Modifier.height(16.dp))
                     FlowRow(
@@ -119,8 +137,13 @@ fun ThemeSettingsScreen(
                     label = { it.name },
                 )
                 ListItem(
-                    headlineContent = { Text("Pure black") },
-                    supportingContent = { Text("True black surfaces in dark theme (AMOLED)") },
+                    headlineContent = { Text(if (settings.source == ColorSource.Dynamic || settings.source == ColorSource.Seed) "Pure black" else "Lights out") },
+                    supportingContent = {
+                        Text(
+                            if (settings.source == ColorSource.Dynamic || settings.source == ColorSource.Seed) "True black surfaces in dark theme (AMOLED)"
+                            else "Black in dark theme. Off uses Dim (navy).",
+                        )
+                    },
                     trailingContent = { Switch(settings.amoled, { v -> onChange { it.copy(amoled = v) } }) },
                     colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
@@ -158,6 +181,32 @@ private fun Section(title: String, content: @Composable () -> Unit) {
             Text(title, style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(12.dp))
             content()
+        }
+    }
+}
+
+/** A palette choice: three overlapping swatches and a name; the selected card fills and squares up. */
+@Composable
+private fun PaletteCard(name: String, swatches: List<Color>, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val corner by animateDpAsState(if (selected) 16.dp else 28.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "corner")
+    androidx.compose.material3.Surface(
+        onClick = onClick,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(corner),
+        color = if (selected) scheme.secondaryContainer else scheme.surfaceContainerHighest,
+        contentColor = if (selected) scheme.onSecondaryContainer else scheme.onSurface,
+        modifier = modifier.height(96.dp),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(horizontalArrangement = Arrangement.spacedBy((-10).dp)) {
+                swatches.forEach { c ->
+                    Box(Modifier.size(28.dp).clip(CircleShape).background(c).border(2.dp, if (selected) scheme.secondaryContainer else scheme.surfaceContainerHighest, CircleShape))
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selected) Icon(Icons.Filled.Check, null, Modifier.size(18.dp).padding(end = 4.dp))
+                Text(name, style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1)
+            }
         }
     }
 }
