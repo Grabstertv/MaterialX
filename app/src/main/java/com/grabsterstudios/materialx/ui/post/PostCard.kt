@@ -120,7 +120,8 @@ fun PostCard(
                 socialContext != null -> ContextChip(if (socialContext.contains("Pinned", true)) Icons.Filled.PushPin else null, socialContext)
             }
             PostHeader(shown, Modifier.padding(start = 16.dp, end = 4.dp))
-            PostBody(shown, Modifier.padding(horizontal = 16.dp))
+            val slop = com.grabsterstudios.materialx.ui.slop.rememberSlopInfo(shown)
+            com.grabsterstudios.materialx.ui.slop.SlopVeiled(shown, slop) { PostBody(shown, Modifier.padding(horizontal = 16.dp)) }
             StatsLine(shown, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
             ActionRow(shown, Modifier.padding(start = 12.dp, end = 8.dp, top = 8.dp))
         }
@@ -146,6 +147,7 @@ fun PostBody(post: Post, modifier: Modifier = Modifier, large: Boolean = false, 
                 post.text, nav,
                 style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
                 styles = post.styles,
+                bait = true,
             )
         }
         if (post.media.isNotEmpty()) MediaGrid(post.media, post.sensitive)

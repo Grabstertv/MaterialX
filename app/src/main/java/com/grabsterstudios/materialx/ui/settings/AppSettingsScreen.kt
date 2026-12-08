@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.LinkOff
@@ -104,8 +105,14 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
             item {
                 SettingsRow(
                     Icons.Outlined.Block, "Ad blocking", "Promoted posts, muted words and accounts",
-                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Last,
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Middle,
                 ) { onOpen(AdBlockKey) }
+            }
+            item {
+                SettingsRow(
+                    Icons.Outlined.SmartToy, "Zero Slop", "Community labels for AI slop and bait",
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Last,
+                ) { onOpen(com.grabsterstudios.materialx.ui.nav.ZeroSlopKey) }
             }
             item { GroupLabel("Notifications") }
             item {

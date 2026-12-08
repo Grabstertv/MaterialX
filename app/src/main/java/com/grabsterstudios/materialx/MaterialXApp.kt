@@ -45,6 +45,13 @@ class AppContainer(app: Application) {
     val privacy: kotlinx.coroutines.flow.StateFlow<com.grabsterstudios.materialx.data.PrivacySettings> =
         settings.privacy.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, com.grabsterstudios.materialx.data.PrivacySettings())
 
+    /** Zero Slop settings, kept hot for list rendering. */
+    val zeroSlopSettings: kotlinx.coroutines.flow.StateFlow<com.grabsterstudios.materialx.data.ZeroSlopSettings> =
+        settings.zeroSlop.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, com.grabsterstudios.materialx.data.ZeroSlopSettings())
+
+    /** The Zero Slop community registry (labels, votes); idle unless turned on. */
+    val zeroSlop = com.grabsterstudios.materialx.data.ZeroSlopRegistry(http, app.filesDir, appScope, zeroSlopSettings)
+
     /** [url] without tracking parameters, if the user has link cleaning on (the default). */
     fun cleanLink(url: String): String =
         if (privacy.value.cleanLinks) com.grabsterstudios.materialx.network.LinkCleaner.clean(url) else url

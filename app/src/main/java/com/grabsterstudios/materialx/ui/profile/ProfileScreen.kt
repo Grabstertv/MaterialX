@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -251,6 +252,7 @@ private fun ProfileHeader(user: User) {
                 VerifiedBadge(user.verification, 24.dp)
                 if (user.isProtected) Icon(Icons.Outlined.Lock, "Protected", Modifier.padding(start = 4.dp).size(20.dp))
             }
+            ProfileSlopRow(user)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("@${user.handle}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (user.followedBy) {
@@ -262,6 +264,7 @@ private fun ProfileHeader(user: User) {
                     }
                 }
             }
+            com.grabsterstudios.materialx.ui.slop.ProfileSlopAlert(user, Modifier.padding(top = 12.dp))
             user.bio?.takeIf { it.isNotBlank() }?.let { RichText(it, nav, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyLarge) }
             FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 user.location?.takeIf { it.isNotBlank() }?.let { Meta(Icons.Outlined.Place, it) }
@@ -277,6 +280,30 @@ private fun ProfileHeader(user: User) {
                     nav.open(com.grabsterstudios.materialx.ui.nav.FollowListKey(user.id, user.handle, "Followers"))
                 }
             }
+        }
+    }
+}
+
+/** The account's Zero Slop label and a button for the Zero Slop sheet (when that's on). */
+@Composable
+private fun ProfileSlopRow(user: com.grabsterstudios.materialx.model.User) {
+    val c = com.grabsterstudios.materialx.LocalAppContainer.current
+    if (!c.zeroSlopSettings.collectAsState().value.enabled) return
+    val sheet = com.grabsterstudios.materialx.ui.slop.LocalSlopSheet.current
+    val handle = com.grabsterstudios.materialx.slop.SlopRules.accountId(user.handle)
+    androidx.compose.runtime.LaunchedEffect(handle) { c.zeroSlop.lookupAccount(user.handle) }
+    val label = c.zeroSlop.accounts.collectAsState().value[handle]?.label
+        ?: c.zeroSlop.suspects.collectAsState().value[handle]?.let { com.grabsterstudios.materialx.slop.AccountLabel.Suspicious }
+    val open = { sheet.target = com.grabsterstudios.materialx.ui.slop.SlopTarget.OfAccount(user) }
+    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        label?.let { com.grabsterstudios.materialx.ui.slop.SlopPill(it.label, it.tone, open, large = true) }
+        androidx.compose.material3.OutlinedButton(
+            onClick = open, modifier = Modifier.heightIn(min = 40.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp),
+        ) {
+            Icon(Icons.Outlined.SmartToy, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Zero Slop")
         }
     }
 }

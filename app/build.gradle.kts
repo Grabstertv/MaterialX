@@ -77,6 +77,7 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:network"))
     implementation(project(":core:adblock"))
+    implementation(project(":core:slop"))
     implementation(project(":core:designsystem"))
 
     implementation(libs.androidx.core.ktx)

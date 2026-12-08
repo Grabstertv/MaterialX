@@ -4,6 +4,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.unit.dp
+import com.grabsterstudios.materialx.ui.slop.color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
@@ -37,21 +44,84 @@ fun RichText(
     color: Color = MaterialTheme.colorScheme.onSurface,
     maxLines: Int = Int.MAX_VALUE,
     styles: List<com.grabsterstudios.materialx.model.TextStyleSpan> = emptyList(),
+    /** Underline bait phrases (Zero Slop's "highlight bait phrases" option) in this text. */
+    bait: Boolean = false,
 ) {
     val uri = LocalUriHandler.current
     val linkColor = MaterialTheme.colorScheme.primary
     val container = com.grabsterstudios.materialx.LocalAppContainer.current
-    val annotated = remember(text, linkColor, styles) { annotate(text, linkColor, links, styles) { url ->
-        // x.com links to posts, profiles and communities stay in the app.
-        val route = com.grabsterstudios.materialx.ui.web.nativeRouteFor(url)
-        if (route != null && links is com.grabsterstudios.materialx.ui.nav.Navigator) links.open(route) else uri.openUri(container.cleanLink(url))
-    } }
-    Text(annotated, modifier, style = style, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+    val highlight = bait && container.zeroSlopSettings.collectAsState().value.highlightBait
+    val sheet = com.grabsterstudios.materialx.ui.slop.LocalSlopSheet.current
+    val baitSpans = remember(text, highlight) { if (highlight) com.grabsterstudios.materialx.slop.BaitRules.match(text) else emptyList() }
+    val annotated = remember(text, linkColor, styles, baitSpans) {
+        annotate(text, linkColor, links, styles, baitSpans, onBait = { sheet.target = com.grabsterstudios.materialx.ui.slop.SlopTarget.OfBait(it) }) { url ->
+            // x.com links to posts, profiles and communities stay in the app.
+            val route = com.grabsterstudios.materialx.ui.web.nativeRouteFor(url)
+            if (route != null && links is com.grabsterstudios.materialx.ui.nav.Navigator) links.open(route) else uri.openUri(container.cleanLink(url))
+        }
+    }
+    if (baitSpans.isEmpty()) {
+        Text(annotated, modifier, style = style, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+        return
+    }
+    // Strong bait gets a red wavy underline (and a faint tint), weaker hype an amber dotted one.
+    val red = com.grabsterstudios.materialx.slop.Tone.Red.color()
+    val amber = com.grabsterstudios.materialx.slop.Tone.Amber.color()
+    var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    Text(
+        annotated,
+        modifier.drawBehind {
+            val l = layout ?: return@drawBehind
+            val gap = with(density) { 2.dp.toPx() }
+            val stroke = with(density) { 1.5.dp.toPx() }
+            annotated.getStringAnnotations(BAIT_TAG, 0, annotated.length).forEach { a ->
+                val strong = a.item.startsWith("s")
+                val tint = if (strong) red else amber
+                val end = a.end.coerceAtMost(l.layoutInput.text.length)
+                if (a.start >= end) return@forEach
+                val first = l.getLineForOffset(a.start)
+                val last = l.getLineForOffset(end - 1)
+                for (line in first..last) {
+                    if (line >= l.lineCount) break
+                    val x0 = if (line == first) l.getHorizontalPosition(a.start, true) else l.getLineLeft(line)
+                    val x1 = if (line == last) l.getHorizontalPosition(end, true) else l.getLineRight(line)
+                    val left = minOf(x0, x1); val right = maxOf(x0, x1)
+                    val y = l.getLineBaseline(line) + gap * 1.5f
+                    if (strong) {
+                        drawRect(tint.copy(alpha = 0.10f), androidx.compose.ui.geometry.Offset(left, l.getLineTop(line)), androidx.compose.ui.geometry.Size(right - left, l.getLineBottom(line) - l.getLineTop(line)))
+                        val path = androidx.compose.ui.graphics.Path()
+                        val w = gap * 2
+                        path.moveTo(left, y)
+                        var x = left; var up = true
+                        while (x < right) {
+                            val nx = minOf(x + w, right)
+                            path.quadraticTo((x + nx) / 2, if (up) y - gap else y + gap, nx, y)
+                            x = nx; up = !up
+                        }
+                        drawPath(path, tint, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+                    } else {
+                        drawLine(
+                            tint, androidx.compose.ui.geometry.Offset(left, y), androidx.compose.ui.geometry.Offset(right, y), stroke,
+                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(stroke, stroke * 2)),
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        )
+                    }
+                }
+            }
+        },
+        style = style, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+        onTextLayout = { layout = it },
+    )
 }
+
+private const val BAIT_TAG = "bait"
 
 private fun annotate(
     text: String, color: Color, links: LinkHandler,
     formatting: List<com.grabsterstudios.materialx.model.TextStyleSpan> = emptyList(),
+    bait: List<com.grabsterstudios.materialx.slop.BaitSpan> = emptyList(),
+    onBait: (com.grabsterstudios.materialx.slop.BaitSpan) -> Unit = {},
     openUrl: (String) -> Unit,
 ): AnnotatedString =
     buildAnnotatedString {
@@ -85,6 +155,15 @@ private fun annotate(
                 return t[3] // inside a shortened link: snap to its end
             }
             return (i + delta).coerceIn(0, length)
+        }
+        bait.forEach { b ->
+            val a = out(b.start); val z = out(b.end)
+            if (a >= z) return@forEach
+            addStringAnnotation(BAIT_TAG, (if (b.strong) "s" else "w") + b.label, a, z)
+            // Tappable for its reason, unless it overlaps a link (the link keeps the tap).
+            if (tokens.none { t -> t[2] < z && a < t[3] }) {
+                addLink(LinkAnnotation.Clickable("bait", null) { onBait(b) }, a, z)
+            }
         }
         formatting.forEach { f ->
             val a = out(f.start); val b = out(f.end)
