@@ -157,6 +157,26 @@ fun ThemeSettingsScreen(
                     )
                 }
             }
+            Section("Font") {
+                // A live sample in the chosen cut: Allo's roundness axis (D33).
+                Text(
+                    "Hello from MaterialX",
+                    style = MaterialTheme.typography.headlineMediumEmphasized,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                Text(
+                    "Allo by Josh Puckett. Round is soft and friendly; Sharp is crisp and squared off.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 12.dp),
+                )
+                ConnectedChoiceGroup(
+                    options = com.grabsterstudios.materialx.designsystem.FontShape.entries,
+                    selected = settings.fontShape,
+                    onSelect = { f -> onChange { it.copy(fontShape = f) } },
+                    label = { it.name },
+                )
+            }
             Section("Motion") {
                 ListItem(
                     headlineContent = { Text("Expressive motion") },

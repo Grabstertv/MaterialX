@@ -31,6 +31,7 @@ class SettingsRepository(private val context: Context) {
         val style = stringPreferencesKey("theme_style")
         val contrast = doublePreferencesKey("theme_contrast")
         val expressive = booleanPreferencesKey("theme_expressive")
+        val fontShape = stringPreferencesKey("theme_font_shape")
         val filters = stringPreferencesKey("filters_json")
         val tabs = stringPreferencesKey("nav_items")
         val cleanLinks = booleanPreferencesKey("privacy_clean_links")
@@ -92,6 +93,7 @@ class SettingsRepository(private val context: Context) {
             p[K.style] = t.style.name
             p[K.contrast] = t.contrast
             p[K.expressive] = t.expressiveMotion
+            p[K.fontShape] = t.fontShape.name
         }
     }
 
@@ -120,6 +122,7 @@ class SettingsRepository(private val context: Context) {
             style = this[K.style]?.let { runCatching { PaletteStyle.valueOf(it) }.getOrNull() } ?: d.style,
             contrast = this[K.contrast] ?: d.contrast,
             expressiveMotion = this[K.expressive] ?: d.expressiveMotion,
+            fontShape = this[K.fontShape]?.let { runCatching { com.grabsterstudios.materialx.designsystem.FontShape.valueOf(it) }.getOrNull() } ?: d.fontShape,
         )
     }
 }

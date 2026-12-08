@@ -5,6 +5,13 @@ User-facing changes only. Newest first.
 ## 0.1.0 (unreleased)
 
 ### Latest
+- **New font:** the app is set in Allo, with a Round (default) or Sharp style under Settings → Appearance → Font.
+- **Chat:**
+  - The inbox runs to the bottom of the screen, with no empty band under the navigation bar.
+  - Inside a conversation the navigation bar steps aside, so the message box sits at the bottom.
+  - The new-message sheet slides up smoothly instead of popping in.
+- **Settings → About:** open-source licences.
+- **Fixed:** a crash when opening the sidebar while the Notifications badge showed a number.
 - **Profiles:**
   - Tap Following or Followers to see the lists (plus verified followers). On the unfolded Fold, a person you tap opens beside the list.
   - Edit profile is native: change your banner (or remove it), photo, name, bio, location and website, with character counters. Saving asks first.

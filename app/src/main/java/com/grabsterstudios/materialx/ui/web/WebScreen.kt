@@ -27,6 +27,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -120,6 +122,16 @@ private fun xchatThemeCss(c: androidx.compose.material3.ColorScheme): String {
         "html.mx-chat [data-testid=primaryColumn]{width:100%!important;max-width:none!important;flex-basis:auto!important}"
 }
 
+/**
+ * Shadow-root rules beyond the colours (D34): the inbox scrolls under the floating toolbar, padded
+ * by `--mx-bottom` (set from the shell's inset; custom properties inherit into shadow trees), and
+ * XChat's dialogs (new chat...) rise and fade in with an emphasized curve instead of popping up.
+ */
+private const val XCHAT_LAYOUT_CSS =
+    "[data-testid=dm-conversation-scroller]{padding-bottom:var(--mx-bottom,0px)!important;scroll-padding-bottom:var(--mx-bottom,0px)}" +
+        "@keyframes mx-rise{from{opacity:0;transform:translateY(28px) scale(.97)}to{opacity:1;transform:none}}" +
+        "[role=dialog]{animation:mx-rise .34s cubic-bezier(.05,.7,.1,1) both}"
+
 /** Separates the shadow-root sheet from the page sheet in [xchatThemeCss]'s result. */
 private const val SHADOW_MARK = "/*mx-shadow*/"
 
@@ -188,7 +200,7 @@ fun WebScreen(key: WebKey) {
     val scheme = MaterialTheme.colorScheme
     val css = remember(key.root, scheme) {
         val (shadow, page) = xchatThemeCss(scheme).split(SHADOW_MARK)
-        (chromeCss(key.root) + page) to shadow
+        (chromeCss(key.root) + page) to (shadow + XCHAT_LAYOUT_CSS)
     }
 
     BackHandler(canGoBack) { webView?.goBack() }
@@ -198,6 +210,15 @@ fun WebScreen(key: WebKey) {
     val isChat = key.url.contains("/i/chat") || key.url.contains("/messages")
     val bg by animateColorAsState(if (isChat) surface else pageBg ?: surface, label = "pageBg")
     val onBg = if (bg.luminance() < 0.5f) Color.White else Color.Black
+    // Chat on a tab root: the WebView runs full height and XChat pads its own list (D34). Inside a
+    // conversation the shell hides its toolbar so X's message box sits at the bottom.
+    val chromeHost = com.grabsterstudios.materialx.ui.nav.LocalChromeHost.current
+    val fullHeightChat = key.root && isChat
+    fun isConversation(url: String?) = url != null && Regex("""^https://(x|twitter)\.com/(i/chat|messages)/[^/?#]+""").containsMatchIn(url)
+    val inset = LocalBottomInset.current
+    val insetJs = "document.documentElement.style.setProperty('--mx-bottom','${inset.value.toInt()}px')"
+    LaunchedEffect(webView, inset) { if (fullHeightChat) webView?.evaluateJavascript(insetJs, null) }
+    DisposableEffect(Unit) { onDispose { if (fullHeightChat) chromeHost.immersive = false } }
 
     Column(Modifier.fillMaxSize().background(bg).then(if (key.root) Modifier.statusBarsPadding() else Modifier)) {
         if (!key.root) {
@@ -220,7 +241,7 @@ fun WebScreen(key: WebKey) {
         Box(
             Modifier.fillMaxSize()
                 .then(if (key.root && chat) Modifier.background(surface) else Modifier)
-                .padding(bottom = if (key.root) LocalBottomInset.current else 0.dp),
+                .padding(bottom = if (fullHeightChat) (if (chromeHost.immersive) inset else 0.dp) else if (key.root) inset else 0.dp),
         ) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -276,6 +297,7 @@ fun WebScreen(key: WebKey) {
                             }
                             override fun onPageFinished(view: WebView, url: String?) {
                                 view.evaluateJavascript(BG_SCRIPT) { pageBg = parseCssColor(it) ?: pageBg }
+                                if (fullHeightChat) view.evaluateJavascript(insetJs, null)
                             }
                             // X is a single-page app: in-page link taps change history without a
                             // navigation, so posts and profiles are caught here and opened natively.
@@ -286,12 +308,14 @@ fun WebScreen(key: WebKey) {
                                     nav.open(route)
                                 }
                                 canGoBack = view.canGoBack()
+                                if (fullHeightChat) chromeHost.immersive = isConversation(url)
                             }
                         }
                         if (cached == null) loadUrl(key.url) else {
                             progress = 1f
                             canGoBack = canGoBack()
                             evaluateJavascript(BG_SCRIPT) { pageBg = parseCssColor(it) ?: pageBg }
+                            if (fullHeightChat) chromeHost.immersive = isConversation(url)
                         }
                         webView = this
                     }

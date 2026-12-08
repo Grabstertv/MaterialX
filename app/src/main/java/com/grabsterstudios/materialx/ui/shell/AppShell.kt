@@ -68,6 +68,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.Layout
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.layoutId
@@ -147,9 +150,17 @@ val LocalNotificationBadge = compositionLocalOf { 0 }
 @Composable
 private fun TabIcon(t: Tab, selected: Boolean) {
     val count = if (t == Tab.Notifications) LocalNotificationBadge.current else 0
-    androidx.compose.material3.BadgedBox(badge = {
-        if (count > 0) androidx.compose.material3.Badge { Text(if (count > 99) "99+" else count.toString()) }
-    }) { Icon(if (selected) t.selectedIcon else t.icon, t.label) }
+    // A plain overlay, not BadgedBox: BadgedBox reads the badge text's baseline, and inside the
+    // modal rail's lookahead animation that crashes Compose (NPE in getAlignmentLinesOwner).
+    Box {
+        Icon(if (selected) t.selectedIcon else t.icon, t.label)
+        if (count > 0) {
+            androidx.compose.material3.Badge(
+                Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp)
+                    .semantics { contentDescription = "$count unread" },
+            ) { Text(if (count > 99) "99+" else count.toString()) }
+        }
+    }
 }
 
 /** True when the navigation rail is showing (unfolded Fold, tablets): the account avatar lives in the rail then. */
@@ -289,6 +300,7 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
         }
     }
 
+    val chromeHost = remember { com.grabsterstudios.materialx.ui.nav.ChromeHost() }
     SharedTransitionLayout {
         CompositionLocalProvider(
             LocalSharedTransition provides this,
@@ -298,6 +310,7 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
             LocalRootViewModelOwner provides rootOwner,
             LocalNotificationBadge provides badge,
             com.grabsterstudios.materialx.ui.compose.LocalCompose provides compose,
+            com.grabsterstudios.materialx.ui.nav.LocalChromeHost provides chromeHost,
         ) {
             ModalNavigationDrawer(
                 drawerContent = {
@@ -405,7 +418,8 @@ private fun CompactLayout(
 ) {
     val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // Settings pages are full-screen on the cover screen: no bar, no compose button.
-    val chromeless = stacks.getValue(tab).lastOrNull().let { it != null && isSettingsKey(it) }
+    val chromeless = stacks.getValue(tab).lastOrNull().let { it != null && isSettingsKey(it) } ||
+        com.grabsterstudios.materialx.ui.nav.LocalChromeHost.current.immersive
     val motion = MaterialTheme.motionScheme
     Box(Modifier.fillMaxSize().nestedScroll(hideOnScroll)) {
         // Lists scroll underneath the floating toolbar, so they pad by its footprint.
@@ -579,6 +593,7 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
             entry<AdBlockKey> { AdBlockSettingsScreen(onBack = nav::back) }
             entry<AppSettingsKey> { AppSettingsScreen(onOpen = nav::open, onBack = nav::back) }
             entry<NavBarSettingsKey> { NavBarSettingsScreen(onBack = nav::back) }
+            entry<com.grabsterstudios.materialx.ui.nav.LicensesKey> { com.grabsterstudios.materialx.ui.settings.LicensesScreen(onBack = nav::back) }
             entry<SelfProfileKey>(metadata = TwoPaneStrategy.list()) {
                 val me by container.viewer.collectAsState()
                 Pane(listRole) { me?.let { ProfileScreen(it.handle, isRoot = stack.firstOrNull() == SelfProfileKey) } ?: CenteredLoading() }
@@ -623,6 +638,7 @@ private fun CenteredLoading() {
 
 /** App settings pages: shown full-screen on the cover screen. */
 private fun isSettingsKey(k: NavKey) = k is AppSettingsKey || k is AppearanceKey || k is NavBarSettingsKey || k is AdBlockKey ||
+    k is com.grabsterstudios.materialx.ui.nav.LicensesKey ||
     (k is WebKey && !k.root && k.url.startsWith(com.grabsterstudios.materialx.ui.settings.X_SETTINGS_URL))
 
 /** Keys whose screens sit in the list column of the two-pane layout. */
