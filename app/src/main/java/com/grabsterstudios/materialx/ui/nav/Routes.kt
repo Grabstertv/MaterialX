@@ -56,6 +56,8 @@ enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: Image
 @Serializable data class PostKey(val id: String, val inList: Boolean = false) : NavKey
 @Serializable data class ProfileKey(val handle: String) : NavKey
 @Serializable data object BookmarksKey : NavKey
+/** [kind]: an XRepository.FollowKind name (Following, Followers, Verified). */
+@Serializable data class FollowListKey(val userId: String, val handle: String, val kind: String) : NavKey
 @Serializable data object AppearanceKey : NavKey
 @Serializable data object AdBlockKey : NavKey
 @Serializable data object AppSettingsKey : NavKey

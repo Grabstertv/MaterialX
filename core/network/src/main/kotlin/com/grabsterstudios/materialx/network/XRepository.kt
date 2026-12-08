@@ -69,6 +69,23 @@ class XRepository(private val api: XApiClient) {
     suspend fun userReplies(userId: String, cursor: String? = null) = userTimeline("UserTweetsAndReplies", userId, cursor)
     suspend fun userMedia(userId: String, cursor: String? = null) = userTimeline("UserMedia", userId, cursor)
 
+    /** Who follows / is followed by [userId]: pages of `UserItem`s. */
+    suspend fun followList(kind: FollowKind, userId: String, cursor: String? = null): TimelinePage =
+        TimelineParser.parse(
+            api.query(
+                kind.op,
+                buildJsonObject {
+                    put("userId", userId)
+                    put("count", 20)
+                    cursor?.let { put("cursor", it) }
+                    put("includePromotedContent", false)
+                    put("withGrokTranslatedBio", false)
+                },
+            ),
+        )
+
+    enum class FollowKind(val op: String) { Followers("Followers"), Following("Following"), Verified("BlueVerifiedFollowers") }
+
     private suspend fun userTimeline(op: String, userId: String, cursor: String?): TimelinePage =
         TimelineParser.parse(
             api.query(

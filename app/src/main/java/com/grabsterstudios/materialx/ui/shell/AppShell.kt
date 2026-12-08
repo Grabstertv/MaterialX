@@ -566,6 +566,14 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
             }
             entry<ProfileKey>(metadata = TwoPaneStrategy.detail() + profileTransitions) { Pane(detailRole) { ProfileScreen(it.handle) } }
             entry<BookmarksKey>(metadata = TwoPaneStrategy.list()) { Pane(listRole) { BookmarksScreen() } }
+            // A list in its own right: a profile tapped from it opens beside it.
+            entry<com.grabsterstudios.materialx.ui.nav.FollowListKey>(metadata = TwoPaneStrategy.list()) {
+                Pane(listRole) {
+                    com.grabsterstudios.materialx.ui.profile.FollowListScreen(
+                        it.userId, it.handle, com.grabsterstudios.materialx.network.XRepository.FollowKind.valueOf(it.kind),
+                    )
+                }
+            }
             entry<WebKey> { WebScreen(it) }
             entry<AdBlockKey> { AdBlockSettingsScreen(onBack = nav::back) }
             entry<AppSettingsKey> { AppSettingsScreen(onOpen = nav::open, onBack = nav::back) }
@@ -618,4 +626,4 @@ private fun isSettingsKey(k: NavKey) = k is AppSettingsKey || k is AppearanceKey
 
 /** Keys whose screens sit in the list column of the two-pane layout. */
 private fun isListKey(k: NavKey) = k is HomeKey || k is SearchKey || k is NotificationsKey || k is BookmarksKey || k is SelfProfileKey ||
-    k is CommunitiesKey
+    k is CommunitiesKey || k is com.grabsterstudios.materialx.ui.nav.FollowListKey

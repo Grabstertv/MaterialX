@@ -71,6 +71,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.model.User
@@ -266,21 +267,34 @@ private fun ProfileHeader(user: User) {
             }
             Row(Modifier.padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatTile(user.postsCount, "Posts", MaterialTheme.colorScheme.secondaryContainer, Modifier.weight(1f))
-                StatTile(user.followingCount, "Following", MaterialTheme.colorScheme.primaryContainer, Modifier.weight(1f))
-                StatTile(user.followersCount, "Followers", MaterialTheme.colorScheme.tertiaryContainer, Modifier.weight(1f))
+                StatTile(user.followingCount, "Following", MaterialTheme.colorScheme.primaryContainer, Modifier.weight(1f)) {
+                    nav.open(com.grabsterstudios.materialx.ui.nav.FollowListKey(user.id, user.handle, "Following"))
+                }
+                StatTile(user.followersCount, "Followers", MaterialTheme.colorScheme.tertiaryContainer, Modifier.weight(1f)) {
+                    nav.open(com.grabsterstudios.materialx.ui.nav.FollowListKey(user.id, user.handle, "Followers"))
+                }
             }
         }
     }
 }
 
 @Composable
-private fun StatTile(n: Long, label: String, color: Color, modifier: Modifier = Modifier) {
-    Surface(color = color, shape = RoundedCornerShape(24.dp), modifier = modifier) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Text(compactCount(n, true), style = MaterialTheme.typography.titleLargeEmphasized)
-            Text(label, style = MaterialTheme.typography.labelLarge)
+private fun StatTile(n: Long, label: String, color: Color, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    val content: @Composable () -> Unit = {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            // Narrow columns (two-pane) shrink the text rather than breaking words.
+            Text(
+                compactCount(n, true), style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1,
+                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = MaterialTheme.typography.titleLargeEmphasized.fontSize),
+            )
+            Text(
+                label, style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = MaterialTheme.typography.labelLarge.fontSize),
+            )
         }
     }
+    if (onClick != null) Surface(onClick = onClick, color = color, shape = RoundedCornerShape(24.dp), modifier = modifier, content = content)
+    else Surface(color = color, shape = RoundedCornerShape(24.dp), modifier = modifier, content = content)
 }
 
 @Composable
