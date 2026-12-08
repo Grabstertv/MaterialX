@@ -1,5 +1,7 @@
 package com.grabsterstudios.materialx.ui.settings
 
+import androidx.compose.foundation.shape.CircleShape
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -89,26 +91,26 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
             item {
                 SettingsRow(
                     Icons.Outlined.Palette, "Appearance", "Colors, dark mode, motion",
-                    scheme.primaryContainer, scheme.onPrimaryContainer, MaterialShapes.Cookie9Sided.toShape(), CardPosition.First,
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.First,
                 ) { onOpen(AppearanceKey) }
             }
             item {
                 SettingsRow(
                     Icons.Outlined.SpaceDashboard, "Navigation bar", "Pick and reorder your tabs",
-                    scheme.secondaryContainer, scheme.onSecondaryContainer, MaterialShapes.Clover4Leaf.toShape(), CardPosition.Middle,
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Middle,
                 ) { onOpen(NavBarSettingsKey) }
             }
             item {
                 SettingsRow(
                     Icons.Outlined.Block, "Ad blocking", "Promoted posts, muted words and accounts",
-                    scheme.tertiaryContainer, scheme.onTertiaryContainer, MaterialShapes.Pentagon.toShape(), CardPosition.Last,
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Last,
                 ) { onOpen(AdBlockKey) }
             }
             item { GroupLabel("Notifications") }
             item {
                 SwitchRow(
                     Icons.Outlined.NotificationsActive, "Notifications", "Mentions, replies, likes and follows, checked every 15 minutes",
-                    scheme.primaryContainer, scheme.onPrimaryContainer, MaterialShapes.Burst.toShape(), CardPosition.Single,
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Single,
                     checked = push,
                 ) { v ->
                     scope.launch { container.settings.setPushNotifications(v) }
@@ -125,14 +127,14 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
             item {
                 SwitchRow(
                     Icons.Outlined.LinkOff, "Clean links", "Remove tracking tags from links you copy, share or open",
-                    scheme.secondaryContainer, scheme.onSecondaryContainer, MaterialShapes.Cookie6Sided.toShape(), CardPosition.First,
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.First,
                     checked = privacy.cleanLinks,
                 ) { v -> scope.launch { container.settings.updatePrivacy { it.copy(cleanLinks = v) } } }
             }
             item {
                 SwitchRow(
                     Icons.Outlined.Shield, "Block trackers", "Stop X's telemetry and ad trackers in web pages",
-                    scheme.tertiaryContainer, scheme.onTertiaryContainer, MaterialShapes.Gem.toShape(), CardPosition.Last,
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Last,
                     checked = privacy.blockTrackers,
                 ) { v -> scope.launch { container.settings.updatePrivacy { it.copy(blockTrackers = v) } } }
             }
@@ -140,7 +142,7 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
             item {
                 SettingsRow(
                     Icons.Outlined.ManageAccounts, "X account settings", "Privacy, security, notifications and more, on x.com",
-                    scheme.surfaceContainerHighest, scheme.onSurface, MaterialShapes.Sunny.toShape(), CardPosition.Single,
+                    scheme.surfaceContainerHighest, scheme.onSurface, CircleShape, CardPosition.Single,
                     trailing = Icons.AutoMirrored.Filled.OpenInNew,
                 ) { onOpen(WebKey(X_SETTINGS_URL, "X settings")) }
             }
@@ -148,7 +150,7 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
             item {
                 SettingsRow(
                     Icons.Outlined.Info, "MaterialX", "Version ${BuildConfig.VERSION_NAME} · GPL-3.0",
-                    scheme.surfaceContainerHighest, scheme.onSurface, MaterialShapes.Circle.toShape(), CardPosition.Single,
+                    scheme.surfaceContainerHighest, scheme.onSurface, CircleShape, CardPosition.Single,
                     onClick = null,
                 )
             }

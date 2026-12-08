@@ -131,19 +131,20 @@ fun PostCard(
 @Composable
 fun PostBody(post: Post, modifier: Modifier = Modifier, large: Boolean = false, showReplyingTo: Boolean = true) {
     val nav = LocalNavigator.current
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    // A steady gap under the header whatever comes first (text, media, a quote), so photos never
+    // butt up against the avatar.
+    Column(modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (post.inReplyToHandle != null && !large && showReplyingTo) {
             Text(
                 "Replying to @${post.inReplyToHandle}",
                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
         if (post.text.isNotBlank()) {
             RichText(
                 post.text, nav,
                 style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.padding(top = 8.dp),
             )
         }
         if (post.media.isNotEmpty()) MediaGrid(post.media, post.sensitive)

@@ -111,9 +111,12 @@ fun HomeScreen() {
                         }
                     }
                 },
+                // The rail has Search on wide screens; the bar only offers it on the cover screen.
                 actions = {
-                    IconButton(onClick = { nav.open(SearchKey()) }, shapes = IconButtonDefaults.shapes()) {
-                        Icon(Icons.Filled.Search, "Search")
+                    if (!wideShell) {
+                        IconButton(onClick = { nav.open(SearchKey()) }, shapes = IconButtonDefaults.shapes()) {
+                            Icon(Icons.Filled.Search, "Search")
+                        }
                     }
                 },
                 scrollBehavior = scroll,

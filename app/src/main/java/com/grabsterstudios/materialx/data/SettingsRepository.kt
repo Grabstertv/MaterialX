@@ -36,6 +36,7 @@ class SettingsRepository(private val context: Context) {
         val cleanLinks = booleanPreferencesKey("privacy_clean_links")
         val blockTrackers = booleanPreferencesKey("privacy_block_trackers")
         val push = booleanPreferencesKey("notifications_push")
+        val split = androidx.datastore.preferences.core.floatPreferencesKey("layout_split")
         val seenNotifications = androidx.datastore.preferences.core.stringSetPreferencesKey("notifications_seen")
     }
 
@@ -61,6 +62,11 @@ class SettingsRepository(private val context: Context) {
             p[K.blockTrackers] = t.blockTrackers
         }
     }
+
+    /** The Fold's divider position: the list column's share of the width. */
+    val splitFraction: Flow<Float> = context.dataStore.data.map { it[K.split] ?: 0.5f }
+
+    suspend fun setSplitFraction(f: Float) { context.dataStore.edit { it[K.split] = f } }
 
     /** System notifications for new X notifications (checked in the background). On by default. */
     val pushNotifications: Flow<Boolean> = context.dataStore.data.map { it[K.push] ?: true }
