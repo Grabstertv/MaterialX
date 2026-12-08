@@ -5,6 +5,10 @@ User-facing changes only. Newest first.
 ## 0.1.0 (unreleased)
 
 ### Latest
+- **Profiles:**
+  - Tap Following or Followers to see the lists (plus verified followers). On the unfolded Fold, a person you tap opens beside the list.
+  - Edit profile is native: change your banner (or remove it), photo, name, bio, location and website, with character counters. Saving asks first.
+  - Profiles without a banner no longer count as having one.
 - **Composer:**
   - Full screen; it grows out of the button you tapped and the keyboard only comes up once it's there.
   - Write threads: "Add to thread" continues with another post, each with its own photos and character count. Posting shows "Posting 2 of 3…".

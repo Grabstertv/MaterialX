@@ -69,6 +69,23 @@ class XRepository(private val api: XApiClient) {
     suspend fun userReplies(userId: String, cursor: String? = null) = userTimeline("UserTweetsAndReplies", userId, cursor)
     suspend fun userMedia(userId: String, cursor: String? = null) = userTimeline("UserMedia", userId, cursor)
 
+    /** Who follows / is followed by [userId]: pages of `UserItem`s. */
+    suspend fun followList(kind: FollowKind, userId: String, cursor: String? = null): TimelinePage =
+        TimelineParser.parse(
+            api.query(
+                kind.op,
+                buildJsonObject {
+                    put("userId", userId)
+                    put("count", 20)
+                    cursor?.let { put("cursor", it) }
+                    put("includePromotedContent", false)
+                    put("withGrokTranslatedBio", false)
+                },
+            ),
+        )
+
+    enum class FollowKind(val op: String) { Followers("Followers"), Following("Following"), Verified("BlueVerifiedFollowers") }
+
     private suspend fun userTimeline(op: String, userId: String, cursor: String?): TimelinePage =
         TimelineParser.parse(
             api.query(
@@ -278,6 +295,30 @@ class XRepository(private val api: XApiClient) {
 
     suspend fun setMuted(user: User, muted: Boolean) {
         api.restPost(if (muted) "/i/api/1.1/mutes/users/create.json" else "/i/api/1.1/mutes/users/destroy.json", mapOf("user_id" to user.id))
+    }
+
+    /**
+     * The signed-in account's profile text, as X's own settings page sends it
+     * (`account/update_profile`: name, description, location, url).
+     */
+    suspend fun updateProfile(name: String, bio: String, location: String, url: String) {
+        api.restPost(
+            "/i/api/1.1/account/update_profile.json",
+            mapOf("name" to name, "description" to bio, "location" to location, "url" to url),
+        )
+    }
+
+    /** New avatar / banner from an uploaded image ([uploadMedia]); X's web client passes `media_id`. */
+    suspend fun setAvatar(mediaId: String) {
+        api.restPost("/i/api/1.1/account/update_profile_image.json", mapOf("media_id" to mediaId, "return_user" to "true"))
+    }
+
+    suspend fun setBanner(mediaId: String) {
+        api.restPost("/i/api/1.1/account/update_profile_banner.json", mapOf("media_id" to mediaId, "return_user" to "true"))
+    }
+
+    suspend fun removeBanner() {
+        api.restPost("/i/api/1.1/account/remove_profile_banner.json", mapOf("return_user" to "true"))
     }
 
     suspend fun setBlocked(user: User, blocked: Boolean) {

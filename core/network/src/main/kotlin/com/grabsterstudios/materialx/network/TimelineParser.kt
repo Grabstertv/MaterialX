@@ -221,7 +221,8 @@ object TimelineParser {
             name = core?.s("name") ?: legacy.s("name") ?: "",
             avatarUrl = (r.obj("avatar")?.s("image_url") ?: legacy.s("profile_image_url_https"))
                 ?.replace("_normal.", "_400x400."),
-            bannerUrl = r.obj("banner")?.s("image_url") ?: legacy.s("profile_banner_url"),
+            // X sends an empty image_url when there is no banner.
+            bannerUrl = (r.obj("banner")?.s("image_url") ?: legacy.s("profile_banner_url"))?.takeIf { it.isNotBlank() },
             bio = (bio?.s("description") ?: legacy.s("description"))?.let { d ->
                 bioUrls.fold(d) { acc, u -> u.s("url")?.let { short -> acc.replace(short, u.s("expanded_url") ?: short) } ?: acc }
             },
