@@ -31,6 +31,8 @@ data class ThemeSettings(
     /** -1.0 (reduced) … 0 (standard) … 0.5 (medium) … 1.0 (high). */
     val contrast: Double = 0.0,
     val expressiveMotion: Boolean = true,
+    /** Allo's roundness (D33). */
+    val fontShape: FontShape = FontShape.Round,
 ) {
     companion object {
         const val X_BLUE = 0xFF1D9BF0
@@ -77,6 +79,7 @@ fun MaterialXTheme(settings: ThemeSettings = ThemeSettings(), content: @Composab
     MaterialExpressiveTheme(
         colorScheme = animateColorScheme(target, motion.slowEffectsSpec()),
         motionScheme = motion,
+        typography = alloTypography(settings.fontShape),
         content = content,
     )
 }

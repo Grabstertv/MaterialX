@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Shield
@@ -150,8 +151,15 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
             item {
                 SettingsRow(
                     Icons.Outlined.Info, "MaterialX", "Version ${BuildConfig.VERSION_NAME} · GPL-3.0",
-                    scheme.surfaceContainerHighest, scheme.onSurface, CircleShape, CardPosition.Single,
+                    scheme.surfaceContainerHighest, scheme.onSurface, CircleShape, CardPosition.First,
                     onClick = null,
+                )
+            }
+            item {
+                SettingsRow(
+                    Icons.Outlined.Description, "Open-source licences", "The app, and the Allo typeface",
+                    scheme.surfaceContainerHighest, scheme.onSurface, CircleShape, CardPosition.Last,
+                    onClick = { onOpen(com.grabsterstudios.materialx.ui.nav.LicensesKey) },
                 )
             }
             item { Spacer(Modifier.height(32.dp)) }
