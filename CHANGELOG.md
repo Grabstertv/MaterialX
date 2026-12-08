@@ -2,7 +2,7 @@
 
 User-facing changes only. Newest first.
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-09)
 
 ### Latest
 - **New font:** the app is set in Allo, with a Round (default) or Sharp style under Settings → Appearance → Font.

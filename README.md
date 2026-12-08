@@ -2,12 +2,43 @@
 
 A native **Material 3 Expressive** client for X (Twitter) on Android.
 
-MaterialX draws every screen natively in Jetpack Compose and talks to the same web endpoints x.com uses, with your own logged-in session. Expect fluid Material motion, a theme built from your own color, a built-in ad blocker, and features from the desktop site, all where your thumbs already expect them.
+MaterialX draws every main screen natively in Jetpack Compose and talks to the same web endpoints x.com uses, with your own signed-in session. No API keys, no paid API: you sign in once in a web view and the app uses that session.
 
 > Status: early development. See [`CHANGELOG.md`](CHANGELOG.md) for what's new.
+
+## Highlights
+- **Material 3 Expressive throughout:** spring motion, shape morphs, button groups, floating toolbars, and the Allo typeface (Round or Sharp).
+- **Your colours:** wallpaper colours, any custom colour, or the classic X and Twitter looks, with pure-black dark mode.
+- **Made for foldables:** on a wide screen the list and the post you open sit side by side, and the divider can be dragged. On the cover screen, a compact floating toolbar.
+- **Timelines, threads, profiles, search, notifications and communities,** all native. Post, reply, quote and write whole threads with photos, video and alt text.
+- **Privacy:** tracking parameters are stripped from links you copy or open, and X's telemetry is blocked in web pages.
+- **Ad blocking:** promoted posts, muted words and accounts are filtered out.
+- **Chat and Grok** run X's own web clients, themed to match the app (chat stays end-to-end encrypted by X).
+- **Several accounts,** with system notifications for mentions, replies, likes and follows.
+
+## Install
+Download the latest `MaterialX-x.y.z.apk` from [Releases](../../releases) and open it on your phone. Android 12 or newer is required.
+
+Updates: install the newer APK over the old one; your sign-in and settings stay.
+
+## Build it yourself
+Requirements: JDK 17 or newer and the Android SDK (`compileSdk` 37).
+
+```sh
+./gradlew assembleDebug        # debug build, app id com.grabsterstudios.materialx.debug
+./gradlew test                 # unit tests
+./gradlew installDebug         # install on a connected device
+```
+
+Release builds are signed only when a `keystore.properties` file (or the `MX_KEYSTORE_*` environment variables) is present. Tagging `vX.Y.Z` builds and publishes a signed APK to GitHub Releases.
+
+## Contributing
+See [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Disclaimer
 MaterialX is an unofficial third-party client. It is not affiliated with or endorsed by X Corp. It uses X's private web endpoints, which may change without notice, and using third-party clients may be against X's Terms of Service. Use it at your own risk.
 
+Your session cookies stay on your device. The app talks only to X's own servers.
+
 ## License
-[GPL-3.0](LICENSE)
+MaterialX is [GPL-3.0](LICENSE). The Allo typeface is © Josh Puckett and The Inter Project Authors, under the SIL Open Font License 1.1 (see Settings → Open-source licences in the app).

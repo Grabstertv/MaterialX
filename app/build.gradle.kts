@@ -1,8 +1,17 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
+
+// Release signing: keystore.properties locally (never committed), environment variables in CI.
+val keystoreProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun signingValue(prop: String, env: String): String? = keystoreProps.getProperty(prop) ?: System.getenv(env)
 
 android {
     namespace = "com.grabsterstudios.materialx"
@@ -14,8 +23,21 @@ android {
         applicationId = "com.grabsterstudios.materialx"
         minSdk = 31
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        // CI passes the tag: -PversionName=0.1.0 -PversionCode=<run number>.
+        versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
+        versionName = (project.findProperty("versionName") as String?) ?: "0.1.0"
+    }
+
+    signingConfigs {
+        create("release") {
+            val store = signingValue("storeFile", "MX_KEYSTORE_FILE")
+            if (store != null) {
+                storeFile = rootProject.file(store)
+                storePassword = signingValue("storePassword", "MX_KEYSTORE_PASSWORD")
+                keyAlias = signingValue("keyAlias", "MX_KEY_ALIAS")
+                keyPassword = signingValue("keyPassword", "MX_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -26,6 +48,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs.getByName("release").takeIf { it.storeFile != null }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
