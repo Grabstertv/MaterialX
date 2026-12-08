@@ -52,6 +52,12 @@ class AppContainer(app: Application) {
     /** Unread X notifications (the Notifications tab badge), from the badge count endpoint. */
     val unreadNotifications = kotlinx.coroutines.flow.MutableStateFlow(0)
 
+    /** Posts deleted this session: hidden everywhere at once. */
+    val deletedPosts = kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet())
+
+    /** Posts published from the app, so an open thread can refresh to show a new reply. */
+    val createdPosts = kotlinx.coroutines.flow.MutableSharedFlow<Pair<com.grabsterstudios.materialx.model.Post?, String?>>(extraBufferCapacity = 8)
+
     /** Places to open from outside the app (a tapped system notification). */
     val deepLinks = kotlinx.coroutines.flow.MutableSharedFlow<androidx.navigation3.runtime.NavKey>(replay = 1, extraBufferCapacity = 4)
 

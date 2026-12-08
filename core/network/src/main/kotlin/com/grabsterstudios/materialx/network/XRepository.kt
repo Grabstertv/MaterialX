@@ -9,6 +9,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.addJsonObject
 
 /** Typed calls on top of [XApiClient]. One function per screen need. */
 class XRepository(private val api: XApiClient) {
@@ -202,6 +205,83 @@ class XRepository(private val api: XApiClient) {
             if (follow) "/i/api/1.1/friendships/create.json" else "/i/api/1.1/friendships/destroy.json",
             mapOf("user_id" to user.id, "include_profile_interstitial_type" to "1", "skip_status" to "true"),
         )
+    }
+
+    // --- writing ---------------------------------------------------------
+
+    /**
+     * Publishes a post. [replyTo] makes it a reply, [quoteUrl] a quote. [long] uses X's long-post
+     * operation (Premium). Returns the new post when X echoes it back.
+     */
+    suspend fun createPost(text: String, replyTo: String? = null, quoteUrl: String? = null, mediaIds: List<String> = emptyList(), long: Boolean = false): Post? {
+        val vars = buildJsonObject {
+            put("tweet_text", text)
+            put("dark_request", false)
+            putJsonObject("media") {
+                putJsonArray("media_entities") { mediaIds.forEach { id -> addJsonObject { put("media_id", id); putJsonArray("tagged_users") {} } } }
+                put("possibly_sensitive", false)
+            }
+            putJsonArray("semantic_annotation_ids") {}
+            replyTo?.let { putJsonObject("reply") { put("in_reply_to_tweet_id", it); putJsonArray("exclude_reply_user_ids") {} } }
+            quoteUrl?.let { put("attachment_url", it) }
+            if (long) putJsonObject("richtext_options") { putJsonArray("richtext_tags") {} }
+        }
+        val data = api.mutate(if (long) "CreateNoteTweet" else "CreateTweet", vars)
+        val created = (data["create_tweet"] ?: data["notetweet_create"])?.jsonObject
+        return TimelineParser.parsePost(created?.get("tweet_results")?.jsonObject?.get("result")?.jsonObject)
+    }
+
+    suspend fun deletePost(id: String) {
+        api.mutate("DeleteTweet", buildJsonObject { put("tweet_id", id); put("dark_request", false) })
+    }
+
+    /**
+     * Uploads one photo, GIF or video in 1 MB chunks and waits for X to finish processing it.
+     * Returns the media id to attach to a post.
+     */
+    suspend fun uploadMedia(bytes: ByteArray, mime: String): String {
+        val category = when {
+            mime.startsWith("video") -> "tweet_video"
+            mime == "image/gif" -> "tweet_gif"
+            else -> "tweet_image"
+        }
+        val init = api.upload(mapOf("command" to "INIT", "total_bytes" to bytes.size.toString(), "media_type" to mime, "media_category" to category))
+        val id = init["media_id_string"]?.jsonPrimitive?.content ?: throw XApiException(500, "Upload didn't start")
+        val chunk = 1 shl 20
+        var offset = 0
+        var segment = 0
+        while (offset < bytes.size) {
+            val end = minOf(offset + chunk, bytes.size)
+            api.upload(mapOf("command" to "APPEND", "media_id" to id, "segment_index" to segment.toString()), bytes.copyOfRange(offset, end))
+            offset = end; segment++
+        }
+        var res = api.upload(mapOf("command" to "FINALIZE", "media_id" to id))
+        // Videos and GIFs are transcoded: poll until X says they're ready.
+        repeat(60) {
+            val info = res["processing_info"]?.jsonObject ?: return id
+            when (info["state"]?.jsonPrimitive?.content) {
+                "succeeded" -> return id
+                "failed" -> throw XApiException(422, info["error"]?.jsonObject?.get("message")?.jsonPrimitive?.content ?: "X couldn't process this media")
+            }
+            kotlinx.coroutines.delay(((info["check_after_secs"]?.jsonPrimitive?.content?.toLongOrNull() ?: 2L).coerceIn(1, 10)) * 1000)
+            res = api.upload(mapOf("command" to "STATUS", "media_id" to id))
+        }
+        throw XApiException(504, "Media processing took too long")
+    }
+
+    suspend fun setAltText(mediaId: String, alt: String) {
+        api.restPostJson("/i/api/1.1/media/metadata/create.json", buildJsonObject {
+            put("media_id", mediaId)
+            putJsonObject("alt_text") { put("text", alt) }
+        })
+    }
+
+    suspend fun setMuted(user: User, muted: Boolean) {
+        api.restPost(if (muted) "/i/api/1.1/mutes/users/create.json" else "/i/api/1.1/mutes/users/destroy.json", mapOf("user_id" to user.id))
+    }
+
+    suspend fun setBlocked(user: User, blocked: Boolean) {
+        api.restPost(if (blocked) "/i/api/1.1/blocks/create.json" else "/i/api/1.1/blocks/destroy.json", mapOf("user_id" to user.id))
     }
 
     /** The logged-in account (from the `twid` cookie: `u%3D<id>`). */

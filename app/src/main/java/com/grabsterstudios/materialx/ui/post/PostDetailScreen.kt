@@ -85,7 +85,26 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
     val repo = LocalAppContainer.current.repo
     var sort by rememberSaveable { mutableStateOf(ReplySort.Relevant) }
     val vm = rememberTimeline("detail-$id-${sort.name}") { cursor -> repo.tweetDetail(id, sort, cursor) }
-    val s by vm.state.collectAsState()
+    val container = LocalAppContainer.current
+    val state by vm.state.collectAsState()
+    val deleted by container.deletedPosts.collectAsState()
+    // This post deleted: close it. A reply posted to it (or within its thread): refresh to show it.
+    LaunchedEffect(deleted) { if (id in deleted) nav.back() }
+    LaunchedEffect(id) {
+        container.createdPosts.collect { (_, replyTo) ->
+            if (replyTo != null && (replyTo == id || vm.state.value.items.any { it is TimelineItem.PostItem && it.post.id == replyTo || it is TimelineItem.Thread && it.posts.any { p -> p.id == replyTo } })) {
+                kotlinx.coroutines.delay(800) // X needs a moment before the reply shows in the thread
+                vm.refresh()
+            }
+        }
+    }
+    val s = if (deleted.isEmpty()) state else state.copy(items = state.items.mapNotNull { item ->
+        when (item) {
+            is TimelineItem.PostItem -> item.takeUnless { it.post.id in deleted && it.post.id != id }
+            is TimelineItem.Thread -> item.posts.filter { it.id !in deleted }.takeIf { it.isNotEmpty() }?.let { item.copy(posts = it) }
+            else -> item
+        }
+    })
     var showEarlier by rememberSaveable(id) { mutableStateOf(false) }
     val list = rememberLazyListState()
     val scroll = TopAppBarDefaults.pinnedScrollBehavior()

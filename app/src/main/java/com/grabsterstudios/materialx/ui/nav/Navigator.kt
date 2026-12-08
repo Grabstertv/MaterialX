@@ -17,7 +17,8 @@ interface Navigator : LinkHandler {
     fun open(key: NavKey)
     fun back()
     fun openDrawer()
-    fun showMessage(text: String)
+    /** A snackbar; [action] adds a button (label to what it does). */
+    fun showMessage(text: String, action: Pair<String, () -> Unit>? = null)
 
     override fun onMention(handle: String) = open(ProfileKey(handle))
     override fun onHashtag(tag: String) = open(SearchKey("#$tag"))

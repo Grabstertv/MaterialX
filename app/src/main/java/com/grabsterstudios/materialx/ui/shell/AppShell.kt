@@ -230,10 +230,17 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
             }
             override fun back() { stacks.getValue(currentTab.value).let { if (it.size > 1) it.removeAt(it.lastIndex) } }
             override fun openDrawer() { scope.launch { drawer.open() } }
-            override fun showMessage(text: String) { scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(text) } }
+            override fun showMessage(text: String, action: Pair<String, () -> Unit>?) {
+                scope.launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    val result = snackbar.showSnackbar(text, actionLabel = action?.first, withDismissAction = action != null)
+                    if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) action?.second?.invoke()
+                }
+            }
         }
     }
-    val onCompose = { navigator.showMessage("Compose arrives in Phase 6") }
+    val compose = remember { com.grabsterstudios.materialx.ui.compose.ComposeController() }
+    val onCompose = { compose.open() }
 
     // Tab badge: X's unread count, minus what was already there when the tab was last opened.
     val unread by container.unreadNotifications.collectAsState()
@@ -285,6 +292,7 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
             LocalTabReselect provides reselect,
             LocalRootViewModelOwner provides rootOwner,
             LocalNotificationBadge provides badge,
+            com.grabsterstudios.materialx.ui.compose.LocalCompose provides compose,
         ) {
             ModalNavigationDrawer(
                 drawerContent = {
@@ -310,6 +318,7 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
                 }
             }
             MediaViewer(viewerState)
+            com.grabsterstudios.materialx.ui.compose.ComposeSheet(compose)
         }
     }
 }

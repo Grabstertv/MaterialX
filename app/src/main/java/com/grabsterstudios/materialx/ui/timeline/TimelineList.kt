@@ -84,7 +84,16 @@ fun TimelineList(
     emptyText: String = "Nothing to see here yet.",
     header: (LazyListScope.() -> Unit)? = null,
 ) {
-    val s by vm.state.collectAsState()
+    val state by vm.state.collectAsState()
+    // Posts deleted from the app drop out of every list immediately.
+    val deleted by LocalAppContainer.current.deletedPosts.collectAsState()
+    val s = if (deleted.isEmpty()) state else state.copy(items = state.items.mapNotNull { item ->
+        when (item) {
+            is TimelineItem.PostItem -> item.takeUnless { it.post.id in deleted || it.post.repostOf?.id in deleted }
+            is TimelineItem.Thread -> item.posts.filter { it.id !in deleted }.takeIf { it.isNotEmpty() }?.let { item.copy(posts = it) }
+            else -> item
+        }
+    })
 
     LaunchedEffect(listState, vm) {
         snapshotFlow {
