@@ -2,7 +2,7 @@
 
 User-facing changes only. Newest first.
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-12-09)
 
 ### Latest
 - **Zero Slop (new, off by default):** community labels for AI slop, from the Zero Slop registry. Turn it on in App Settings → Zero Slop.
