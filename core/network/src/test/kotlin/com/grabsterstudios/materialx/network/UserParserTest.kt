@@ -51,4 +51,10 @@ class UserParserTest {
         assertEquals(Verification.Business, u.verification)
         assertEquals("b", u.bannerUrl)
     }
+
+    @Test fun emptyBannerMeansNoBanner() {
+        val json = modern.replace("\"image_url\":\"https://pbs.twimg.com/profile_banners/42/1\"", "\"image_url\":\"\"")
+        val u = TimelineParser.parseUser(Json.parseToJsonElement(json).jsonObject)!!
+        assertEquals(null, u.bannerUrl)
+    }
 }

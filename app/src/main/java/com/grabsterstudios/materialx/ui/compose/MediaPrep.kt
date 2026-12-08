@@ -7,7 +7,7 @@ import android.net.Uri
 import java.io.ByteArrayOutputStream
 
 /** Reads picked media for upload, keeping it within X's limits. */
-internal object MediaPrep {
+object MediaPrep {
     private const val MAX_PHOTO = 5 * 1024 * 1024
     private const val MAX_VIDEO = 512 * 1024 * 1024L
 
@@ -35,5 +35,22 @@ internal object MediaPrep {
             quality -= 10
         } while (out.size > MAX_PHOTO && quality > 40)
         return out to "image/jpeg"
+    }
+
+    /**
+     * A centre crop of the picked image at [ratio] (width / height), scaled to at most [maxWidth]
+     * and encoded as JPEG: what X stores for avatars (1:1, 400) and banners (3:1, 1500).
+     */
+    fun cropped(context: Context, uri: Uri, ratio: Float, maxWidth: Int): ByteArray {
+        val source = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, _, _ ->
+            d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+        val (w, h) = if (source.width.toFloat() / source.height > ratio) {
+            (source.height * ratio).toInt() to source.height
+        } else source.width to (source.width / ratio).toInt()
+        val crop = Bitmap.createBitmap(source, (source.width - w) / 2, (source.height - h) / 2, w, h)
+        val outW = minOf(maxWidth, w)
+        val scaled = Bitmap.createScaledBitmap(crop, outW, (outW / ratio).toInt(), true)
+        return ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, 92, it) }.toByteArray()
     }
 }

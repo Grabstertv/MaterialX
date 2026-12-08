@@ -57,6 +57,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -95,7 +96,9 @@ private enum class ProfileTab(val label: String) { Posts("Posts"), Replies("Repl
 fun ProfileScreen(handle: String, isRoot: Boolean = false) {
     val container = LocalAppContainer.current
     val nav = LocalNavigator.current
-    val result by produceState<Result<User?>?>(null, handle) { value = runCatching { container.repo.userByHandle(handle) } }
+    val edits by container.profileEdits.collectAsState()
+    // Reloads after a profile edit, keeping the old header on screen meanwhile.
+    val result by produceState<Result<User?>?>(null, handle, edits) { value = runCatching { container.repo.userByHandle(handle) } }
 
     Box(Modifier.fillMaxSize()) {
         val user = result?.getOrNull()
@@ -236,7 +239,7 @@ private fun ProfileHeader(user: User) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.End) {
             if (viewer?.id == user.id) {
                 androidx.compose.material3.FilledTonalButton(
-                    onClick = { nav.open(WebKey("https://x.com/settings/profile", "Edit profile")) },
+                    onClick = { nav.open(com.grabsterstudios.materialx.ui.nav.EditProfileKey) },
                     shapes = androidx.compose.material3.ButtonDefaults.shapes(),
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text("Edit profile") }

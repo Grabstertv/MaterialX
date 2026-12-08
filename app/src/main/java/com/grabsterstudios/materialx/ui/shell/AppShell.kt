@@ -566,6 +566,7 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
             }
             entry<ProfileKey>(metadata = TwoPaneStrategy.detail() + profileTransitions) { Pane(detailRole) { ProfileScreen(it.handle) } }
             entry<BookmarksKey>(metadata = TwoPaneStrategy.list()) { Pane(listRole) { BookmarksScreen() } }
+            entry<com.grabsterstudios.materialx.ui.nav.EditProfileKey> { com.grabsterstudios.materialx.ui.profile.EditProfileScreen() }
             // A list in its own right: a profile tapped from it opens beside it.
             entry<com.grabsterstudios.materialx.ui.nav.FollowListKey>(metadata = TwoPaneStrategy.list()) {
                 Pane(listRole) {

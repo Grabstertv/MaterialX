@@ -297,6 +297,30 @@ class XRepository(private val api: XApiClient) {
         api.restPost(if (muted) "/i/api/1.1/mutes/users/create.json" else "/i/api/1.1/mutes/users/destroy.json", mapOf("user_id" to user.id))
     }
 
+    /**
+     * The signed-in account's profile text, as X's own settings page sends it
+     * (`account/update_profile`: name, description, location, url).
+     */
+    suspend fun updateProfile(name: String, bio: String, location: String, url: String) {
+        api.restPost(
+            "/i/api/1.1/account/update_profile.json",
+            mapOf("name" to name, "description" to bio, "location" to location, "url" to url),
+        )
+    }
+
+    /** New avatar / banner from an uploaded image ([uploadMedia]); X's web client passes `media_id`. */
+    suspend fun setAvatar(mediaId: String) {
+        api.restPost("/i/api/1.1/account/update_profile_image.json", mapOf("media_id" to mediaId, "return_user" to "true"))
+    }
+
+    suspend fun setBanner(mediaId: String) {
+        api.restPost("/i/api/1.1/account/update_profile_banner.json", mapOf("media_id" to mediaId, "return_user" to "true"))
+    }
+
+    suspend fun removeBanner() {
+        api.restPost("/i/api/1.1/account/remove_profile_banner.json", mapOf("return_user" to "true"))
+    }
+
     suspend fun setBlocked(user: User, blocked: Boolean) {
         api.restPost(if (blocked) "/i/api/1.1/blocks/create.json" else "/i/api/1.1/blocks/destroy.json", mapOf("user_id" to user.id))
     }

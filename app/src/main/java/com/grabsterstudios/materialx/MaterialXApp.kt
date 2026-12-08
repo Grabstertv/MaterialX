@@ -61,6 +61,9 @@ class AppContainer(app: Application) {
     /** Places to open from outside the app (a tapped system notification). */
     val deepLinks = kotlinx.coroutines.flow.MutableSharedFlow<androidx.navigation3.runtime.NavKey>(replay = 1, extraBufferCapacity = 4)
 
+    /** Bumped after the user edits their profile, so open profile screens reload. */
+    val profileEdits = kotlinx.coroutines.flow.MutableStateFlow(0)
+
     /** The signed-in account, loaded once per session. */
     val viewer = kotlinx.coroutines.flow.MutableStateFlow<com.grabsterstudios.materialx.model.User?>(null)
 
