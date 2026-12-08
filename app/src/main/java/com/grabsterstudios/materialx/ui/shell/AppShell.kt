@@ -68,6 +68,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.animation.core.animateFloat
@@ -240,7 +242,7 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
         }
     }
     val compose = remember { com.grabsterstudios.materialx.ui.compose.ComposeController() }
-    val onCompose = { compose.open() }
+    val onCompose = { compose.open(from = compose.fabCenter) }
 
     // Tab badge: X's unread count, minus what was already there when the tab was last opened.
     val unread by container.unreadNotifications.collectAsState()
@@ -366,8 +368,10 @@ private fun WideLayout(
                             Icon(if (expanded) Icons.AutoMirrored.Filled.MenuOpen else Icons.Filled.Menu, if (expanded) "Collapse" else "Expand")
                         }
                     }
+                    val compose = com.grabsterstudios.materialx.ui.compose.LocalCompose.current
                     ExtendedFloatingActionButton(
                         onClick = { scope.launch { rail.collapse() }; onCompose() }, expanded = expanded,
+                        modifier = Modifier.onGloballyPositioned { compose.fabCenter = it.boundsInWindow().center },
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         icon = { Icon(Icons.Filled.Edit, "Post") }, text = { Text("Post") },
@@ -442,8 +446,10 @@ private fun CompactLayout(
                     enter = scaleIn(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
                     exit = androidx.compose.animation.scaleOut(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
                 ) {
+                    val compose = com.grabsterstudios.materialx.ui.compose.LocalCompose.current
                     androidx.compose.material3.FloatingActionButton(
                         onClick = onCompose,
+                        modifier = Modifier.onGloballyPositioned { compose.fabCenter = it.boundsInWindow().center },
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     ) { Icon(Icons.Filled.Edit, "Post") }

@@ -5,6 +5,21 @@ User-facing changes only. Newest first.
 ## 0.1.0 (unreleased)
 
 ### Latest
+- **Composer:**
+  - Full screen; it grows out of the button you tapped and the keyboard only comes up once it's there.
+  - Write threads: "Add to thread" continues with another post, each with its own photos and character count. Posting shows "Posting 2 of 3…".
+  - Video attachments show a preview frame.
+- **Unfolded Fold:**
+  - The second column slides in beside the list instead of popping up, and the post you opened stays where it was.
+  - The divider position is remembered.
+  - Home's top bar drops the search button (the sidebar has Search).
+- **Cover screen:**
+  - The navigation bar is centred, with the Post button at the edge.
+  - Settings pages hide both for a cleaner full-screen look.
+- **Mute and block:** Undo now confirms ("Unmuted"). The block dialog warns that follows between you are removed.
+- **Posts:** a steady gap under the header, so photos no longer touch the avatar.
+- **Settings:** calmer, consistent icons.
+- **Tabs:** switching back to Home from another tab is more reliable.
 - **Writing posts:** the Post button, Reply and Quote open a composer.
   - It has a character ring and up to four photos (or one video or GIF) with alt text.
   - If you leave with unsent text, it asks first.

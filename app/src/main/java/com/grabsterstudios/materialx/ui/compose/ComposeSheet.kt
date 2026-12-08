@@ -1,71 +1,92 @@
 package com.grabsterstudios.materialx.ui.compose
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.model.Post
@@ -75,9 +96,10 @@ import com.grabsterstudios.materialx.ui.nav.PostKey
 import com.grabsterstudios.materialx.ui.post.Avatar
 import com.grabsterstudios.materialx.ui.post.QuoteCard
 import com.grabsterstudios.materialx.ui.post.url
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** What the compose sheet is for: a new post, a reply to [replyTo], or a quote of [quote]. */
+/** What the composer is for: a new post, a reply to [replyTo], or a quote of [quote]. */
 data class ComposeRequest(val replyTo: Post? = null, val quote: Post? = null)
 
 @Stable
@@ -85,43 +107,108 @@ class ComposeController {
     var request by mutableStateOf<ComposeRequest?>(null)
         private set
 
-    fun open(request: ComposeRequest = ComposeRequest()) { this.request = request }
+    /** Window position the composer grows out of (the tapped button); null = the centre. */
+    var origin: Offset? = null
+        private set
+
+    fun open(request: ComposeRequest = ComposeRequest(), from: Offset? = null) {
+        origin = from
+        this.request = request
+    }
+
     fun close() { request = null }
+
+    /** Where the compose button is; the FAB and rail report it as they lay out. */
+    var fabCenter: Offset? = null
 }
 
 val LocalCompose = staticCompositionLocalOf { ComposeController() }
 
-private data class Attachment(val uri: Uri, val mime: String, var alt: String = "")
+/** Remembers this element's centre in the window, for [ComposeController.open]'s `from`. */
+@Composable
+fun Modifier.trackCenter(onCenter: (Offset) -> Unit): Modifier = onGloballyPositioned { onCenter(it.boundsInWindow().center) }
+
+private data class Attachment(val uri: Uri, val mime: String, val alt: String = "")
+
+/** One post of a thread being written. */
+@Stable
+private class Segment {
+    var text by mutableStateOf("")
+    val media: SnapshotStateList<Attachment> = mutableStateListOf()
+    val focus = FocusRequester()
+    val isEmpty get() = text.isBlank() && media.isEmpty()
+}
 
 /**
- * Writing a post, reply or quote, as a full-height sheet over whatever you were reading. The
- * character ring follows X's weighting; up to four photos or one video/GIF, each with alt text.
- * Leaving with unsent text asks first. Publishing continues in the background, so the sheet
- * closes at once and a snackbar reports the result.
+ * Writing a post, reply, quote or a whole thread, full screen (D32). The composer grows out of
+ * the button that opened it and shrinks back into it; the keyboard only comes up once it has
+ * arrived. Each post of a thread has its own media and character ring. Leaving with something
+ * written asks first. Publishing continues in the background with progress in a snackbar.
  */
 @Composable
 fun ComposeSheet(controller: ComposeController) {
-    val request = controller.request ?: return
+    val request = controller.request
+    val visible = remember { MutableTransitionState(false) }
+    LaunchedEffect(request) { visible.targetState = request != null }
+    // Stay composed until the exit animation finishes.
+    if (request == null && visible.isIdle && !visible.currentState) return
+    val shown = remember { arrayOfNulls<ComposeRequest>(1) }
+    if (request != null) shown[0] = request
+    val active = request ?: shown[0] ?: return
+
+    val window = LocalWindowInfo.current.containerSize
+    val pivot = controller.origin?.takeIf { window.width > 0 }?.let {
+        TransformOrigin((it.x / window.width).coerceIn(0f, 1f), (it.y / window.height).coerceIn(0f, 1f))
+    } ?: TransformOrigin(0.5f, 0.85f)
+    val motion = MaterialTheme.motionScheme
+
+    AnimatedVisibility(
+        visibleState = visible,
+        enter = scaleIn(motion.defaultSpatialSpec(), initialScale = 0.12f, transformOrigin = pivot) + fadeIn(motion.fastEffectsSpec()),
+        exit = scaleOut(motion.defaultSpatialSpec(), targetScale = 0.12f, transformOrigin = pivot) + fadeOut(motion.defaultEffectsSpec()),
+        modifier = Modifier.zIndex(10f),
+    ) {
+        ComposeContent(
+            request = active,
+            arrived = visible.isIdle && visible.currentState,
+            onClosed = { visible.targetState = false; controller.close() },
+        )
+    }
+}
+
+@Composable
+private fun ComposeContent(request: ComposeRequest, arrived: Boolean, onClosed: () -> Unit) {
     val container = LocalAppContainer.current
     val nav = LocalNavigator.current
     val context = LocalContext.current
     val viewer by container.viewer.collectAsState()
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
 
-    var text by remember(request) { mutableStateOf("") }
-    val media = remember(request) { mutableStateListOf<Attachment>() }
+    val segments = remember(request) { mutableStateListOf(Segment()) }
+    var current by remember(request) { mutableIntStateOf(0) }
     var confirmDiscard by remember { mutableStateOf(false) }
-    var altFor by remember { mutableStateOf<Int?>(null) }
-    val focus = remember { FocusRequester() }
+    var altFor by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    val list = rememberLazyListState()
 
     val premium = viewer?.verification?.let { it != Verification.None } == true
     val limit = if (premium) 25_000 else 280
-    val used = weightedLength(text)
-    val over = used > limit
-    val canPost = (text.isNotBlank() || media.isNotEmpty()) && !over
+    val canPost = segments.all { !it.isEmpty && weightedLength(it.text) <= limit }
+
+    // The keyboard waits for the composer to finish growing, so the panel always arrives first.
+    LaunchedEffect(arrived) { if (arrived) runCatching { segments[current].focus.requestFocus() } }
+
+    // Closing: keyboard down first, then the panel shrinks back to where it came from.
+    fun close() {
+        focusManager.clearFocus(); keyboard?.hide()
+        scope.launch { delay(90); onClosed() }
+    }
+    fun dismiss() { if (segments.any { !it.isEmpty }) confirmDiscard = true else close() }
+    BackHandler { dismiss() }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(4)) { uris ->
+        val media = segments.getOrNull(current)?.media ?: return@rememberLauncherForActivityResult
         uris.forEach { uri ->
             val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
             val isVideo = mime.startsWith("video") || mime == "image/gif"
@@ -131,146 +218,208 @@ fun ComposeSheet(controller: ComposeController) {
         }
     }
 
-    fun dismiss() {
-        if (text.isNotBlank() || media.isNotEmpty()) confirmDiscard = true
-        else scope.launch { sheet.hide() }.invokeOnCompletion { controller.close() }
-    }
-
     fun send() {
-        val body = text.trim()
-        val attachments = media.toList()
-        val long = weightedLength(body) > 280
-        scope.launch { sheet.hide() }.invokeOnCompletion { controller.close() }
-        nav.showMessage(if (attachments.isEmpty()) "Posting…" else "Uploading ${attachments.size} item${if (attachments.size > 1) "s" else ""}…")
-        // The app scope, so closing the sheet or leaving the screen doesn't cancel the post.
+        val parts = segments.map { it.text.trim() to it.media.toList() }
+        close()
+        nav.showMessage(if (parts.size > 1) "Posting thread…" else if (parts[0].second.isEmpty()) "Posting…" else "Uploading…")
+        // The app scope, so closing the composer or leaving the screen doesn't cancel the post.
         container.appScope.launch {
-            runCatching {
-                val ids = attachments.map { a ->
-                    val bytes = MediaPrep.read(context, a.uri, a.mime)
-                    val id = container.repo.uploadMedia(bytes.first, bytes.second)
-                    if (a.alt.isNotBlank()) runCatching { container.repo.setAltText(id, a.alt.trim()) }
-                    id
+            var previous: String? = request.replyTo?.id
+            var first: Post? = null
+            parts.forEachIndexed { i, (body, attachments) ->
+                val result = runCatching {
+                    if (parts.size > 1) nav.showMessage("Posting ${i + 1} of ${parts.size}…")
+                    val ids = attachments.map { a ->
+                        val bytes = MediaPrep.read(context, a.uri, a.mime)
+                        val id = container.repo.uploadMedia(bytes.first, bytes.second)
+                        if (a.alt.isNotBlank()) runCatching { container.repo.setAltText(id, a.alt.trim()) }
+                        id
+                    }
+                    container.repo.createPost(
+                        body, previous, if (i == 0) request.quote?.url() else null, ids, weightedLength(body) > 280,
+                    )
                 }
-                container.repo.createPost(body, request.replyTo?.id, request.quote?.let { it.url() }, ids, long)
-            }.onSuccess { post ->
-                container.createdPosts.tryEmit(post to request.replyTo?.id)
-                nav.showMessage(
-                    when { request.replyTo != null -> "Reply posted"; request.quote != null -> "Quote posted"; else -> "Posted" },
-                    action = post?.let { p -> "View" to { nav.open(PostKey(p.id)) } },
-                )
-            }.onFailure { e ->
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                nav.showMessage("Couldn't post: ${e.message ?: "something went wrong"}")
+                val post = result.getOrElse { e ->
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    nav.showMessage(
+                        if (parts.size > 1) "Post ${i + 1} of ${parts.size} couldn't be posted: ${e.message ?: "error"}"
+                        else "Couldn't post: ${e.message ?: "something went wrong"}",
+                    )
+                    return@launch
+                }
+                container.createdPosts.tryEmit(post to previous)
+                if (first == null) first = post
+                previous = post?.id ?: return@forEachIndexed
             }
+            nav.showMessage(
+                when { parts.size > 1 -> "Thread posted"; request.replyTo != null -> "Reply posted"; request.quote != null -> "Quote posted"; else -> "Posted" },
+                action = first?.let { p -> "View" to { nav.open(PostKey(p.id)) } },
+            )
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = { dismiss() },
-        sheetState = sheet,
-        sheetGesturesEnabled = text.isBlank() && media.isEmpty(),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { dismiss() }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Filled.Close, "Close") }
                 Text(
-                    when { request.replyTo != null -> "Reply"; request.quote != null -> "Quote"; else -> "New post" },
+                    when { segments.size > 1 -> "New thread"; request.replyTo != null -> "Reply"; request.quote != null -> "Quote"; else -> "New post" },
                     style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.weight(1f).padding(start = 4.dp),
                 )
                 Button(onClick = { send() }, enabled = canPost, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(if (request.replyTo != null) "Reply" else "Post")
+                    Text(if (segments.size > 1) "Post all" else if (request.replyTo != null) "Reply" else "Post")
                 }
             }
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list) {
                 request.replyTo?.let { parent ->
-                    Text(
-                        "Replying to @${parent.author.handle}", style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp, bottom = 6.dp),
-                    )
-                    QuoteCard(parent)
-                }
-                Row(Modifier.padding(top = 12.dp)) {
-                    viewer?.let { Avatar(it, 44.dp, clickable = false) }
-                    Spacer(Modifier.width(12.dp))
-                    Box(Modifier.weight(1f).heightIn(min = 120.dp)) {
-                        if (text.isEmpty()) {
+                    item("parent") {
+                        Column(Modifier.padding(horizontal = 16.dp)) {
                             Text(
-                                if (request.replyTo != null) "Post your reply" else if (request.quote != null) "Add a comment" else "What's happening?",
-                                style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                "Replying to @${parent.author.handle}", style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
                             )
-                        }
-                        BasicTextField(
-                            value = text, onValueChange = { text = it },
-                            textStyle = MaterialTheme.typography.headlineSmall.merge(TextStyle(color = MaterialTheme.colorScheme.onSurface)),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                        )
-                    }
-                }
-                if (media.isNotEmpty()) {
-                    LazyRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        itemsIndexed(media, key = { _, a -> a.uri.toString() }) { i, a ->
-                            Box(Modifier.size(132.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-                                AsyncImage(a.uri, a.alt.ifBlank { null }, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSizeCompat())
-                                FilledTonalIconButton(
-                                    onClick = { media.removeAt(i) }, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(36.dp),
-                                ) { Icon(Icons.Filled.Close, "Remove", Modifier.size(18.dp)) }
-                                if (!a.mime.startsWith("video")) {
-                                    Surface(
-                                        onClick = { altFor = i }, shape = RoundedCornerShape(10.dp),
-                                        color = if (a.alt.isBlank()) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.primaryContainer,
-                                        modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
-                                    ) { Text("ALT", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) }
-                                }
-                            }
+                            QuoteCard(parent)
                         }
                     }
                 }
-                request.quote?.let { QuoteCard(it, Modifier.padding(top = 12.dp)) }
-                Spacer(Modifier.height(16.dp))
+                itemsIndexed(segments, key = { _, s -> System.identityHashCode(s) }) { i, seg ->
+                    SegmentEditor(
+                        seg = seg, index = i, count = segments.size, viewer = viewer, limit = limit,
+                        placeholder = when {
+                            i > 0 -> "Add another post"
+                            request.replyTo != null -> "Post your reply"
+                            request.quote != null -> "Add a comment"
+                            else -> "What's happening?"
+                        },
+                        onFocused = { current = i },
+                        onRemove = {
+                            segments.removeAt(i)
+                            current = (i - 1).coerceAtLeast(0)
+                            scope.launch { delay(50); runCatching { segments[current].focus.requestFocus() } }
+                        },
+                        onAlt = { m -> altFor = i to m },
+                        modifier = Modifier.animateItem(),
+                    )
+                    if (i == 0) request.quote?.let { QuoteCard(it, Modifier.padding(start = 72.dp, end = 16.dp, top = 4.dp)) }
+                }
+                item("add") {
+                    // Threads: another post continues from the last one.
+                    FilledTonalButton(
+                        onClick = {
+                            segments.add(Segment()); current = segments.lastIndex
+                            scope.launch { delay(60); list.animateScrollToItem(list.layoutInfo.totalItemsCount - 1); runCatching { segments[current].focus.requestFocus() } }
+                        },
+                        enabled = !segments.last().isEmpty,
+                        modifier = Modifier.padding(start = 68.dp, top = 16.dp, bottom = 24.dp).heightIn(min = 48.dp),
+                    ) {
+                        Icon(Icons.Filled.Add, null, Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Add to thread")
+                    }
+                }
             }
-            // Tools: add media on the left, the character ring on the right.
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Tools for the post being edited: media on the left, its character ring on the right.
+            val seg = segments.getOrNull(current) ?: segments.last()
+            Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilledTonalIconButton(
                     onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
-                    enabled = media.size < 4 && media.none { it.mime.startsWith("video") || it.mime == "image/gif" },
+                    enabled = seg.media.size < 4 && seg.media.none { it.mime.startsWith("video") || it.mime == "image/gif" },
                     shapes = IconButtonDefaults.shapes(),
                     modifier = Modifier.size(48.dp),
                 ) { Icon(Icons.Outlined.Image, "Add photos or video") }
                 Spacer(Modifier.weight(1f))
-                CharacterRing(used, limit)
+                CharacterRing(weightedLength(seg.text), limit)
             }
         }
     }
 
-    LaunchedEffect(request) { runCatching { focus.requestFocus() } }
-
     if (confirmDiscard) {
         AlertDialog(
             onDismissRequest = { confirmDiscard = false },
-            title = { Text("Discard this post?") },
+            title = { Text(if (segments.size > 1) "Discard this thread?" else "Discard this post?") },
             text = { Text("What you've written will be lost.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDiscard = false
-                    scope.launch { sheet.hide() }.invokeOnCompletion { controller.close() }
-                }) { Text("Discard") }
-            },
+            confirmButton = { TextButton(onClick = { confirmDiscard = false; close() }) { Text("Discard") } },
             dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Keep editing") } },
         )
     }
-    altFor?.let { i ->
-        var alt by remember(i) { mutableStateOf(media.getOrNull(i)?.alt.orEmpty()) }
+    altFor?.let { (s, m) ->
+        val media = segments.getOrNull(s)?.media
+        var alt by remember(s, m) { mutableStateOf(media?.getOrNull(m)?.alt.orEmpty()) }
         AlertDialog(
             onDismissRequest = { altFor = null },
             title = { Text("Describe this image") },
-            text = {
-                OutlinedTextField(alt, { alt = it.take(1000) }, placeholder = { Text("Alt text helps people who can't see it") }, minLines = 3)
-            },
-            confirmButton = { TextButton(onClick = { media.getOrNull(i)?.let { media[i] = it.copy(alt = alt) }; altFor = null }) { Text("Save") } },
+            text = { OutlinedTextField(alt, { alt = it.take(1000) }, placeholder = { Text("Alt text helps people who can't see it") }, minLines = 3) },
+            confirmButton = { TextButton(onClick = { media?.getOrNull(m)?.let { media[m] = it.copy(alt = alt) }; altFor = null }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { altFor = null }) { Text("Cancel") } },
         )
+    }
+}
+
+/** One post of the thread: avatar and a connector to the next post, the text, and its media. */
+@Composable
+private fun SegmentEditor(
+    seg: Segment, index: Int, count: Int, viewer: com.grabsterstudios.materialx.model.User?, limit: Int,
+    placeholder: String, onFocused: () -> Unit, onRemove: () -> Unit, onAlt: (Int) -> Unit, modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val line = scheme.outlineVariant
+    Row(
+        modifier.fillMaxWidth()
+            // The thread line runs from this avatar down to the next post's.
+            .drawBehind {
+                if (index < count - 1) {
+                    val x = (16 + 20).dp.toPx()
+                    drawLine(line, Offset(x, (12 + 40 + 6).dp.toPx()), Offset(x, size.height + 6.dp.toPx()), 2.dp.toPx(), StrokeCap.Round)
+                }
+            }
+            .padding(start = 16.dp, end = 12.dp, top = 12.dp),
+    ) {
+        viewer?.let { Avatar(it, 40.dp, clickable = false) } ?: Box(Modifier.size(40.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Box(Modifier.fillMaxWidth().heightIn(min = if (index == 0) 140.dp else 72.dp)) {
+                if (seg.text.isEmpty()) {
+                    Text(placeholder, style = MaterialTheme.typography.headlineSmall, color = scheme.onSurfaceVariant)
+                }
+                BasicTextField(
+                    value = seg.text, onValueChange = { seg.text = it },
+                    textStyle = MaterialTheme.typography.headlineSmall.merge(TextStyle(color = scheme.onSurface)),
+                    cursorBrush = SolidColor(scheme.primary),
+                    modifier = Modifier.fillMaxWidth().focusRequester(seg.focus).onFocusChanged { if (it.isFocused) onFocused() },
+                )
+            }
+            if (seg.media.isNotEmpty()) {
+                LazyRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    itemsIndexed(seg.media, key = { _, a -> a.uri.toString() }) { m, a ->
+                        Box(Modifier.size(132.dp).clip(RoundedCornerShape(20.dp)).background(scheme.surfaceContainerHighest)) {
+                            AsyncImage(a.uri, a.alt.ifBlank { null }, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            if (a.mime.startsWith("video")) {
+                                Icon(
+                                    Icons.Filled.PlayArrow, "Video", tint = scheme.onPrimaryContainer,
+                                    modifier = Modifier.align(Alignment.Center).size(44.dp).background(scheme.primaryContainer, androidx.compose.foundation.shape.CircleShape).padding(8.dp),
+                                )
+                            }
+                            FilledTonalIconButton(
+                                onClick = { seg.media.removeAt(m) }, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(36.dp),
+                            ) { Icon(Icons.Filled.Close, "Remove", Modifier.size(18.dp)) }
+                            if (!a.mime.startsWith("video")) {
+                                Surface(
+                                    onClick = { onAlt(m) }, shape = RoundedCornerShape(10.dp),
+                                    color = if (a.alt.isBlank()) scheme.surfaceContainerHighest else scheme.primaryContainer,
+                                    modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
+                                ) { Text("ALT", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) }
+                            }
+                        }
+                    }
+                }
+            }
+            if (count > 1 && weightedLength(seg.text) > limit) {
+                Text("Too long by ${weightedLength(seg.text) - limit}", color = scheme.error, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+        if (index > 0) {
+            IconButton(onClick = onRemove, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Filled.Close, "Remove this post") }
+        }
     }
 }
 
@@ -291,18 +440,14 @@ private fun CharacterRing(used: Int, limit: Int) {
     }
 }
 
-private fun Modifier.matchParentSizeCompat() = this.then(Modifier.fillMaxWidth().height(132.dp))
-
 /**
  * X's counting: links count as 23, and characters outside the Latin/basic punctuation ranges
  * (CJK, most emoji) count double.
  */
 fun weightedLength(text: String): Int {
     val url = Regex("""https?://\S+""")
-    var total = 0
-    var rest = text
-    url.findAll(text).forEach { total += 23 }
-    rest = url.replace(rest, "")
+    var total = url.findAll(text).count() * 23
+    val rest = url.replace(text, "")
     var i = 0
     while (i < rest.length) {
         val cp = rest.codePointAt(i)

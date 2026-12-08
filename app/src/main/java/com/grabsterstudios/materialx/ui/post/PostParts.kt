@@ -196,7 +196,11 @@ fun PostMenu(post: Post) {
             runCatching { call(true) }
                 .onSuccess {
                     nav.showMessage("$done @${author.handle}", action = "Undo" to {
-                        container.appScope.launch { runCatching { call(false) }.onFailure { nav.showMessage("Couldn't undo") } }
+                        container.appScope.launch {
+                            runCatching { call(false) }
+                                .onSuccess { nav.showMessage("Un${done.replaceFirstChar { it.lowercase() }} @${author.handle}") }
+                                .onFailure { nav.showMessage("Couldn't undo") }
+                        }
                     })
                 }
                 .onFailure { nav.showMessage("Couldn't $what @${author.handle}") }
@@ -261,7 +265,7 @@ fun PostMenu(post: Post) {
             onDismissRequest = { confirm = null },
             icon = { Icon(Icons.Outlined.Block, null) },
             title = { Text("Block @${author.handle}?") },
-            text = { Text("They won't be able to follow you or see your posts, and you won't see theirs.") },
+            text = { Text("They won't be able to follow you or see your posts, and you won't see theirs. Any follows between you are removed, and unblocking doesn't bring them back.") },
             confirmButton = {
                 androidx.compose.material3.TextButton(onClick = {
                     confirm = null
@@ -293,15 +297,19 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
     val haptics = LocalHapticFeedback.current
     // The repost choice floats above the button in a popup: the row itself never reflows.
     val repostMenu = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+    // Where Reply / Repost sit, so the composer can grow out of the button that opened it.
+    val replyAt = remember { arrayOfNulls<androidx.compose.ui.geometry.Offset>(1) }
+    val repostAt = remember { arrayOfNulls<androidx.compose.ui.geometry.Offset>(1) }
     LaunchedEffect(repostMenu.targetState) { if (repostMenu.targetState) { kotlinx.coroutines.delay(4000); repostMenu.targetState = false } }
     val collapse: () -> Unit = { repostMenu.targetState = false }
 
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         ActionToggle(
             Icons.Outlined.ChatBubbleOutline, Icons.Outlined.ChatBubbleOutline, post.replyCount, false,
-            scheme.primaryContainer, scheme.onPrimaryContainer, large, "Reply", Modifier.weight(1f),
-        ) { collapse(); compose.open(com.grabsterstudios.materialx.ui.compose.ComposeRequest(replyTo = post)) }
-        Box(Modifier.weight(1f)) {
+            scheme.primaryContainer, scheme.onPrimaryContainer, large, "Reply",
+            Modifier.weight(1f).onGloballyPositioned { replyAt[0] = it.boundsInWindow().center },
+        ) { collapse(); compose.open(com.grabsterstudios.materialx.ui.compose.ComposeRequest(replyTo = post), from = replyAt[0]) }
+        Box(Modifier.weight(1f).onGloballyPositioned { repostAt[0] = it.boundsInWindow().center }) {
             ActionToggle(
                 Icons.Filled.Repeat, Icons.Filled.Repeat, s.repostCount, s.reposted || repostMenu.targetState,
                 scheme.secondaryContainer, scheme.onSecondaryContainer, large, "Repost", Modifier.fillMaxWidth(),
@@ -312,7 +320,7 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
                     haptics.performHapticFeedback(if (s.reposted) HapticFeedbackType.ToggleOff else HapticFeedbackType.Confirm)
                     interactions.toggleRepost(post); collapse()
                 },
-                onQuote = { collapse(); compose.open(com.grabsterstudios.materialx.ui.compose.ComposeRequest(quote = post)) },
+                onQuote = { collapse(); compose.open(com.grabsterstudios.materialx.ui.compose.ComposeRequest(quote = post), from = repostAt[0]) },
                 onDismiss = collapse,
             )
         }
