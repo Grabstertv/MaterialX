@@ -231,7 +231,7 @@ class ZeroSlopRegistry(
      * Applies [local] to your answers right away and sends [writes] after 5 seconds unless
      * [undo] is called with the returned id. On failure the local change is rolled back.
      */
-    private fun contribute(writes: List<JsonObject>, local: (Mine) -> Mine, onFailed: () -> Unit): Long {
+    private fun contribute(writes: List<JsonObject>, local: (Mine) -> Mine, onFailed: () -> Unit, onSent: () -> Unit = {}): Long {
         val before = _mine.value
         _mine.value = local(before)
         val id = nextId++
@@ -239,7 +239,7 @@ class ZeroSlopRegistry(
             delay(UNDO_MS)
             val ok = withContext(Dispatchers.IO) { post("documents:commit", Firestore.commitBody(writes)) != null }
             pending.remove(id)
-            if (ok) saveMine() else { _mine.value = before; onFailed() }
+            if (ok) { saveMine(); onSent() } else { _mine.value = before; onFailed() }
         }
         pending[id] = job to before
         return id
@@ -261,7 +261,22 @@ class ZeroSlopRegistry(
         contribute(
             listOf(Firestore.increment(target.collection, id, if (agree) "upvotes" else "downvotes")),
             { it.copy(votes = it.votes + ("${target.prefix}:$id" to agree)) }, onFailed,
+            onSent = { countVote(target, id, agree) },
         )
+
+    /** Shows a sent vote in the counts right away (the cache would only catch up hours later). */
+    private fun countVote(target: Target, id: String, agree: Boolean) {
+        fun up(u: Long) = if (agree) u + 1 else u
+        fun down(d: Long) = if (agree) d else d + 1
+        state.update { s ->
+            when (target) {
+                Target.Account -> s.copy(accounts = s.accounts[id]?.let { c -> c.value?.let { v -> s.accounts + (id to c.copy(value = v.copy(upvotes = up(v.upvotes), downvotes = down(v.downvotes)))) } } ?: s.accounts)
+                Target.Post -> s.copy(posts = s.posts[id]?.let { c -> c.value?.let { v -> s.posts + (id to c.copy(value = v.copy(upvotes = up(v.upvotes), downvotes = down(v.downvotes)))) } } ?: s.posts)
+                Target.Image -> s.copy(images = s.images[id]?.let { c -> c.value?.let { v -> s.images + (id to c.copy(value = v.copy(upvotes = up(v.upvotes), downvotes = down(v.downvotes)))) } } ?: s.images)
+            }
+        }
+        publish(); save()
+    }
 
     /**
      * "Is this slop?" on a post. A yes on a new author starts their registry entry ([flagFactory]

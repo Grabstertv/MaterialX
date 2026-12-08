@@ -162,7 +162,7 @@ private fun annotate(
             addStringAnnotation(BAIT_TAG, (if (b.strong) "s" else "w") + b.label, a, z)
             // Tappable for its reason, unless it overlaps a link (the link keeps the tap).
             if (tokens.none { t -> t[2] < z && a < t[3] }) {
-                addLink(LinkAnnotation.Clickable("bait", null) { onBait(b) }, a, z)
+                addLink(LinkAnnotation.Clickable("bait", TextLinkStyles(SpanStyle())) { onBait(b) }, a, z)
             }
         }
         formatting.forEach { f ->

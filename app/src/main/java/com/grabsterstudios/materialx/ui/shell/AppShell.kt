@@ -603,9 +603,15 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
             entry<SearchKey>(metadata = TwoPaneStrategy.list()) { Pane(listRole) { SearchScreen(it.query, isRoot = it.query == null) } }
             entry<NotificationsKey>(metadata = TwoPaneStrategy.list()) { Pane(listRole) { NotificationsScreen() } }
             entry<PostKey>(metadata = TwoPaneStrategy.detail() + postTransitions) {
-                Pane(detailRole) { PostDetailScreen(it.id, heroVisible = !(twoPane && it.inList)) }
+                Pane(detailRole) {
+                    com.grabsterstudios.materialx.ui.common.PredictiveBackPage(!twoPane && stack.size > 1, nav::back) {
+                        PostDetailScreen(it.id, heroVisible = !(twoPane && it.inList))
+                    }
+                }
             }
-            entry<ProfileKey>(metadata = TwoPaneStrategy.detail() + profileTransitions) { Pane(detailRole) { ProfileScreen(it.handle) } }
+            entry<ProfileKey>(metadata = TwoPaneStrategy.detail() + profileTransitions) {
+                Pane(detailRole) { com.grabsterstudios.materialx.ui.common.PredictiveBackPage(!twoPane && stack.size > 1, nav::back) { ProfileScreen(it.handle) } }
+            }
             entry<BookmarksKey>(metadata = TwoPaneStrategy.list()) { Pane(listRole) { BookmarksScreen() } }
             entry<com.grabsterstudios.materialx.ui.nav.EditProfileKey> { com.grabsterstudios.materialx.ui.profile.EditProfileScreen() }
             // A list in its own right: a profile tapped from it opens beside it.

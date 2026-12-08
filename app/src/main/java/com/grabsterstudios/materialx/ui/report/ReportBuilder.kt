@@ -78,7 +78,8 @@ object ReportBuilder {
         if (Part.SitePage in include && site != null) files["site-page.json"] = buildJsonObject {
             put("url", if (keep) r.scrub(site.url) else Redactor.placeholder(site.url))
             site.error?.let { put("error", it) }
-            put("requests", site.requests?.let { r.json(it) } ?: JsonPrimitive("none"))
+            // Every request is listed (only each answer's shape is trimmed).
+            put("requests", (site.requests as? kotlinx.serialization.json.JsonArray)?.let { list -> kotlinx.serialization.json.JsonArray(list.map { r.json(it) }) } ?: JsonPrimitive("none"))
             put("outline", site.outline?.let { outline(it, r) } ?: JsonPrimitive("none"))
         }
         if (Part.Api in include) {
@@ -156,7 +157,16 @@ object ReportBuilder {
         true
     }.getOrDefault(false)
 
-    private fun tree(n: ScreenNode, r: Redactor): JsonObject = buildJsonObject {
+    private fun ScreenNode.bare() = role == null && tag == null && text == null && description == null && input == null && !clickable && selected == null
+
+    /** Wrapper nodes that carry nothing (one child, no role or text) are skipped; empty leaves dropped. */
+    private fun tree(node: ScreenNode, r: Redactor): JsonObject {
+        var n = node
+        while (n.bare() && n.children.size == 1) n = n.children[0]
+        return treeNode(n, r)
+    }
+
+    private fun treeNode(n: ScreenNode, r: Redactor): JsonObject = buildJsonObject {
         n.role?.let { put("role", it) }
         n.tag?.let { put("tag", it) }
         n.text?.let { put("text", r.text(it)) }
@@ -165,12 +175,20 @@ object ReportBuilder {
         if (n.clickable) put("clickable", true)
         n.selected?.let { put("selected", it) }
         put("bounds", n.bounds)
-        if (n.children.isNotEmpty()) put("children", buildJsonArray { n.children.forEach { add(tree(it, r)) } })
+        val kids = n.children.filterNot { it.bare() && it.children.isEmpty() }
+        if (kids.isNotEmpty()) put("children", buildJsonArray { kids.forEach { add(tree(it, r)) } })
     }
 
     /** The x.com outline: element names, roles and test ids stay; text and labels are redacted. */
+    private fun JsonObject.bareElement() = keys.all { it == "t" || it == "c" }
+
     private fun outline(e: JsonElement, r: Redactor): JsonElement = when (e) {
-        is JsonObject -> JsonObject(e.mapValues { (k, v) ->
+        // Plain wrappers with a single child are skipped, empty ones dropped.
+        is JsonObject -> if (e.bareElement() && (e["c"] as? kotlinx.serialization.json.JsonArray)?.size == 1) outline((e["c"] as kotlinx.serialization.json.JsonArray)[0], r)
+        else JsonObject(e.filterNot { (k, v) -> k == "c" && (v as? kotlinx.serialization.json.JsonArray)?.isEmpty() == true }.mapValues { (k, v) ->
+            if (k == "c" && v is kotlinx.serialization.json.JsonArray) return@mapValues kotlinx.serialization.json.JsonArray(
+                v.filterNot { it is JsonObject && it.bareElement() && it["c"] == null }.map { outline(it, r) },
+            )
             if ((k == "text" || k == "label" || k == "title") && v is JsonPrimitive && v.isString) JsonPrimitive(r.text(v.content)) else outline(v, r)
         })
         is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map { outline(it, r) })
