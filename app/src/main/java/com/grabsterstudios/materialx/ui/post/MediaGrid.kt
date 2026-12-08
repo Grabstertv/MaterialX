@@ -3,6 +3,10 @@ package com.grabsterstudios.materialx.ui.post
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -125,9 +129,27 @@ private fun MediaCell(media: List<Media>, index: Int, modifier: Modifier) {
                 durationLabel(m.durationMs)?.let { Badge(it, Modifier.align(Alignment.BottomStart)) }
             }
             MediaType.Gif -> Badge("GIF", Modifier.align(Alignment.BottomStart))
-            MediaType.Photo -> if (!m.altText.isNullOrBlank()) Badge("ALT", Modifier.align(Alignment.BottomStart))
+            MediaType.Photo -> if (!m.altText.isNullOrBlank()) AltChip(m.altText!!, Modifier.align(Alignment.BottomStart))
         }
     }
+}
+
+/** "ALT" on a photo: its own touch target (not the photo's), opening the full description. */
+@Composable
+private fun AltChip(alt: String, modifier: Modifier) {
+    var open by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    Box(
+        modifier.size(48.dp)
+            .clickable(onClickLabel = "Read image description") { open = true }
+            .semantics { contentDescription = "Image description" },
+        contentAlignment = Alignment.BottomStart,
+    ) {
+        Text(
+            "ALT", color = Color.White, style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(8.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
+        )
+    }
+    if (open) com.grabsterstudios.materialx.ui.media.AltTextSheet(alt) { open = false }
 }
 
 @Composable

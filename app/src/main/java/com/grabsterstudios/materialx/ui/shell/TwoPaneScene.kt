@@ -1,5 +1,12 @@
 package com.grabsterstudios.materialx.ui.shell
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import com.grabsterstudios.materialx.ui.common.GestureBackHandler
+import kotlinx.coroutines.launch
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
@@ -59,8 +66,10 @@ class TwoPaneStrategy<T : Any>(
             key = entries[listIndex].contentKey,
             list = entries[listIndex],
             detail = after.lastOrNull(),
+            depth = after.size,
             previousEntries = entries.dropLast(1),
             split = split,
+            onBack = onBack,
         )
     }
 
@@ -86,8 +95,10 @@ private class TwoPaneScene<T : Any>(
     override val key: Any,
     private val list: NavEntry<T>,
     private val detail: NavEntry<T>?,
+    private val depth: Int,
     override val previousEntries: List<NavEntry<T>>,
     private val split: SplitState,
+    private val onBack: () -> Unit,
 ) : Scene<T> {
     override val entries: List<NavEntry<T>> = listOfNotNull(list, detail)
 
@@ -107,23 +118,47 @@ private class TwoPaneScene<T : Any>(
             // Keep showing the last detail while it slides out.
             val shown = remember { arrayOfNulls<NavEntry<T>>(1) }
             if (detail != null) shown[0] = detail
+            // Predictive back: opening or closing a detail isn't a scene change, so NavDisplay's own
+            // predictive animation never runs here. The detail column follows the gesture instead
+            // (drifts toward the edge and fades), and pops when released.
+            val back = remember { Animatable(0f) }
+            val scope = rememberCoroutineScope()
+            LaunchedEffect(detail?.contentKey) { if (detail == null || back.value != 0f) back.snapTo(0f) }
+            GestureBackHandler(
+                enabled = open,
+                overlay = false,
+                onProgress = { p -> scope.launch { back.snapTo(p) } },
+                onCancel = { scope.launch { back.animateTo(0f, motion.fastSpatialSpec()) } },
+                onBack = onBack,
+            )
+            val single = depth <= 1
             AnimatedVisibility(
                 visible = open,
                 enter = slideInHorizontally(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
                 exit = slideOutHorizontally(motion.defaultSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()),
-                modifier = Modifier.align(Alignment.TopEnd).width(full - full * split.fraction).fillMaxHeight(),
+                modifier = Modifier.align(Alignment.TopEnd).width(full - full * split.fraction).fillMaxHeight()
+                    .graphicsLayer {
+                        val b = back.value
+                        // Closing the column: it slides toward the edge. Back to an earlier detail:
+                        // only a small nudge, the previous one then slides in from the left.
+                        translationX = b * size.width * (if (single) 0.35f else 0.12f)
+                        alpha = 1f - b * (if (single) 0.4f else 0.15f)
+                    },
             ) {
                 val current = detail ?: shown[0]
                 if (current != null) {
                     AnimatedContent(
-                        targetState = current,
-                        contentKey = { it.contentKey },
+                        targetState = current to depth,
+                        contentKey = { it.first.contentKey },
                         transitionSpec = {
-                            (slideInHorizontally(motion.defaultSpatialSpec()) { it / 4 } + fadeIn(motion.defaultEffectsSpec())) togetherWith
-                                (slideOutHorizontally(motion.defaultSpatialSpec()) { -it / 8 } + fadeOut(motion.fastEffectsSpec()))
+                            // Push: in from the right. Pop (back to an earlier detail): in from the left.
+                            val pop = targetState.second < initialState.second
+                            val inFrom = if (pop) -1 else 1
+                            (slideInHorizontally(motion.defaultSpatialSpec()) { inFrom * it / 4 } + fadeIn(motion.defaultEffectsSpec())) togetherWith
+                                (slideOutHorizontally(motion.defaultSpatialSpec()) { -inFrom * it / 8 } + fadeOut(motion.fastEffectsSpec()))
                         },
                         label = "detail",
-                    ) { entry -> entry.Content() }
+                    ) { (entry, _) -> entry.Content() }
                 }
             }
 

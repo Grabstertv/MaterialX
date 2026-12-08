@@ -118,7 +118,7 @@ fun CommunitiesScreen(isRoot: Boolean) {
         contentWindowInsets = WindowInsets(0),
     ) { padding ->
         Column(Modifier.padding(top = padding.calculateTopPadding())) {
-            ConnectedChoiceGroup(CommunitiesTab.entries, tab, { tab = it }, { it.label }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            com.grabsterstudios.materialx.designsystem.ContentTabs(CommunitiesTab.entries, tab, { tab = it }, { it.label })
             when (tab) {
                 CommunitiesTab.Home -> TimelineList(
                     home, homeList,
@@ -196,7 +196,7 @@ fun CommunityScreen(id: String) {
                     }
                 }
                 item("tabs") {
-                    ConnectedChoiceGroup(CommunityTab.entries, tab, { tab = it }, { it.name }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    com.grabsterstudios.materialx.designsystem.ContentTabs(CommunityTab.entries, tab, { tab = it }, { it.name })
                 }
             },
         )

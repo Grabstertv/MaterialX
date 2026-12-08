@@ -43,11 +43,11 @@ fun NotificationsScreen() {
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(title = { Text("Notifications", style = androidx.compose.material3.MaterialTheme.typography.headlineMediumEmphasized) })
-        com.grabsterstudios.materialx.designsystem.ConnectedChoiceGroup(
+        com.grabsterstudios.materialx.designsystem.ContentTabs(
             options = tabs, selected = tabs[pager.targetPage],
             onSelect = { t -> scope.launch { pager.animateScrollToPage(t.ordinal) } },
             label = { if (it == NotificationTab.Priority) "Verified" else it.name },
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            pager = pager,
         )
         HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
             TimelineList(vms[page], lists[page], contentPadding = PaddingValues(top = 4.dp, bottom = LocalBottomInset.current), emptyText = "Nothing here yet.")

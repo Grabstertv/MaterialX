@@ -583,19 +583,31 @@ private fun CardText(card: LinkCard, modifier: Modifier) {
 }
 
 @Composable
-fun CommunityNoteView(note: String, modifier: Modifier = Modifier) {
+fun CommunityNoteView(note: String, url: String? = null, modifier: Modifier = Modifier) {
+    val nav = com.grabsterstudios.materialx.ui.nav.LocalNavigator.current
+    // The whole note (with its sources and ratings) opens on x.com; links inside it open directly.
+    val open = { url?.let { nav.open(com.grabsterstudios.materialx.ui.nav.WebKey(it, "Community note")) } ?: Unit }
     Surface(
+        onClick = open, enabled = url != null,
         color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
         shape = RoundedCornerShape(20.dp), modifier = modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(14.dp)) {
+        Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = if (url != null) 4.dp else 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Info, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Readers added context", style = MaterialTheme.typography.titleSmallEmphasized)
             }
             Spacer(Modifier.height(6.dp))
-            Text(note, style = MaterialTheme.typography.bodyMedium)
+            com.grabsterstudios.materialx.ui.common.RichText(
+                note, nav, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+            if (url != null) {
+                androidx.compose.material3.TextButton(
+                    onClick = open, modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
+                ) { Text("Read the note") }
+            }
         }
     }
 }

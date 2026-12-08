@@ -46,6 +46,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -65,8 +66,7 @@ import kotlin.math.roundToInt
 private val ROW_HEIGHT = 76.dp
 
 /**
- * Choose what sits in the navigation bar and in which order: a live preview of the floating
- * toolbar, the current tabs (long-press the handle and drag to reorder), and everything else that
+ * Choose what sits in the navigation bar and in which order: a live preview of the bar, the current tabs (long-press the handle and drag to reorder), and everything else that
  * can be added. 2 to 5 tabs, so the bar always fits the cover screen.
  */
 @Composable
@@ -200,30 +200,21 @@ private fun TabBadge(t: Tab, inBar: Boolean) {
     ) { Box(contentAlignment = Alignment.Center) { Icon(t.icon, null) } }
 }
 
-/** The real floating toolbar, rendered with the current choice (first tab selected). */
+/** The real navigation bar, rendered with the current choice (first tab selected). */
 @Composable
 private fun Preview(order: List<Tab>) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            HorizontalFloatingToolbar(
-                expanded = true,
-                floatingActionButton = {
-                    FloatingToolbarDefaults.VibrantFloatingActionButton(onClick = {}) { Icon(Icons.Filled.Edit, null) }
-                },
-                colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
+        Box(Modifier.fillMaxWidth().padding(top = 24.dp).clip(MaterialTheme.shapes.extraLarge)) {
+            androidx.compose.material3.ShortNavigationBar(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                windowInsets = androidx.compose.foundation.layout.WindowInsets(0),
             ) {
                 order.forEachIndexed { i, t ->
-                    FilledIconToggleButton(
-                        checked = i == 0,
-                        onCheckedChange = {},
-                        shapes = IconButtonDefaults.toggleableShapes(),
-                        colors = IconButtonDefaults.filledIconToggleButtonColors(
-                            containerColor = Color.Transparent,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            checkedContainerColor = MaterialTheme.colorScheme.primary,
-                            checkedContentColor = MaterialTheme.colorScheme.onPrimary,
-                        ),
-                    ) { Icon(if (i == 0) t.selectedIcon else t.icon, t.label) }
+                    androidx.compose.material3.ShortNavigationBarItem(
+                        selected = i == 0, onClick = {},
+                        icon = { Icon(if (i == 0) t.selectedIcon else t.icon, null) },
+                        label = { Text(t.label, maxLines = 1) },
+                    )
                 }
             }
         }

@@ -145,7 +145,7 @@ fun AppDrawer(onOpen: (NavKey) -> Unit, onLogout: () -> Unit, onAddAccount: () -
             Item("Lists", Icons.AutoMirrored.Outlined.ListAlt) { onOpen(ListsKey) }
             Item("Spaces", Icons.Outlined.Mic) { onOpen(WebKey("https://x.com/i/spaces/start", "Spaces")) }
             HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 16.dp))
-            Item("Settings", Icons.Outlined.Settings) { onOpen(AppSettingsKey) }
+            Item("App Settings", Icons.Outlined.Settings) { onOpen(AppSettingsKey) }
             Item("X account settings", Icons.Outlined.ManageAccounts) { onOpen(WebKey(X_SETTINGS_URL, "X settings")) }
             HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 16.dp))
             Item(if (viewer != null) "Log out @${viewer?.handle}" else "Log out", Icons.AutoMirrored.Outlined.Logout, onClick = onLogout)

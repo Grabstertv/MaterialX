@@ -38,8 +38,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FormatBold
+import androidx.compose.material.icons.filled.FormatItalic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -87,6 +91,22 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.util.lerp
+import com.grabsterstudios.materialx.ui.common.GestureBackHandler
 import coil3.compose.AsyncImage
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.model.Post
@@ -107,19 +127,27 @@ class ComposeController {
     var request by mutableStateOf<ComposeRequest?>(null)
         private set
 
-    /** Window position the composer grows out of (the tapped button); null = the centre. */
-    var origin: Offset? = null
+    /** Window bounds of the button the composer grows out of; null = low centre. */
+    var origin: androidx.compose.ui.geometry.Rect? = null
         private set
 
+    /** Opens from a button's [from] centre (a small round origin around it). */
     fun open(request: ComposeRequest = ComposeRequest(), from: Offset? = null) {
-        origin = from
+        origin = from?.let { androidx.compose.ui.geometry.Rect(it, 24f * 2.75f) }
+        this.request = request
+    }
+
+    /** Opens from a button's whole [bounds] (the compose FAB), so it morphs out of that shape. */
+    fun openFrom(bounds: androidx.compose.ui.geometry.Rect?, request: ComposeRequest = ComposeRequest()) {
+        origin = bounds
         this.request = request
     }
 
     fun close() { request = null }
 
     /** Where the compose button is; the FAB and rail report it as they lay out. */
-    var fabCenter: Offset? = null
+    var fabBounds: androidx.compose.ui.geometry.Rect? = null
+    val fabCenter: Offset? get() = fabBounds?.center
 }
 
 val LocalCompose = staticCompositionLocalOf { ComposeController() }
@@ -133,7 +161,35 @@ private data class Attachment(val uri: Uri, val mime: String, val alt: String = 
 /** One post of a thread being written. */
 @Stable
 private class Segment {
-    var text by mutableStateOf("")
+    var value by mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(""))
+        private set
+    val text: String get() = value.text
+    /** Premium formatting over [text], and the formats applied to what's typed next. */
+    var styles by mutableStateOf(listOf<com.grabsterstudios.materialx.model.TextStyleSpan>())
+    var typing by mutableStateOf(setOf<Format>())
+
+    fun edit(new: androidx.compose.ui.text.input.TextFieldValue) {
+        val old = value.text
+        var st = Formatting.shift(styles, old, new.text)
+        val added = new.text.length - old.length
+        if (added > 0 && typing.isNotEmpty() && new.selection.collapsed) {
+            st = Formatting.applyTyping(st, new.selection.start - added, new.selection.start, typing)
+        }
+        styles = st
+        value = new
+    }
+
+    /** The bold / italic button: over the selection, or for what's typed next. */
+    fun toggle(f: Format) {
+        val sel = value.selection
+        if (sel.collapsed) typing = if (f in typing) typing - f else typing + f
+        else styles = Formatting.toggle(styles, sel.min, sel.max, f)
+    }
+
+    fun isOn(f: Format): Boolean {
+        val sel = value.selection
+        return if (sel.collapsed) f in typing else Formatting.covers(styles, sel.min, sel.max, f)
+    }
     val media: SnapshotStateList<Attachment> = mutableStateListOf()
     val focus = FocusRequester()
     val isEmpty get() = text.isBlank() && media.isEmpty()
@@ -148,36 +204,88 @@ private class Segment {
 @Composable
 fun ComposeSheet(controller: ComposeController) {
     val request = controller.request
-    val visible = remember { MutableTransitionState(false) }
-    LaunchedEffect(request) { visible.targetState = request != null }
+    val motion = MaterialTheme.motionScheme
+    // 0 = folded into its button, 1 = full screen. A container transform: the panel's bounds and
+    // corners morph from the button to the screen on the spatial spring, while its colour turns
+    // from the button's to the surface and the content fades in on the same spring, so nothing
+    // finishes early and nothing stops short.
+    val progress = remember { Animatable(0f) }
+    // Predictive back: 0..1 while a back gesture is in progress.
+    val back = remember { Animatable(0f) }
+    var present by remember { mutableStateOf(false) }
+    var arrived by remember { mutableStateOf(false) }
+    val closer = remember { arrayOfNulls<() -> Unit>(1) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(request) {
+        if (request != null) {
+            present = true
+            back.snapTo(0f)
+            launch { snapshotFlow { progress.value >= 0.7f }.collect { if (it) arrived = true } }
+            progress.animateTo(1f, motion.slowSpatialSpec())
+        } else if (present) {
+            arrived = false
+            progress.animateTo(0f, motion.defaultSpatialSpec())
+            present = false
+        }
+    }
+    GestureBackHandler(
+        enabled = request != null,
+        onProgress = { p -> scope.launch { back.snapTo(p) } },
+        onCancel = { scope.launch { back.animateTo(0f, motion.fastSpatialSpec()) } },
+        onBack = { closer[0]?.invoke() ?: controller.close() },
+    )
     // Stay composed until the exit animation finishes.
-    if (request == null && visible.isIdle && !visible.currentState) return
+    if (!present && request == null) return
     val shown = remember { arrayOfNulls<ComposeRequest>(1) }
     if (request != null) shown[0] = request
     val active = request ?: shown[0] ?: return
 
+    val density = LocalDensity.current
     val window = LocalWindowInfo.current.containerSize
-    val pivot = controller.origin?.takeIf { window.width > 0 }?.let {
-        TransformOrigin((it.x / window.width).coerceIn(0f, 1f), (it.y / window.height).coerceIn(0f, 1f))
-    } ?: TransformOrigin(0.5f, 0.85f)
-    val motion = MaterialTheme.motionScheme
-
-    AnimatedVisibility(
-        visibleState = visible,
-        enter = scaleIn(motion.defaultSpatialSpec(), initialScale = 0.12f, transformOrigin = pivot) + fadeIn(motion.fastEffectsSpec()),
-        exit = scaleOut(motion.defaultSpatialSpec(), targetScale = 0.12f, transformOrigin = pivot) + fadeOut(motion.defaultEffectsSpec()),
-        modifier = Modifier.zIndex(10f),
+    val colors = MaterialTheme.colorScheme
+    val fabCorner = with(density) { 16.dp.toPx() }
+    val edge = with(density) { 24.dp.toPx() }
+    Box(
+        Modifier.fillMaxSize().zIndex(10f).graphicsLayer {
+            val full = Rect(0f, 0f, window.width.toFloat(), window.height.toFloat())
+            val from = controller.origin ?: Rect(Offset(full.center.x, full.height * 0.85f), 66f)
+            val p = progress.value.coerceIn(0f, 1f)
+            val b = back.value
+            val r = Rect(
+                lerp(from.left, full.left, p), lerp(from.top, full.top, p),
+                lerp(from.right, full.right, p), lerp(from.bottom, full.bottom, p),
+            )
+            val corner = lerp(minOf(fabCorner, from.minDimension / 2), 0f, p) + b * 2 * fabCorner
+            shape = object : Shape {
+                override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density) =
+                    Outline.Rounded(RoundRect(r, CornerRadius(corner)))
+            }
+            clip = true
+            // Following a back gesture: the panel shrinks a little and drifts toward the edge.
+            val s = 1f - 0.1f * b
+            scaleX = s; scaleY = s
+            translationX = b * edge
+        },
     ) {
-        ComposeContent(
-            request = active,
-            arrived = visible.isIdle && visible.currentState,
-            onClosed = { visible.targetState = false; controller.close() },
-        )
+        val fill = lerp(colors.primaryContainer, colors.surface, (progress.value / 0.6f).coerceIn(0f, 1f))
+        Box(Modifier.fillMaxSize().drawBehind { drawRect(fill) })
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = ((progress.value - 0.3f) / 0.45f).coerceIn(0f, 1f) }) {
+            ComposeContent(
+                request = active,
+                arrived = arrived,
+                onClosed = { controller.close() },
+                registerCloser = { closer[0] = it },
+                onKeepOpen = { scope.launch { back.animateTo(0f, motion.fastSpatialSpec()) } },
+            )
+        }
     }
 }
 
 @Composable
-private fun ComposeContent(request: ComposeRequest, arrived: Boolean, onClosed: () -> Unit) {
+private fun ComposeContent(
+    request: ComposeRequest, arrived: Boolean, onClosed: () -> Unit,
+    registerCloser: (() -> Unit) -> Unit, onKeepOpen: () -> Unit,
+) {
     val container = LocalAppContainer.current
     val nav = LocalNavigator.current
     val context = LocalContext.current
@@ -204,8 +312,11 @@ private fun ComposeContent(request: ComposeRequest, arrived: Boolean, onClosed: 
         focusManager.clearFocus(); keyboard?.hide()
         scope.launch { delay(90); onClosed() }
     }
-    fun dismiss() { if (segments.any { !it.isEmpty }) confirmDiscard = true else close() }
-    BackHandler { dismiss() }
+    fun dismiss() {
+        if (segments.any { !it.isEmpty }) { onKeepOpen(); confirmDiscard = true } else close()
+    }
+    // Back (gesture or button) lands here through the sheet's predictive back handler.
+    registerCloser { dismiss() }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(4)) { uris ->
         val media = segments.getOrNull(current)?.media ?: return@rememberLauncherForActivityResult
@@ -218,15 +329,34 @@ private fun ComposeContent(request: ComposeRequest, arrived: Boolean, onClosed: 
         }
     }
 
+    // Camera: the system camera writes straight into a file of ours, then it's attached like a pick.
+    var cameraMenu by remember { mutableStateOf(false) }
+    val pendingCapture = remember { arrayOfNulls<Pair<Uri, String>>(1) }
+    fun captureTarget(ext: String): Uri {
+        val dir = java.io.File(context.cacheDir, "camera").apply { mkdirs() }
+        val file = java.io.File(dir, "capture-${System.currentTimeMillis()}.$ext")
+        return androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file)
+    }
+    fun attachCapture(ok: Boolean) {
+        val (uri, mime) = pendingCapture[0] ?: return
+        pendingCapture[0] = null
+        if (!ok) return
+        val media = segments.getOrNull(current)?.media ?: return
+        if (mime.startsWith("video")) { media.clear(); media.add(Attachment(uri, mime)) }
+        else if (media.none { it.mime.startsWith("video") || it.mime == "image/gif" } && media.size < 4) media.add(Attachment(uri, mime))
+    }
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { attachCapture(it) }
+    val recordVideo = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { attachCapture(it) }
+
     fun send() {
-        val parts = segments.map { it.text.trim() to it.media.toList() }
+        val parts = segments.map { Triple(it.text.trim(), it.media.toList(), Formatting.forBody(it.styles, it.text)) }
         close()
         nav.showMessage(if (parts.size > 1) "Posting thread…" else if (parts[0].second.isEmpty()) "Posting…" else "Uploading…")
         // The app scope, so closing the composer or leaving the screen doesn't cancel the post.
         container.appScope.launch {
             var previous: String? = request.replyTo?.id
             var first: Post? = null
-            parts.forEachIndexed { i, (body, attachments) ->
+            parts.forEachIndexed { i, (body, attachments, styles) ->
                 val result = runCatching {
                     if (parts.size > 1) nav.showMessage("Posting ${i + 1} of ${parts.size}…")
                     val ids = attachments.map { a ->
@@ -237,6 +367,7 @@ private fun ComposeContent(request: ComposeRequest, arrived: Boolean, onClosed: 
                     }
                     container.repo.createPost(
                         body, previous, if (i == 0) request.quote?.url() else null, ids, weightedLength(body) > 280,
+                        styles = if (premium) styles else emptyList(),
                     )
                 }
                 val post = result.getOrElse { e ->
@@ -327,6 +458,52 @@ private fun ComposeContent(request: ComposeRequest, arrived: Boolean, onClosed: 
                     shapes = IconButtonDefaults.shapes(),
                     modifier = Modifier.size(48.dp),
                 ) { Icon(Icons.Outlined.Image, "Add photos or video") }
+                Spacer(Modifier.width(8.dp))
+                Box {
+                    FilledTonalIconButton(
+                        onClick = { cameraMenu = true },
+                        enabled = seg.media.size < 4 && seg.media.none { it.mime.startsWith("video") || it.mime == "image/gif" },
+                        shapes = IconButtonDefaults.shapes(),
+                        modifier = Modifier.size(48.dp),
+                    ) { Icon(Icons.Outlined.PhotoCamera, "Camera") }
+                    androidx.compose.material3.DropdownMenu(cameraMenu, onDismissRequest = { cameraMenu = false }) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Take photo") },
+                            leadingIcon = { Icon(Icons.Outlined.PhotoCamera, null) },
+                            onClick = {
+                                cameraMenu = false
+                                val uri = captureTarget("jpg"); pendingCapture[0] = uri to "image/jpeg"
+                                runCatching { takePhoto.launch(uri) }.onFailure { nav.showMessage("No camera app found") }
+                            },
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Record video") },
+                            leadingIcon = { Icon(Icons.Outlined.Videocam, null) },
+                            enabled = seg.media.isEmpty(),
+                            onClick = {
+                                cameraMenu = false
+                                val uri = captureTarget("mp4"); pendingCapture[0] = uri to "video/mp4"
+                                runCatching { recordVideo.launch(uri) }.onFailure { nav.showMessage("No camera app found") }
+                            },
+                        )
+                    }
+                }
+                // Bold / italic for Premium accounts (X only accepts formatting from them).
+                if (premium) {
+                    Spacer(Modifier.width(8.dp))
+                    Format.entries.forEach { f ->
+                        androidx.compose.material3.FilledTonalIconToggleButton(
+                            checked = seg.isOn(f), onCheckedChange = { seg.toggle(f) },
+                            shapes = IconButtonDefaults.toggleableShapes(),
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                if (f == Format.Bold) Icons.Filled.FormatBold else Icons.Filled.FormatItalic,
+                                if (f == Format.Bold) "Bold" else "Italic",
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.weight(1f))
                 CharacterRing(weightedLength(seg.text), limit)
             }
@@ -382,7 +559,8 @@ private fun SegmentEditor(
                     Text(placeholder, style = MaterialTheme.typography.headlineSmall, color = scheme.onSurfaceVariant)
                 }
                 BasicTextField(
-                    value = seg.text, onValueChange = { seg.text = it },
+                    value = seg.value, onValueChange = { seg.edit(it) },
+                    visualTransformation = Formatting.visual(seg.styles),
                     textStyle = MaterialTheme.typography.headlineSmall.merge(TextStyle(color = scheme.onSurface)),
                     cursorBrush = SolidColor(scheme.primary),
                     modifier = Modifier.fillMaxWidth().focusRequester(seg.focus).onFocusChanged { if (it.isFocused) onFocused() },

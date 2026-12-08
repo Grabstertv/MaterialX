@@ -178,7 +178,7 @@ private fun ProfileContent(user: User, isRoot: Boolean) {
                         },
                         colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                     )
-                    ProfileTabs(tab, selectTab)
+                    ProfileTabs(tab, selectTab, pinned = true)
                 }
             }
         }
@@ -208,10 +208,10 @@ fun StatusBarScrim(modifier: Modifier = Modifier) {
 
 
 @Composable
-private fun ProfileTabs(tab: ProfileTab, onSelect: (ProfileTab) -> Unit) {
-    com.grabsterstudios.materialx.designsystem.ConnectedChoiceGroup(
+private fun ProfileTabs(tab: ProfileTab, onSelect: (ProfileTab) -> Unit, pinned: Boolean = false) {
+    com.grabsterstudios.materialx.designsystem.ContentTabs(
         ProfileTab.entries, tab, onSelect, { it.label },
-        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        containerColor = if (pinned) Color.Transparent else MaterialTheme.colorScheme.surface,
     )
 }
 

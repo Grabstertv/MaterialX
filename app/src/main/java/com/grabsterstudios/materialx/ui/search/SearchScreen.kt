@@ -82,7 +82,7 @@ fun SearchScreen(initialQuery: String?, isRoot: Boolean) {
             }
             return@Column
         }
-        com.grabsterstudios.materialx.designsystem.ChoiceChipsRow(TABS, tab, { tab = it }, { it.name })
+        com.grabsterstudios.materialx.designsystem.ContentTabs(TABS, tab, { tab = it }, { it.name }, scrollable = true)
         val repo = LocalAppContainer.current.repo
         val q = query
         val t = tab

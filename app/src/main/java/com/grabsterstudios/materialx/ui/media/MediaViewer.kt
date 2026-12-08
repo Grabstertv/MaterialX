@@ -65,6 +65,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -248,12 +249,17 @@ fun MediaViewer(state: MediaViewerState) {
                 enter = fadeIn(), exit = fadeOut(),
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
+                // Three lines over the photo; tap for the whole description.
+                var sheet by remember(alt) { mutableStateOf(false) }
                 Text(
                     alt, color = Color.White, style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f))))
+                        .clickable(onClickLabel = "Read image description") { sheet = true }
                         .navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 32.dp, bottom = 20.dp),
                 )
+                if (sheet) AltTextSheet(alt) { sheet = false }
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp)) { Snackbar(it) }

@@ -25,7 +25,7 @@ import kotlinx.serialization.Serializable
 
 /**
  * Everything that can sit in the navigation bar / rail. The user picks which ones and their order
- * in Settings > Navigation bar ([DEFAULT_TABS] until then; Grok is available but off by default).
+ * in App Settings > Navigation bar ([DEFAULT_TABS] until then; Grok is available but off by default).
  */
 enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector, val root: NavKey) {
     Home("Home", Icons.Outlined.Home, Icons.Filled.Home, HomeKey),

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Files the app hands to other apps: camera captures for the composer, and problem reports. -->
+<paths>
+    <cache-path name="camera" path="camera/" />
+    <cache-path name="reports" path="reports/" />
+</paths>

@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.home
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -86,23 +87,11 @@ fun HomeScreen() {
 
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-        // One bar: account · feed switch · search. The feed switch is the bar's title, so it tucks
-        // away with the bar on scroll. With the rail showing, the avatar lives in the rail instead.
-        topBar = {
+        // The bar (account · title) tucks away on scroll; the feed tabs under it stay. With the rail
+        // showing, the avatar lives in the rail instead. Search is a navigation tab, not a bar action.
+        topBar = { Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
             CenterAlignedTopAppBar(
-                title = {
-                    ConnectedChoiceGroup(
-                        options = HomeFeed.entries,
-                        selected = HomeFeed.entries[pager.targetPage],
-                        onSelect = { f ->
-                            val i = f.ordinal
-                            if (pager.currentPage == i) scope.launch { lists[i].animateScrollToItem(0) }
-                            else scope.launch { pager.animateScrollToPage(i) }
-                        },
-                        label = { it.label() },
-                        modifier = Modifier.widthIn(max = 300.dp).padding(horizontal = 4.dp),
-                    )
-                },
+                title = { Text("Home", style = MaterialTheme.typography.titleLargeEmphasized) },
                 navigationIcon = {
                     if (!wideShell) {
                         IconButton(onClick = nav::openDrawer, modifier = Modifier.padding(start = 4.dp)) {
@@ -111,17 +100,20 @@ fun HomeScreen() {
                         }
                     }
                 },
-                // The rail has Search on wide screens; the bar only offers it on the cover screen.
-                actions = {
-                    if (!wideShell) {
-                        IconButton(onClick = { nav.open(SearchKey()) }, shapes = IconButtonDefaults.shapes()) {
-                            Icon(Icons.Filled.Search, "Search")
-                        }
-                    }
-                },
                 scrollBehavior = scroll,
             )
-        },
+            com.grabsterstudios.materialx.designsystem.ContentTabs(
+                options = HomeFeed.entries,
+                selected = HomeFeed.entries[pager.targetPage],
+                onSelect = { f ->
+                    val i = f.ordinal
+                    if (pager.currentPage == i) scope.launch { lists[i].animateScrollToItem(0) }
+                    else scope.launch { pager.animateScrollToPage(i) }
+                },
+                label = { it.label() },
+                pager = pager,
+            )
+        } },
         contentWindowInsets = WindowInsets(0),
     ) { padding ->
         HorizontalPager(pager, Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()), beyondViewportPageCount = 1) { page ->

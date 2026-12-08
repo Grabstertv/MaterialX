@@ -9,6 +9,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.addJsonObject
@@ -230,7 +231,12 @@ class XRepository(private val api: XApiClient) {
      * Publishes a post. [replyTo] makes it a reply, [quoteUrl] a quote. [long] uses X's long-post
      * operation (Premium). Returns the new post when X echoes it back.
      */
-    suspend fun createPost(text: String, replyTo: String? = null, quoteUrl: String? = null, mediaIds: List<String> = emptyList(), long: Boolean = false): Post? {
+    suspend fun createPost(
+        text: String, replyTo: String? = null, quoteUrl: String? = null, mediaIds: List<String> = emptyList(), long: Boolean = false,
+        styles: List<com.grabsterstudios.materialx.model.TextStyleSpan> = emptyList(),
+    ): Post? {
+        // Formatted posts go out as note posts, like long ones, carrying their style ranges.
+        val note = long || styles.isNotEmpty()
         val vars = buildJsonObject {
             put("tweet_text", text)
             put("dark_request", false)
@@ -241,9 +247,18 @@ class XRepository(private val api: XApiClient) {
             putJsonArray("semantic_annotation_ids") {}
             replyTo?.let { putJsonObject("reply") { put("in_reply_to_tweet_id", it); putJsonArray("exclude_reply_user_ids") {} } }
             quoteUrl?.let { put("attachment_url", it) }
-            if (long) putJsonObject("richtext_options") { putJsonArray("richtext_tags") {} }
+            if (note) putJsonObject("richtext_options") {
+                putJsonArray("richtext_tags") {
+                    styles.forEach { s ->
+                        addJsonObject {
+                            put("from_index", s.start); put("to_index", s.end)
+                            putJsonArray("richtext_types") { s.types.forEach { add(it) } }
+                        }
+                    }
+                }
+            }
         }
-        val data = api.mutate(if (long) "CreateNoteTweet" else "CreateTweet", vars)
+        val data = api.mutate(if (note) "CreateNoteTweet" else "CreateTweet", vars)
         val created = (data["create_tweet"] ?: data["notetweet_create"])?.jsonObject
         return TimelineParser.parsePost(created?.get("tweet_results")?.jsonObject?.get("result")?.jsonObject)
     }
