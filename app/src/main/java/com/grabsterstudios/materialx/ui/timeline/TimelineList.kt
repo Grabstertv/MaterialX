@@ -66,6 +66,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.remember
+import androidx.compose.ui.layout.onSizeChanged
 
 /**
  * Renders a [TimelineViewModel] state: pull-to-refresh with the expressive indicator, infinite
@@ -107,8 +110,30 @@ fun TimelineList(
         snapshotFlow { s.generation }.distinctUntilChanged().collect { g -> if (g > 0) listState.scrollToItem(0) }
     }
 
+    // Two-pane: the post just opened on the right stays exactly where it was while this column
+    // narrows (its text reflows, so without this it would drift off under the finger).
+    val selected = com.grabsterstudios.materialx.ui.nav.LocalSelectedPostId.current
+    val anchor = remember { arrayOfNulls<Pair<Any, Int>>(1) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(selected) {
+        anchor[0] = selected?.let { id ->
+            val key = s.items.firstOrNull { it is TimelineItem.PostItem && it.post.id == id || it is TimelineItem.Thread && it.posts.any { p -> p.id == id } }?.key
+            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.let { it.key to it.offset }
+        }
+    }
+    // Only a finger on the list cancels the anchor (our own scrollToItem also counts as scrolling).
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) anchor[0] = null }
+    }
+    val keepAnchor = Modifier.onSizeChanged {
+        val (key, offset) = anchor[0] ?: return@onSizeChanged
+        val index = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.index
+            ?: listState.layoutInfo.totalItemsCount.let { _ -> return@onSizeChanged }
+        scope.launch { listState.scrollToItem(index, -offset) }
+    }
+
     val list = @Composable {
-        LazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.Top) {
+        LazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().then(keepAnchor), verticalArrangement = Arrangement.Top) {
             header?.invoke(this)
             when {
                 s.initialLoading -> item("loading") { CenterBox { LoadingIndicator() } }

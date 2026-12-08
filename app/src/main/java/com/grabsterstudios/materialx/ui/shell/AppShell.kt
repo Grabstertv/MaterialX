@@ -42,8 +42,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.WideNavigationRail
 import androidx.compose.material3.WideNavigationRailItem
 import androidx.compose.material3.WideNavigationRailValue
-import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
-import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.rememberWideNavigationRailState
 import androidx.compose.runtime.Composable
@@ -69,6 +67,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
@@ -77,7 +78,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material3.adaptive.layout.defaultDragHandleSemantics
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.toShape
 import androidx.lifecycle.ViewModelStoreOwner
@@ -248,10 +248,13 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
     LaunchedEffect(tab, unread) { if (tab == Tab.Notifications || unread < dismissed) dismissed = unread }
     val badge = (unread - dismissed).coerceAtLeast(0)
 
+    // Reads the current tab through state, never a captured value: the modal rail can hold on to
+    // an older copy of its item lambdas, and a stale "current tab" turned a switch back to Home
+    // into a no-op re-tap.
     fun selectTab(t: Tab) {
         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
         barVisible = true
-        if (t != tab) { selected = t; return }
+        if (t != currentTab.value) { selected = t; return }
         val s = stacks.getValue(t)
         if (s.size > 1) while (s.size > 1) s.removeAt(s.lastIndex) else reselect.tryEmit(t)
     }
@@ -397,37 +400,70 @@ private fun CompactLayout(
     hideOnScroll: NestedScrollConnection, onSelect: (Tab) -> Unit, onCompose: () -> Unit,
 ) {
     val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // Settings pages are full-screen on the cover screen: no bar, no compose button.
+    val chromeless = stacks.getValue(tab).lastOrNull().let { it != null && isSettingsKey(it) }
+    val motion = MaterialTheme.motionScheme
     Box(Modifier.fillMaxSize().nestedScroll(hideOnScroll)) {
         // Lists scroll underneath the floating toolbar, so they pad by its footprint.
-        CompositionLocalProvider(LocalBottomInset provides navBar + FloatingToolbarDefaults.ContainerSize + 24.dp) {
+        CompositionLocalProvider(LocalBottomInset provides if (chromeless) navBar else navBar + FloatingToolbarDefaults.ContainerSize + 24.dp) {
             TabContent(tab, stacks)
         }
-        // Toolbar + FAB, end-aligned (the M3E pattern): the FAB sits at the screen edge where a thumb
-        // expects it, and when the toolbar tucks away on scroll the FAB stays put at that edge.
-        HorizontalFloatingToolbar(
-            expanded = barVisible,
-            floatingActionButton = {
-                FloatingToolbarDefaults.StandardFloatingActionButton(
-                    onClick = onCompose,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ) { Icon(Icons.Filled.Edit, "Post") }
+        // The toolbar is centred for symmetry and the compose button sits at the edge, where a
+        // thumb expects it. If both don't fit, the toolbar slides left just enough to clear it.
+        Layout(
+            content = {
+                // Each slot is always present (an empty box while hidden) so measuring never misses one.
+                Box(Modifier.layoutId("bar")) { androidx.compose.animation.AnimatedVisibility(
+                    visible = barVisible && !chromeless,
+                    enter = androidx.compose.animation.slideInVertically(motion.defaultSpatialSpec()) { it * 2 } + fadeIn(motion.defaultEffectsSpec()),
+                    exit = androidx.compose.animation.slideOutVertically(motion.defaultSpatialSpec()) { it * 2 } + fadeOut(motion.fastEffectsSpec()),
+                ) {
+                    HorizontalFloatingToolbar(
+                        expanded = true,
+                        colors = FloatingToolbarDefaults.standardFloatingToolbarColors(toolbarContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                    ) {
+                        tabs.forEach { t ->
+                            FilledIconToggleButton(
+                                checked = t == tab,
+                                onCheckedChange = { onSelect(t) },
+                                shapes = IconButtonDefaults.toggleableShapes(),
+                                colors = IconButtonDefaults.filledIconToggleButtonColors(
+                                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                ),
+                            ) { TabIcon(t, t == tab) }
+                        }
+                    }
+                } }
+                Box(Modifier.layoutId("fab")) { androidx.compose.animation.AnimatedVisibility(
+                    visible = !chromeless,
+                    enter = scaleIn(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+                    exit = androidx.compose.animation.scaleOut(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+                ) {
+                    androidx.compose.material3.FloatingActionButton(
+                        onClick = onCompose,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ) { Icon(Icons.Filled.Edit, "Post") }
+                } }
             },
-            colors = FloatingToolbarDefaults.standardFloatingToolbarColors(toolbarContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 16.dp, bottom = 12.dp).zIndex(1f),
-        ) {
-            tabs.forEach { t ->
-                FilledIconToggleButton(
-                    checked = t == tab,
-                    onCheckedChange = { onSelect(t) },
-                    shapes = IconButtonDefaults.toggleableShapes(),
-                    colors = IconButtonDefaults.filledIconToggleButtonColors(
-                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    ),
-                ) { TabIcon(t, t == tab) }
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp).zIndex(1f),
+        ) { measurables, constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val bar = measurables.first { it.layoutId == "bar" }.measure(loose)
+            val fab = measurables.first { it.layoutId == "fab" }.measure(loose)
+            val w = constraints.maxWidth
+            val margin = 16.dp.roundToPx()
+            val gap = 8.dp.roundToPx()
+            val fabX = w - margin - fab.width
+            var barX = (w - bar.width) / 2
+            if (fab.width > 0 && barX + bar.width > fabX - gap) barX = maxOf(margin, fabX - gap - bar.width)
+            val h = maxOf(bar.height, fab.height)
+            layout(w, h) {
+                bar.place(barX, (h - bar.height) / 2)
+                fab.place(fabX, (h - fab.height) / 2)
             }
         }
     }
@@ -458,31 +494,12 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
     val nav = LocalNavigator.current
     // Two columns from 840dp (the unfolded Fold is ~860dp wide); below that a split is too cramped.
     val widthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
-    val base = androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective(androidx.compose.material3.adaptive.currentWindowAdaptiveInfo())
-    // Two columns only while something is open beside the list; otherwise the list has the screen.
-    val detailOpen = stack.indexOfLast { it is PostKey || it is ProfileKey || it is CommunityKey } > stack.indexOfLast { isListKey(it) }
-    val directive = remember(base, widthDp, detailOpen) {
-        base.copy(maxHorizontalPartitions = if (widthDp >= 840 && detailOpen) 2 else 1, horizontalPartitionSpacerSize = 0.dp)
-    }
-    // The divider between the columns can be dragged; it snaps to 40 / 50 / 60 % of the width.
-    val expansion = androidx.compose.material3.adaptive.layout.rememberPaneExpansionState(
-        anchors = listOf(0.4f, 0.5f, 0.6f).map { androidx.compose.material3.adaptive.layout.PaneExpansionAnchor.Proportion(it) },
-        initialAnchoredIndex = 1,
-    )
-    val listDetail = rememberListDetailSceneStrategy<NavKey>(
-        directive = directive,
-        paneExpansionState = expansion,
-        paneExpansionDragHandle = { state ->
-            val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-            androidx.compose.material3.VerticalDragHandle(
-                modifier = Modifier.paneExpansionDraggable(
-                    state, androidx.compose.material3.LocalMinimumInteractiveComponentSize.current, interaction,
-                    state.defaultDragHandleSemantics(),
-                ),
-                interactionSource = interaction,
-            )
-        },
-    )
+    // One scene per list entry: the right column slides in and out without a scene change (D31).
+    val saved by container.settings.splitFraction.collectAsState(0.5f)
+    val scope = rememberCoroutineScope()
+    val split = remember { SplitState(saved) { f -> scope.launch { container.settings.setSplitFraction(f) } } }
+    LaunchedEffect(saved) { split.fraction = saved }
+    val listDetail = remember(widthDp >= 840) { TwoPaneStrategy<NavKey>(enabled = widthDp >= 840, split = split) }
     val twoPane = widthDp >= 840
     // The post open on the right (if it came from the list) is highlighted in the list.
     val selectedPost = if (twoPane) stack.lastOrNull { it is PostKey && it.inList }?.let { (it as PostKey).id } else null
@@ -535,19 +552,19 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
         predictivePopTransitionSpec = { edge -> predictivePop(edge) },
         entryProvider = entryProvider {
             // On wide screens Home's second column is the deck until a post or profile takes its place.
-            entry<HomeKey>(metadata = ListDetailSceneStrategy.listPane()) { Pane(listRole) { HomeScreen() } }
-            entry<SearchKey>(metadata = ListDetailSceneStrategy.listPane()) { Pane(listRole) { SearchScreen(it.query, isRoot = it.query == null) } }
-            entry<NotificationsKey>(metadata = ListDetailSceneStrategy.listPane()) { Pane(listRole) { NotificationsScreen() } }
-            entry<PostKey>(metadata = ListDetailSceneStrategy.detailPane() + postTransitions) {
+            entry<HomeKey>(metadata = TwoPaneStrategy.list()) { Pane(listRole) { HomeScreen() } }
+            entry<SearchKey>(metadata = TwoPaneStrategy.list()) { Pane(listRole) { SearchScreen(it.query, isRoot = it.query == null) } }
+            entry<NotificationsKey>(metadata = TwoPaneStrategy.list()) { Pane(listRole) { NotificationsScreen() } }
+            entry<PostKey>(metadata = TwoPaneStrategy.detail() + postTransitions) {
                 Pane(detailRole) { PostDetailScreen(it.id, heroVisible = !(twoPane && it.inList)) }
             }
-            entry<ProfileKey>(metadata = ListDetailSceneStrategy.detailPane() + profileTransitions) { Pane(detailRole) { ProfileScreen(it.handle) } }
-            entry<BookmarksKey>(metadata = ListDetailSceneStrategy.listPane()) { Pane(listRole) { BookmarksScreen() } }
+            entry<ProfileKey>(metadata = TwoPaneStrategy.detail() + profileTransitions) { Pane(detailRole) { ProfileScreen(it.handle) } }
+            entry<BookmarksKey>(metadata = TwoPaneStrategy.list()) { Pane(listRole) { BookmarksScreen() } }
             entry<WebKey> { WebScreen(it) }
             entry<AdBlockKey> { AdBlockSettingsScreen(onBack = nav::back) }
             entry<AppSettingsKey> { AppSettingsScreen(onOpen = nav::open, onBack = nav::back) }
             entry<NavBarSettingsKey> { NavBarSettingsScreen(onBack = nav::back) }
-            entry<SelfProfileKey>(metadata = ListDetailSceneStrategy.listPane()) {
+            entry<SelfProfileKey>(metadata = TwoPaneStrategy.list()) {
                 val me by container.viewer.collectAsState()
                 Pane(listRole) { me?.let { ProfileScreen(it.handle, isRoot = stack.firstOrNull() == SelfProfileKey) } ?: CenteredLoading() }
             }
@@ -555,10 +572,10 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
                 val me by container.viewer.collectAsState()
                 me?.let { WebScreen(WebKey("https://x.com/${it.handle}/lists", "Lists", root = stack.firstOrNull() == ListsKey)) } ?: CenteredLoading()
             }
-            entry<CommunitiesKey>(metadata = ListDetailSceneStrategy.listPane()) {
+            entry<CommunitiesKey>(metadata = TwoPaneStrategy.list()) {
                 Pane(listRole) { CommunitiesScreen(isRoot = stack.firstOrNull() == CommunitiesKey) }
             }
-            entry<CommunityKey>(metadata = ListDetailSceneStrategy.detailPane()) { Pane(detailRole) { CommunityScreen(it.id) } }
+            entry<CommunityKey>(metadata = TwoPaneStrategy.detail()) { Pane(detailRole) { CommunityScreen(it.id) } }
             entry<AppearanceKey> {
                 val theme by container.settings.theme.collectAsState(ThemeSettings())
                 val scope = rememberCoroutineScope()
@@ -588,6 +605,10 @@ private fun androidx.compose.animation.AnimatedContentTransitionScope<*>.predict
 private fun CenteredLoading() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { androidx.compose.material3.LoadingIndicator() }
 }
+
+/** App settings pages: shown full-screen on the cover screen. */
+private fun isSettingsKey(k: NavKey) = k is AppSettingsKey || k is AppearanceKey || k is NavBarSettingsKey || k is AdBlockKey ||
+    (k is WebKey && !k.root && k.url.startsWith(com.grabsterstudios.materialx.ui.settings.X_SETTINGS_URL))
 
 /** Keys whose screens sit in the list column of the two-pane layout. */
 private fun isListKey(k: NavKey) = k is HomeKey || k is SearchKey || k is NotificationsKey || k is BookmarksKey || k is SelfProfileKey ||
