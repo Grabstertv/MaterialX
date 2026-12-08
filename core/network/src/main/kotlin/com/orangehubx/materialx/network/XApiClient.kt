@@ -1,0 +1,216 @@
+package com.orangehubx.materialx.network
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import okhttp3.FormBody
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.util.TimeZone
+
+class XApiException(val code: Int, message: String, val body: String? = null) : Exception(message)
+class NotLoggedInException : Exception("Not logged in")
+class RateLimitedException(val resetAtEpochSec: Long?) : Exception("Rate limited")
+
+/**
+ * Talks to x.com's private web API with the user's own session, exactly like the web client:
+ * bearer + csrf + transaction id headers, GraphQL with discovered queryIds and feature flags.
+ */
+class XApiClient(
+    private val http: OkHttpClient,
+    private val discovery: WebConfigDiscovery,
+    private val configStore: WebConfigStore,
+    private val sessionStore: SessionStore,
+    private val language: () -> String = { java.util.Locale.getDefault().language.ifEmpty { "en" } },
+) {
+    private val configMutex = Mutex()
+    @Volatile private var config: WebConfig? = null
+    @Volatile private var generator: TransactionIdGenerator? = null
+    @Volatile private var session: XSession? = null
+
+    val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    suspend fun session(): XSession? = session ?: sessionStore.load().also { session = it }
+
+    suspend fun setSession(newSession: XSession?) {
+        session = newSession
+        sessionStore.save(newSession)
+    }
+
+    /** Loads cached config, or discovers it. Forces a fresh discovery when [force]. */
+    suspend fun ensureConfig(force: Boolean = false): WebConfig = configMutex.withLock {
+        val current = config ?: configStore.load()
+        // Configs saved before unnamed chunks were mapped (D22) can't find lazy community ops: refresh them.
+        val stale = current != null && current.chunks.keys.none { it.all(Char::isDigit) }
+        val cfg = if (current == null || force || stale) {
+            discovery.discover(session(), current).also { configStore.save(it) }
+        } else current
+        adopt(cfg)
+        cfg
+    }
+
+    private fun adopt(cfg: WebConfig) {
+        if (cfg !== config) {
+            config = cfg
+            generator = TransactionIdGenerator(java.util.Base64.getDecoder().decode(cfg.verificationKey), cfg.animationKey)
+        }
+    }
+
+    private suspend fun operation(name: String): Pair<WebConfig, OperationInfo> {
+        var cfg = ensureConfig()
+        cfg.operations[name]?.let { return cfg to it }
+        cfg = configMutex.withLock {
+            val current = config!!
+            // Not in any known chunk: a config older than a few minutes may predate X's latest
+            // bundle (or this app's chunk map), so rediscover once and search the fresh one.
+            val found = discovery.findOperation(current, name)
+                ?: if (System.currentTimeMillis() - current.fetchedAtMs > 5 * 60_000) {
+                    discovery.findOperation(discovery.discover(session(), current), name)
+                } else null
+            if (found == null) throw XApiException(404, "Operation $name not found")
+            configStore.save(found)
+            adopt(found)
+            found
+        }
+        return cfg to cfg.operations.getValue(name)
+    }
+
+    /** GraphQL query (GET). Returns the `data` object. */
+    suspend fun query(op: String, variables: JsonObject, fieldToggles: Map<String, Boolean> = emptyMap()): JsonObject =
+        graphql(op, variables, fieldToggles, post = false)
+
+    /** GraphQL mutation, or a query the web client sends as POST (e.g. HomeTimeline). */
+    suspend fun mutate(op: String, variables: JsonObject): JsonObject = graphql(op, variables, emptyMap(), post = true)
+
+    suspend fun postQuery(op: String, variables: JsonObject): JsonObject = graphql(op, variables, emptyMap(), post = true)
+
+    private suspend fun graphql(
+        op: String,
+        variables: JsonObject,
+        fieldToggles: Map<String, Boolean>,
+        post: Boolean,
+        retried: Boolean = false,
+    ): JsonObject {
+        val (cfg, info) = operation(op)
+        val features = buildJsonObject { info.features.forEach { put(it, cfg.featureValues[it] ?: true) } }
+        val toggles = buildJsonObject {
+            info.fieldToggles.forEach { put(it, fieldToggles[it] ?: false) }
+            fieldToggles.forEach { (k, v) -> put(k, v) }
+        }
+        val path = "/i/api/graphql/${info.queryId}/$op"
+        val request = if (post) {
+            val body = buildJsonObject {
+                put("variables", variables)
+                if (info.features.isNotEmpty()) put("features", features)
+                put("queryId", info.queryId)
+            }
+            baseRequest(path, "POST", cfg).post(body.toString().toRequestBody(JSON_TYPE)).build()
+        } else {
+            val url = "${WebConfigDiscovery.WEB_BASE}$path".toHttpUrl().newBuilder()
+                .addQueryParameter("variables", variables.toString())
+                .apply {
+                    if (info.features.isNotEmpty()) addQueryParameter("features", features.toString())
+                    if (toggles.isNotEmpty()) addQueryParameter("fieldToggles", toggles.toString())
+                }.build()
+            baseRequest(path, "GET", cfg).url(url).get().build()
+        }
+        return try {
+            execute(request).let { json.parseToJsonElement(it).jsonObject }.also { checkGraphqlErrors(it) }["data"]
+                ?.jsonObject ?: JsonObject(emptyMap())
+        } catch (e: XApiException) {
+            // Stale queryId / feature set after a web deploy → rediscover once and retry.
+            if (!retried && e.code in setOf(400, 404, 422)) {
+                ensureConfig(force = true)
+                graphql(op, variables, fieldToggles, post, retried = true)
+            } else throw e
+        }
+    }
+
+    /** Legacy REST v1.1 form POST (follow, mute, block…). */
+    suspend fun restPost(path: String, form: Map<String, String>): JsonElement {
+        val cfg = ensureConfig()
+        val body = FormBody.Builder().apply { form.forEach { (k, v) -> add(k, v) } }.build()
+        val req = baseRequest(path, "POST", cfg).post(body).build()
+        return json.parseToJsonElement(execute(req))
+    }
+
+    suspend fun restGet(path: String, params: Map<String, String> = emptyMap()): JsonElement {
+        val cfg = ensureConfig()
+        val url = "${WebConfigDiscovery.WEB_BASE}$path".toHttpUrl().newBuilder()
+            .apply { params.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
+        return json.parseToJsonElement(execute(baseRequest(path, "GET", cfg).url(url).get().build()))
+    }
+
+    private suspend fun baseRequest(path: String, method: String, cfg: WebConfig): Request.Builder {
+        val s = session() ?: throw NotLoggedInException()
+        if (!s.isValid) throw NotLoggedInException()
+        return Request.Builder()
+            .url("${WebConfigDiscovery.WEB_BASE}$path")
+            .header("User-Agent", WebConfigDiscovery.USER_AGENT)
+            .header("Authorization", "Bearer ${java.net.URLDecoder.decode(cfg.bearer, "UTF-8")}")
+            .header("Cookie", s.cookies)
+            .header("x-csrf-token", s.ct0!!)
+            .header("x-twitter-auth-type", "OAuth2Session")
+            .header("x-twitter-active-user", "yes")
+            .header("x-twitter-client-language", language())
+            .header("x-client-transaction-id", generator!!.generate(method, path))
+            .header("timezone", TimeZone.getDefault().id)
+            .header("Referer", "${WebConfigDiscovery.WEB_BASE}/home")
+            .header("Origin", WebConfigDiscovery.WEB_BASE)
+            .header("Accept", "*/*")
+    }
+
+    private suspend fun execute(request: Request): String = withContext(Dispatchers.IO) {
+        http.newCall(request).execute().use { res ->
+            updateCookies(res)
+            val body = res.body.string()
+            when {
+                res.code == 401 -> throw NotLoggedInException()
+                res.code == 429 -> throw RateLimitedException(res.header("x-rate-limit-reset")?.toLongOrNull())
+                !res.isSuccessful -> throw XApiException(res.code, "HTTP ${res.code} for ${request.url.encodedPath}", body.take(500))
+            }
+            body
+        }
+    }
+
+    /** x.com rotates ct0 occasionally; keep the session in step with Set-Cookie. */
+    private suspend fun updateCookies(res: Response) {
+        val setCookies = res.headers("set-cookie")
+        if (setCookies.isEmpty()) return
+        var s = session ?: return
+        for (c in setCookies) {
+            val kv = c.substringBefore(';')
+            val name = kv.substringBefore('=')
+            val value = kv.substringAfter('=', "")
+            if (name in setOf("ct0", "auth_token", "twid") && value.isNotEmpty()) s = s.withCookie(name, value)
+        }
+        if (s != session) setSession(s)
+    }
+
+    private fun checkGraphqlErrors(root: JsonObject) {
+        val errors = root["errors"]?.jsonArray ?: return
+        if (root["data"] != null && root["data"] !is kotlinx.serialization.json.JsonNull) return // partial data is fine
+        val msg = errors.firstOrNull()?.jsonObject?.get("message")?.jsonPrimitive?.content ?: "GraphQL error"
+        throw XApiException(400, msg, root.toString().take(500))
+    }
+
+    companion object {
+        private val JSON_TYPE = "application/json".toMediaType()
+    }
+}
+
+internal fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString || it.content != "null" }?.content

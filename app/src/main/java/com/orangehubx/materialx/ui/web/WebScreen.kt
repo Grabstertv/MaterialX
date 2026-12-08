@@ -1,0 +1,269 @@
+package com.orangehubx.materialx.ui.web
+
+import androidx.compose.ui.graphics.toArgb
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.navigation3.runtime.NavKey
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import com.orangehubx.materialx.network.WebConfigDiscovery
+import com.orangehubx.materialx.ui.nav.LocalBottomInset
+import com.orangehubx.materialx.ui.nav.LocalNavigator
+import com.orangehubx.materialx.ui.nav.CommunityKey
+import com.orangehubx.materialx.ui.nav.PostKey
+import com.orangehubx.materialx.ui.nav.ProfileKey
+import com.orangehubx.materialx.ui.nav.WebKey
+
+private val STATUS_URL = Regex("""^https://(?:mobile\.)?(?:x|twitter)\.com/\w{1,15}/status/(\d+)""")
+private val COMMUNITY_URL = Regex("""^https://(?:mobile\.)?(?:x|twitter)\.com/i/communities/(\d+)/?(?:\?.*)?$""")
+private val PROFILE_URL = Regex("""^https://(?:mobile\.)?(?:x|twitter)\.com/(\w{1,15})/?(?:\?.*)?$""")
+
+/** First path segments that are X app routes, not handles. */
+private val RESERVED = setOf(
+    "home", "explore", "notifications", "messages", "search", "settings", "i", "compose", "hashtag",
+    "login", "logout", "signup", "tos", "privacy", "jobs", "premium", "lists", "communities", "bookmarks", "share",
+)
+
+/** The native screen for an x.com URL, or null to stay in the WebView. */
+fun nativeRouteFor(url: String): NavKey? {
+    STATUS_URL.find(url)?.let { return PostKey(it.groupValues[1]) }
+    COMMUNITY_URL.find(url)?.let { return CommunityKey(it.groupValues[1]) }
+    PROFILE_URL.find(url)?.let { m -> val h = m.groupValues[1]; if (h.lowercase() !in RESERVED) return ProfileKey(h) }
+    return null
+}
+
+/**
+ * X's own navigation is hidden in every WebView so only the app's bars show (D20): the bottom tab
+ * bar and the profile/drawer button always; on pushed pages also X's top header, whose back
+ * button and title our TopAppBar replaces.
+ */
+private fun chromeCss(root: Boolean): String = buildString {
+    append("[data-testid=BottomBar]{display:none!important}")
+    append("[data-testid=DashButton_ProfileIcon_Link]{visibility:hidden!important}")
+    // Pushed pages lose X's header entirely. Root pages (Grok, Chat) keep their own top controls
+    // on narrow screens, but from X's 500px breakpoint the banner is X's left nav column: hide it.
+    // On narrow layouts the per-page header (back + title) is a fixed TopNavBar; ours replaces it.
+    if (!root) append("header[role=banner],[data-testid=TopNavBar]{display:none!important}")
+    else append("@media (min-width:500px){header[role=banner]{display:none!important}}")
+}
+
+/**
+ * XChat (x.com/i/chat) is styled entirely through `--x-*` design tokens, so pointing them at the
+ * app's colour scheme makes encrypted chat look native while X's own code keeps the keys (D23).
+ * Other X pages don't use these tokens, so this is harmless there.
+ */
+private fun xchatThemeCss(c: androidx.compose.material3.ColorScheme): String {
+    fun hex(color: androidx.compose.ui.graphics.Color) = "#%06x".format(color.toArgb() and 0xFFFFFF)
+    val tokens = mapOf(
+        "--x-bg-primary" to c.surface, "--x-bg-secondary" to c.surfaceContainer, "--x-bg-modal" to c.surfaceContainer,
+        "--x-bg-sheets" to c.surfaceContainerLow, "--x-bg-tertiary" to c.surfaceContainerHigh,
+        "--x-bg-inputs" to c.surfaceContainerHighest, "--x-bg-quaternary" to c.surfaceContainerLow,
+        "--x-fg-primary" to c.onSurface, "--x-fg-secondary" to c.onSurfaceVariant, "--x-fg-tertiary" to c.outline,
+        "--x-fg-brand" to c.primary, "--x-fg-on-brand" to c.onPrimary, "--x-fg-inverted" to c.onPrimary,
+        "--x-btn-brand" to c.primary, "--x-btn-primary" to c.primary, "--x-btn-inverted" to c.onPrimary,
+        "--x-btn-secondary" to c.secondaryContainer, "--x-btn-tertiary" to c.surfaceContainerHighest,
+        "--x-btn-tertiary-opaque" to c.surfaceContainerHighest,
+        "--x-border-divider" to c.outlineVariant, "--x-border-normal" to c.outlineVariant,
+        "--x-border-elevated" to c.outlineVariant, "--x-border-hover" to c.outline,
+        "--x-bg-destructive" to c.errorContainer, "--x-fg-destructive" to c.error,
+    )
+    // XChat renders inside shadow roots that redefine the tokens on a [data-theme] element, so the
+    // script puts this sheet inside every shadow root; the page itself takes the surface colour.
+    // Sent bubbles: X hard-codes white text on --chat-accent-color, so pick a tone white reads on.
+    val dark = c.surface.luminance() < 0.5f
+    val accent = if (dark) c.primaryContainer else c.primary
+    val decls = tokens.entries.joinToString("") { (k, v) -> "$k:${hex(v)}!important;" } +
+        "--chat-accent-color:${hex(accent)}!important;--radius-chat-bubble:22px!important;"
+    return ":host,[data-theme]{$decls}" + SHADOW_MARK +
+        "html.mx-chat,html.mx-chat body,html.mx-chat [data-testid=primaryColumn]{background:${hex(c.surface)}!important}" +
+        "html.mx-chat [data-testid=primaryColumn]{border-color:transparent!important}"
+}
+
+/** Separates the shadow-root sheet from the page sheet in [xchatThemeCss]'s result. */
+private const val SHADOW_MARK = "/*mx-shadow*/"
+
+/**
+ * Injects [css]. On pushed pages it also hides X's in-column sticky headers (the wide layout puts
+ * a back button + title above each column): any sticky ancestor of an h2, re-checked as X renders.
+ */
+private fun styleScript(css: String, root: Boolean, shadowCss: String) = """
+    (function(){
+      var add=function(){ if(document.getElementById('mx-chrome')) return;
+        var s=document.createElement('style'); s.id='mx-chrome'; s.textContent=${org.json.JSONObject.quote(css)};
+        (document.head||document.documentElement).appendChild(s); };
+      add(); document.addEventListener('DOMContentLoaded', add);
+      // XChat: theme every shadow root (open or closed) as it's created, and keep the sheet there.
+      var shadowCss=${org.json.JSONObject.quote(shadowCss)};
+      var patch=function(r){ try{ if(!r||r.getElementById('mx-x')) return;
+        var st=document.createElement('style'); st.id='mx-x'; st.textContent=shadowCss; r.appendChild(st); }catch(e){} };
+      if (!Element.prototype.__mxShadow){
+        var orig=Element.prototype.attachShadow; Element.prototype.__mxShadow=true;
+        Element.prototype.attachShadow=function(o){ var r=orig.call(this,o);
+          setTimeout(function(){ patch(r); new MutationObserver(function(){ patch(r); }).observe(r,{childList:true}); },0);
+          return r; };
+      }
+      var sweep=function(){ document.querySelectorAll('*').forEach(function(e){ if(e.shadowRoot) patch(e.shadowRoot); }); };
+      var mark=function(){ var on=location.pathname.indexOf('/i/chat')===0||location.pathname.indexOf('/messages')===0;
+        document.documentElement.classList.toggle('mx-chat',on); };
+      mark(); setInterval(mark,400); document.addEventListener('DOMContentLoaded', sweep);
+      if (${!root}) {
+        var hide=function(){ document.querySelectorAll('h2').forEach(function(h){
+          var e=h; for (var i=0;i<9&&e&&e!==document.body;i++){
+            if (getComputedStyle(e).position==='sticky'){ e.style.setProperty('display','none','important'); break; }
+            e=e.parentElement; } }); };
+        var t=0; var obs=new MutationObserver(function(){ clearTimeout(t); t=setTimeout(hide,60); });
+        var start=function(){ hide(); obs.observe(document.body,{childList:true,subtree:true}); };
+        if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
+      }
+    })();
+""".trimIndent()
+
+/** Reads the page's background so the status-bar area and our bar can match it. */
+private const val BG_SCRIPT = "getComputedStyle(document.body).backgroundColor"
+
+private fun parseCssColor(raw: String?): Color? {
+    val m = Regex("""rgba?\((\d+),\s*(\d+),\s*(\d+)""").find(raw ?: return null) ?: return null
+    val (r, g, b) = m.destructured
+    return Color(r.toInt(), g.toInt(), b.toInt())
+}
+
+/**
+ * WebView fallback for surfaces that aren't native yet (Grok, Chat, Lists, X settings...). Uses the
+ * login session's cookies and the app's dark mode (X's `night_mode` cookie). Posts and profiles
+ * open natively; other sites go to the browser.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun WebScreen(key: WebKey) {
+    val nav = LocalNavigator.current
+    val uri = LocalUriHandler.current
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    var progress by remember { mutableFloatStateOf(0f) }
+    var canGoBack by remember { mutableStateOf(false) }
+    var title by remember { mutableStateOf(key.title) }
+    var pageBg by remember { mutableStateOf<Color?>(null) }
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    val scheme = MaterialTheme.colorScheme
+    val css = remember(key.root, scheme) {
+        val (shadow, page) = xchatThemeCss(scheme).split(SHADOW_MARK)
+        (chromeCss(key.root) + page) to shadow
+    }
+
+    BackHandler(canGoBack) { webView?.goBack() }
+
+    val surface = MaterialTheme.colorScheme.surface
+    val bg by animateColorAsState(pageBg ?: surface, label = "pageBg")
+    val onBg = if (bg.luminance() < 0.5f) Color.White else Color.Black
+
+    Column(Modifier.fillMaxSize().background(bg).then(if (key.root) Modifier.statusBarsPadding() else Modifier)) {
+        if (!key.root) {
+            TopAppBar(
+                title = { Text(title, maxLines = 1) },
+                navigationIcon = {
+                    IconButton(onClick = { if (canGoBack) webView?.goBack() else nav.back() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = bg, titleContentColor = onBg, navigationIconContentColor = onBg,
+                ),
+            )
+        }
+        Box(Modifier.fillMaxSize().padding(bottom = if (key.root) LocalBottomInset.current else 0.dp)) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    // X's theme follows the app: 0 = light, 2 = lights out.
+                    CookieManager.getInstance().setCookie("https://x.com", "night_mode=${if (dark) 2 else 0}; Domain=.x.com; Path=/; Secure")
+                    WebView(ctx).apply {
+                        // Must be MATCH_PARENT or X's pages measure a 0px viewport (D11).
+                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        settings.userAgentString = WebConfigDiscovery.USER_AGENT
+                        val docStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+                        if (docStart) WebViewCompat.addDocumentStartJavaScript(this, styleScript(css.first, key.root, css.second), setOf("https://x.com", "https://twitter.com"))
+                        webChromeClient = object : android.webkit.WebChromeClient() {
+                            override fun onProgressChanged(view: WebView?, p: Int) { progress = p / 100f }
+                            override fun onReceivedTitle(view: WebView?, t: String?) {
+                                t?.substringBeforeLast(" / X")?.trim()?.takeIf { it.isNotBlank() && it != "X" && !it.startsWith("http") && !it.contains("x.com") }?.let { title = it }
+                            }
+                        }
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
+                                val url = req.url.toString()
+                                nativeRouteFor(url)?.let { nav.open(it); return true }
+                                val host = req.url.host.orEmpty()
+                                if (!host.endsWith("x.com") && !host.endsWith("twitter.com") && !host.endsWith("twimg.com")) {
+                                    uri.openUri(url); return true
+                                }
+                                return false
+                            }
+                            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                                if (!docStart) view.evaluateJavascript(styleScript(css.first, key.root, css.second), null)
+                            }
+                            override fun onPageCommitVisible(view: WebView, url: String?) {
+                                if (!docStart) view.evaluateJavascript(styleScript(css.first, key.root, css.second), null)
+                                view.evaluateJavascript(BG_SCRIPT) { pageBg = parseCssColor(it) ?: pageBg }
+                            }
+                            override fun onPageFinished(view: WebView, url: String?) {
+                                view.evaluateJavascript(BG_SCRIPT) { pageBg = parseCssColor(it) ?: pageBg }
+                            }
+                            // X is a single-page app: in-page link taps change history without a
+                            // navigation, so posts and profiles are caught here and opened natively.
+                            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                                val route = url?.let(::nativeRouteFor)
+                                if (route != null && url != key.url && view.canGoBack()) {
+                                    view.goBack()
+                                    nav.open(route)
+                                }
+                                canGoBack = view.canGoBack()
+                            }
+                        }
+                        loadUrl(key.url)
+                        webView = this
+                    }
+                },
+                onRelease = { it.destroy() },
+            )
+            if (progress < 1f) LinearWavyProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+        }
+    }
+}

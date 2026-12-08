@@ -1,0 +1,47 @@
+# Gradle / Android
+.gradle/
+build/
+*/build/
+**/build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+output-metadata.json
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.kotlin/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+.dropbox
+.dropbox.attr
+
+# Secrets: NEVER commit
+*.jks
+*.keystore
+keystore.properties
+secrets.properties
+*.p12
+cookies*.json
+.env
+
+# Local scratch
+scratch/
+*.log
+
+# Local-only dev notes and assistant files: never commit
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+docs/
+scripts/

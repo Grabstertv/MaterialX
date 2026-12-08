@@ -1,0 +1,450 @@
+package com.orangehubx.materialx.ui.post
+
+import android.content.Intent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.FormatQuote
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.toShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import com.orangehubx.materialx.LocalAppContainer
+import com.orangehubx.materialx.model.LinkCard
+import com.orangehubx.materialx.model.Poll
+import com.orangehubx.materialx.model.Post
+import com.orangehubx.materialx.model.User
+import com.orangehubx.materialx.model.Verification
+import com.orangehubx.materialx.ui.common.compactCount
+import com.orangehubx.materialx.ui.common.relativeTime
+import com.orangehubx.materialx.ui.nav.LocalNavigator
+import com.orangehubx.materialx.ui.nav.PostKey
+import com.orangehubx.materialx.ui.nav.ProfileKey
+import kotlinx.coroutines.launch
+import kotlin.math.cos
+import kotlin.math.sin
+
+/** Verification badge colors are semantic (they mean the same on X), so they stay fixed. */
+object BadgeColors {
+    val Blue = Color(0xFF1D9BF0)
+    val Gold = Color(0xFFE2B719)
+    val Grey = Color(0xFF829AAB)
+}
+
+fun Post.url() = "https://x.com/${author.handle}/status/$id"
+
+@Composable
+fun Avatar(user: User, size: Dp, modifier: Modifier = Modifier, clickable: Boolean = true, shape: androidx.compose.ui.graphics.Shape? = null) {
+    val nav = LocalNavigator.current
+    // Organizations get a rounded square, people a circle (unless the caller picks a shape).
+    val shape = shape ?: if (user.verification == Verification.Business) RoundedCornerShape(size / 4) else CircleShape
+    AsyncImage(
+        model = user.avatarUrl,
+        contentDescription = "${user.name} avatar",
+        contentScale = ContentScale.Crop,
+        modifier = modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .then(if (clickable) Modifier.clickable { nav.open(ProfileKey(user.handle)) } else Modifier),
+    )
+}
+
+@Composable
+fun VerifiedBadge(v: Verification, size: Dp = 18.dp) {
+    if (v == Verification.None) return
+    val tint = when (v) {
+        Verification.Business -> BadgeColors.Gold
+        Verification.Government -> BadgeColors.Grey
+        else -> BadgeColors.Blue
+    }
+    Icon(Icons.Filled.Verified, "Verified", tint = tint, modifier = Modifier.padding(start = 4.dp).size(size))
+}
+
+/** Avatar · name (emphasized) + badge over handle · time · overflow menu. */
+@Composable
+fun PostHeader(post: Post, modifier: Modifier = Modifier, avatar: Dp = 44.dp, showMenu: Boolean = true) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Avatar(post.author, avatar)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    post.author.name, style = MaterialTheme.typography.titleMediumEmphasized,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                )
+                VerifiedBadge(post.author.verification)
+            }
+            Text(
+                "@${post.author.handle} · ${relativeTime(post.createdAt)}",
+                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (showMenu) PostMenu(post)
+    }
+}
+
+@Composable
+fun PostMenu(post: Post) {
+    var open by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    val uri = LocalUriHandler.current
+    val nav = LocalNavigator.current
+    Box {
+        IconButton(onClick = { open = true }, shapes = IconButtonDefaults.shapes()) {
+            Icon(Icons.Filled.MoreVert, "More", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.large) {
+            DropdownMenuItem(
+                text = { Text("Copy link") }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
+                onClick = { clipboard.setText(AnnotatedString(post.url())); nav.showMessage("Link copied"); open = false },
+            )
+            DropdownMenuItem(
+                text = { Text("Open on x.com") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null) },
+                onClick = { uri.openUri(post.url()); open = false },
+            )
+        }
+    }
+}
+
+/**
+ * Reply · Repost · Like · Bookmark as M3E toggle buttons (tonal pill at rest; colored, squarer
+ * container when on), then Share. Repost splits in place into Repost | Quote instead of a menu.
+ */
+@Composable
+fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false) {
+    val interactions = LocalAppContainer.current.interactions
+    val overrides by interactions.posts.collectAsState()
+    val s = overrides[post.id] ?: interactions.stateOf(post)
+    val nav = LocalNavigator.current
+    val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
+    var repostOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(repostOpen) { if (repostOpen) { kotlinx.coroutines.delay(4000); repostOpen = false } }
+    val motion = MaterialTheme.motionScheme
+    val spatial = motion.defaultSpatialSpec<Float>()
+    // The repost slot widens into two buttons; its neighbours give up their counts to make room.
+    val sideWeight by animateFloatAsState(if (repostOpen) 0.55f else 1f, spatial, label = "side")
+    val repostWeight by animateFloatAsState(if (repostOpen) 2.2f else 1f, spatial, label = "repost")
+    val collapse: () -> Unit = { repostOpen = false }
+
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        ActionToggle(
+            Icons.Outlined.ChatBubbleOutline, Icons.Outlined.ChatBubbleOutline, post.replyCount, false,
+            scheme.primaryContainer, scheme.onPrimaryContainer, large, "Reply", Modifier.weight(sideWeight), showCount = !repostOpen,
+        ) { collapse(); nav.showMessage("Replying arrives in Phase 6") }
+        AnimatedContent(
+            targetState = repostOpen,
+            transitionSpec = {
+                (fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.8f)) togetherWith fadeOut(motion.fastEffectsSpec())
+            },
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.weight(repostWeight),
+            label = "repost",
+        ) { open ->
+            if (!open) {
+                ActionToggle(
+                    Icons.Filled.Repeat, Icons.Filled.Repeat, s.repostCount, s.reposted,
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, large, "Repost", Modifier.fillMaxWidth(),
+                ) { repostOpen = true }
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val h = if (large) 48.dp else 40.dp
+                    androidx.compose.material3.Button(
+                        onClick = {
+                            haptics.performHapticFeedback(if (s.reposted) HapticFeedbackType.ToggleOff else HapticFeedbackType.Confirm)
+                            interactions.toggleRepost(post); collapse()
+                        },
+                        shape = RoundedCornerShape(topStartPercent = 50, bottomStartPercent = 50, topEndPercent = 15, bottomEndPercent = 15),
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = scheme.secondary, contentColor = scheme.onSecondary),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = h),
+                    ) {
+                        Icon(Icons.Filled.Repeat, null, Modifier.size(18.dp))
+                        Text(if (s.reposted) "Undo" else "Repost", Modifier.padding(start = 6.dp), maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge)
+                    }
+                    androidx.compose.material3.Button(
+                        onClick = { collapse(); nav.showMessage("Quoting arrives in Phase 6") },
+                        shape = RoundedCornerShape(topStartPercent = 15, bottomStartPercent = 15, topEndPercent = 50, bottomEndPercent = 50),
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = scheme.tertiaryContainer, contentColor = scheme.onTertiaryContainer),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = h),
+                    ) {
+                        Icon(Icons.Outlined.FormatQuote, null, Modifier.size(18.dp))
+                        Text("Quote", Modifier.padding(start = 6.dp), maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        }
+        ActionToggle(
+            Icons.Outlined.FavoriteBorder, Icons.Filled.Favorite, s.likeCount, s.liked,
+            scheme.tertiaryContainer, scheme.onTertiaryContainer, large, "Like", Modifier.weight(sideWeight),
+            pulse = true, showCount = !repostOpen,
+        ) { collapse(); interactions.toggleLike(post) }
+        if (!repostOpen || large) {
+            ActionToggle(
+                Icons.Outlined.BookmarkBorder, Icons.Filled.Bookmark, if (large) s.bookmarkCount else -1, s.bookmarked,
+                scheme.primary, scheme.onPrimary, large, "Bookmark", if (large) Modifier.weight(sideWeight) else Modifier,
+                showCount = !repostOpen,
+            ) { collapse(); interactions.toggleBookmark(post) }
+        }
+        FilledTonalIconButton(
+            onClick = {
+                collapse()
+                context.startActivity(
+                    Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, post.url()), null),
+                )
+            },
+            shapes = IconButtonDefaults.shapes(),
+            colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = scheme.surfaceContainerHighest),
+            modifier = Modifier.size(if (large) 48.dp else 40.dp),
+        ) { Icon(Icons.Outlined.Share, "Share", Modifier.size(20.dp)) }
+    }
+}
+
+/**
+ * [count] < 0 hides the number (icon-only button). With [pulse], turning on pops the icon on a
+ * bouncy spring and sends one soft ring out from behind it: expressive, but a single gesture.
+ */
+@Composable
+private fun ActionToggle(
+    icon: ImageVector, checkedIcon: ImageVector, count: Long, checked: Boolean,
+    checkedContainer: Color, checkedContent: Color, large: Boolean, label: String,
+    modifier: Modifier = Modifier, pulse: Boolean = false, showCount: Boolean = true, onClick: () -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val pop = remember { Animatable(1f) }
+    val ring = remember { Animatable(0f) }
+    val ringColor = MaterialTheme.colorScheme.tertiary
+    ToggleButton(
+        checked = checked,
+        onCheckedChange = {
+            haptics.performHapticFeedback(if (checked) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+            if (!checked && pulse) {
+                scope.launch { pop.snapTo(0.55f); pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.35f, stiffness = 500f)) }
+                scope.launch { ring.snapTo(0f); ring.animateTo(1f, tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing)); ring.snapTo(0f) }
+            }
+            onClick()
+        },
+        colors = ToggleButtonDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            checkedContainerColor = checkedContainer,
+            checkedContentColor = checkedContent,
+        ),
+        contentPadding = PaddingValues(horizontal = 8.dp),
+        modifier = modifier.heightIn(min = if (large) 48.dp else 40.dp),
+    ) {
+        Icon(
+            if (checked) checkedIcon else icon, label,
+            Modifier.size(20.dp)
+                .drawBehind {
+                    val p = ring.value
+                    if (p > 0f) drawCircle(ringColor.copy(alpha = 0.45f * (1f - p)), radius = size.minDimension * (0.5f + p * 0.9f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx() * (1f - p) + 1f))
+                }
+                .graphicsLayer { scaleX = pop.value; scaleY = pop.value },
+        )
+        if (count >= 0) {
+            androidx.compose.animation.AnimatedVisibility(
+                showCount,
+                enter = fadeIn() + androidx.compose.animation.expandHorizontally(),
+                exit = fadeOut() + androidx.compose.animation.shrinkHorizontally(),
+            ) { Row { Count(count) } }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.Count(count: Long) {
+    AnimatedContent(
+        targetState = count,
+        transitionSpec = {
+            val up = targetState > initialState
+            slideInVertically { if (up) it else -it } togetherWith slideOutVertically { if (up) -it else it }
+        },
+        label = "count",
+    ) { c ->
+        Text(
+            compactCount(c), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium,
+            maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 4.dp),
+        )
+    }
+}
+
+@Composable
+fun QuoteCard(post: Post, modifier: Modifier = Modifier) {
+    val nav = LocalNavigator.current
+    val inList = com.orangehubx.materialx.ui.nav.LocalPaneRole.current == com.orangehubx.materialx.ui.nav.PaneRole.List
+    Surface(
+        onClick = { nav.open(PostKey(post.id, inList = inList)) },
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(vertical = 12.dp)) {
+            PostHeader(post, Modifier.padding(horizontal = 12.dp), avatar = 28.dp, showMenu = false)
+            if (post.text.isNotBlank()) {
+                Text(
+                    post.text, style = MaterialTheme.typography.bodyMedium, maxLines = 6, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp),
+                )
+            }
+            if (post.media.isNotEmpty()) {
+                MediaGrid(post.media, post.sensitive, Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), corner = 14.dp)
+            }
+        }
+    }
+}
+
+/** Poll options as pill-shaped bars filled to their share; the winner is emphasized. */
+@Composable
+fun PollView(poll: Poll, modifier: Modifier = Modifier) {
+    val total = poll.options.sumOf { it.votes }.coerceAtLeast(1)
+    val winner = poll.options.maxByOrNull { it.votes }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        poll.options.forEach { o ->
+            val frac = o.votes.toFloat() / total
+            val lead = o == winner
+            Box(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+                Box(
+                    Modifier.fillMaxWidth(frac.coerceAtLeast(0.02f)).height(44.dp).clip(RoundedCornerShape(50))
+                        .background(if (lead) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer),
+                )
+                Row(Modifier.fillMaxWidth().align(Alignment.Center).padding(horizontal = 18.dp)) {
+                    Text(o.label, Modifier.weight(1f), fontWeight = if (lead) FontWeight.Bold else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${(frac * 100).toInt()}%", fontWeight = if (lead) FontWeight.Bold else null)
+                }
+            }
+        }
+        Text(
+            "${compactCount(poll.totalVotes, showZero = true)} votes · ${if (poll.closed) "Final results" else "Open"}",
+            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+fun LinkCardView(card: LinkCard, modifier: Modifier = Modifier) {
+    val uri = LocalUriHandler.current
+    Surface(
+        onClick = { uri.openUri(card.url) }, shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = modifier.fillMaxWidth(),
+    ) {
+        if (card.large && card.imageUrl != null) {
+            Column {
+                AsyncImage(card.imageUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(180.dp))
+                CardText(card, Modifier.padding(14.dp))
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (card.imageUrl != null) {
+                    AsyncImage(
+                        card.imageUrl, null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.padding(8.dp).size(84.dp).clip(RoundedCornerShape(14.dp)),
+                    )
+                }
+                CardText(card, Modifier.padding(12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CardText(card: LinkCard, modifier: Modifier) {
+    Column(modifier) {
+        card.domain?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1) }
+        card.title?.let { Text(it, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
+@Composable
+fun CommunityNoteView(note: String, modifier: Modifier = Modifier) {
+    Surface(
+        color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        shape = RoundedCornerShape(20.dp), modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Info, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Readers added context", style = MaterialTheme.typography.titleSmallEmphasized)
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(note, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}

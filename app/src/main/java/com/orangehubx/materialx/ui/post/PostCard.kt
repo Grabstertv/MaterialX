@@ -1,0 +1,226 @@
+package com.orangehubx.materialx.ui.post
+
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.toShape
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.FormatQuote
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontWeight
+import com.orangehubx.materialx.ui.common.compactCount
+import com.orangehubx.materialx.ui.nav.sharedPost
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.orangehubx.materialx.model.Post
+import com.orangehubx.materialx.ui.common.RichText
+import com.orangehubx.materialx.ui.nav.LocalNavigator
+import com.orangehubx.materialx.ui.nav.PostKey
+
+/** Where a card sits in a connected group (an M3E segmented list): drives its corner radii. */
+enum class CardPosition { Single, First, Middle, Last }
+
+private val OUTER = 28.dp
+private val INNER = 6.dp
+
+/** Corners for a card at [position]; [outer] shrinks while pressed for a tactile shape morph. */
+fun cardShape(position: CardPosition, outer: Dp): Shape = when (position) {
+    CardPosition.Single -> RoundedCornerShape(outer)
+    CardPosition.First -> RoundedCornerShape(outer, outer, INNER, INNER)
+    CardPosition.Middle -> RoundedCornerShape(INNER)
+    CardPosition.Last -> RoundedCornerShape(INNER, INNER, outer, outer)
+}
+
+/**
+ * A post as an M3 Expressive card: tonal container with large rounded corners that tighten when
+ * pressed, a header row (avatar, emphasized name, handle · time, menu), full-width content and a
+ * row of big toggle buttons. Posts in a thread are drawn as one connected group ([position]).
+ */
+@Composable
+fun PostCard(
+    post: Post,
+    modifier: Modifier = Modifier,
+    socialContext: String? = null,
+    position: CardPosition = CardPosition.Single,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+) {
+    val nav = LocalNavigator.current
+    val shown = post.repostOf ?: post
+    val role = com.orangehubx.materialx.ui.nav.LocalPaneRole.current
+    val selected = role == com.orangehubx.materialx.ui.nav.PaneRole.List && com.orangehubx.materialx.ui.nav.LocalSelectedPostId.current == shown.id
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val motion = MaterialTheme.motionScheme
+    val outer by animateDpAsState(if (pressed) 18.dp else if (selected) 36.dp else OUTER, motion.fastSpatialSpec(), label = "corner")
+    // The post open on the right is lifted and tinted in the feed, so the two columns read as one.
+    val color by androidx.compose.animation.animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primaryContainer else containerColor, motion.defaultEffectsSpec(), label = "selected",
+    )
+    val lift by animateDpAsState(if (selected) 6.dp else 0.dp, motion.defaultSpatialSpec(), label = "lift")
+
+    Surface(
+        onClick = { nav.open(PostKey(shown.id, inList = role == com.orangehubx.materialx.ui.nav.PaneRole.List)) },
+        shape = cardShape(position, outer),
+        color = color,
+        shadowElevation = lift,
+        interactionSource = interaction,
+        // Connected cards sit 2dp apart; groups and single cards get 8dp between them.
+        modifier = modifier.fillMaxWidth().padding(
+            start = 12.dp, end = 12.dp,
+            top = if (position == CardPosition.Single || position == CardPosition.First) 4.dp else 1.dp,
+            bottom = if (position == CardPosition.Single || position == CardPosition.Last) 4.dp else 1.dp,
+        ).sharedPost(shown.id),
+    ) {
+        val accent = MaterialTheme.colorScheme.tertiary
+        val reposted = post.repostOf != null
+        Column(
+            Modifier
+                // Reposts carry a tertiary edge so they read differently from originals at a glance.
+                .then(if (reposted) Modifier.drawBehind {
+                    val w = 4.dp.toPx()
+                    drawRoundRect(accent, androidx.compose.ui.geometry.Offset(0f, 28.dp.toPx()), androidx.compose.ui.geometry.Size(w, size.height - 56.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(w, w))
+                } else Modifier)
+                .padding(top = 14.dp, bottom = 10.dp),
+        ) {
+            when {
+                reposted -> RepostHeader(post.author)
+                socialContext != null -> ContextChip(if (socialContext.contains("Pinned", true)) Icons.Filled.PushPin else null, socialContext)
+            }
+            PostHeader(shown, Modifier.padding(start = 16.dp, end = 4.dp))
+            PostBody(shown, Modifier.padding(horizontal = 16.dp))
+            StatsLine(shown, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
+            ActionRow(shown, Modifier.padding(start = 12.dp, end = 8.dp, top = 8.dp))
+        }
+    }
+}
+
+/** Everything between the header and the actions. Shared with the focal post in detail. */
+@Composable
+fun PostBody(post: Post, modifier: Modifier = Modifier, large: Boolean = false, showReplyingTo: Boolean = true) {
+    val nav = LocalNavigator.current
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (post.inReplyToHandle != null && !large && showReplyingTo) {
+            Text(
+                "Replying to @${post.inReplyToHandle}",
+                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+        if (post.text.isNotBlank()) {
+            RichText(
+                post.text, nav,
+                style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+        if (post.media.isNotEmpty()) MediaGrid(post.media, post.sensitive)
+        post.poll?.let { PollView(it) }
+        if (post.media.isEmpty() && post.quoted == null) post.card?.let { LinkCardView(it) }
+        post.quoted?.let { QuoteCard(it) }
+        post.communityNote?.let { CommunityNoteView(it) }
+    }
+}
+
+/** "Name reposted": a tertiary clover badge with the repost icon, the reposter's face and name. */
+@Composable
+private fun RepostHeader(reposter: com.orangehubx.materialx.model.User) {
+    val nav = LocalNavigator.current
+    Row(
+        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+            .clip(RoundedCornerShape(50)).clickable { nav.open(com.orangehubx.materialx.ui.nav.ProfileKey(reposter.handle)) }
+            .padding(end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.tertiary, contentColor = MaterialTheme.colorScheme.onTertiary,
+            shape = androidx.compose.material3.MaterialShapes.Clover4Leaf.toShape(), modifier = Modifier.size(28.dp),
+        ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.Repeat, null, Modifier.size(16.dp)) } }
+        Avatar(reposter, 22.dp, Modifier.padding(start = 8.dp), clickable = false)
+        Text(
+            buildAnnotatedString {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(reposter.name) }
+                append(" reposted")
+            },
+            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp),
+        )
+    }
+}
+
+/** Views · quotes · bookmarks in one quiet line; zero counts are left out. */
+@Composable
+fun StatsLine(post: Post, modifier: Modifier = Modifier, large: Boolean = false) {
+    val stats = listOfNotNull(
+        post.viewCount?.takeIf { it > 0 }?.let { Triple(Icons.Outlined.BarChart, it, "views") },
+        post.quoteCount.takeIf { it > 0 }?.let { Triple(Icons.Outlined.FormatQuote, it, "quotes") },
+        post.bookmarkCount.takeIf { it > 0 }?.let { Triple(Icons.Outlined.BookmarkBorder, it, "bookmarks") },
+    )
+    if (stats.isEmpty()) return
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    val style = if (large) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        stats.forEach { (icon, n, label) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, Modifier.size(if (large) 16.dp else 14.dp), tint = color)
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(compactCount(n)) }
+                        append(" $label")
+                    },
+                    style = style, color = color, maxLines = 1, modifier = Modifier.padding(start = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+/** A small tonal pill above the header: "Pinned", "X liked". */
+@Composable
+private fun ContextChip(icon: ImageVector?, text: String) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = RoundedCornerShape(50),
+        modifier = Modifier.padding(start = 16.dp, bottom = 10.dp),
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                Icon(icon, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}

@@ -1,0 +1,92 @@
+package com.orangehubx.materialx.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.materialkolor.PaletteStyle
+import com.orangehubx.materialx.adblock.FilterSettings
+import com.orangehubx.materialx.designsystem.ColorSource
+import com.orangehubx.materialx.designsystem.DarkMode
+import com.orangehubx.materialx.designsystem.ThemeSettings
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.Json
+import com.orangehubx.materialx.ui.nav.Tab
+
+private val Context.dataStore by preferencesDataStore("settings")
+
+/** App preferences (theme, ad block, navigation bar). Account data lives in [AccountStore]. */
+class SettingsRepository(private val context: Context) {
+    private object K {
+        val source = stringPreferencesKey("theme_source")
+        val seed = longPreferencesKey("theme_seed")
+        val dark = stringPreferencesKey("theme_dark")
+        val amoled = booleanPreferencesKey("theme_amoled")
+        val style = stringPreferencesKey("theme_style")
+        val contrast = doublePreferencesKey("theme_contrast")
+        val expressive = booleanPreferencesKey("theme_expressive")
+        val filters = stringPreferencesKey("filters_json")
+        val tabs = stringPreferencesKey("nav_items")
+    }
+
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    val theme: Flow<ThemeSettings> = context.dataStore.data.map { p -> p.toTheme() }
+
+    val filters: Flow<FilterSettings> = context.dataStore.data.map { p ->
+        p[K.filters]?.let { runCatching { json.decodeFromString<FilterSettings>(it) }.getOrNull() } ?: FilterSettings()
+    }
+
+    /** Navigation bar destinations in order (see [Tab.DEFAULT_TABS]). */
+    val tabs: Flow<List<Tab>> = context.dataStore.data.map { p -> parseTabs(p[K.tabs]) }
+
+    suspend fun setTabs(tabs: List<Tab>) {
+        context.dataStore.edit { p -> p[K.tabs] = tabs.joinToString(",") { it.name } }
+    }
+
+    suspend fun updateTheme(transform: (ThemeSettings) -> ThemeSettings) {
+        context.dataStore.edit { p ->
+            val t = transform(p.toTheme())
+            p[K.source] = t.source.name
+            p[K.seed] = t.seed
+            p[K.dark] = t.darkMode.name
+            p[K.amoled] = t.amoled
+            p[K.style] = t.style.name
+            p[K.contrast] = t.contrast
+            p[K.expressive] = t.expressiveMotion
+        }
+    }
+
+    suspend fun updateFilters(transform: (FilterSettings) -> FilterSettings) {
+        context.dataStore.edit { p ->
+            val cur = p[K.filters]?.let { runCatching { json.decodeFromString<FilterSettings>(it) }.getOrNull() } ?: FilterSettings()
+            p[K.filters] = json.encodeToString(FilterSettings.serializer(), transform(cur))
+        }
+    }
+
+    companion object {
+        /** Unknown names are dropped; too few left (or nothing stored) falls back to the defaults. */
+        fun parseTabs(raw: String?): List<Tab> {
+            val parsed = raw.orEmpty().split(',').mapNotNull { n -> Tab.entries.firstOrNull { it.name == n.trim() } }.distinct()
+            return if (parsed.size < Tab.MIN_TABS) Tab.DEFAULT_TABS else parsed.take(Tab.MAX_TABS)
+        }
+    }
+
+    private fun Preferences.toTheme(): ThemeSettings {
+        val d = ThemeSettings()
+        return ThemeSettings(
+            source = this[K.source]?.let { runCatching { ColorSource.valueOf(it) }.getOrNull() } ?: d.source,
+            seed = this[K.seed] ?: d.seed,
+            darkMode = this[K.dark]?.let { runCatching { DarkMode.valueOf(it) }.getOrNull() } ?: d.darkMode,
+            amoled = this[K.amoled] ?: d.amoled,
+            style = this[K.style]?.let { runCatching { PaletteStyle.valueOf(it) }.getOrNull() } ?: d.style,
+            contrast = this[K.contrast] ?: d.contrast,
+            expressiveMotion = this[K.expressive] ?: d.expressiveMotion,
+        )
+    }
+}

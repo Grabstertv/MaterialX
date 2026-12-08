@@ -1,0 +1,324 @@
+package com.orangehubx.materialx.network
+
+import com.orangehubx.materialx.model.Community
+import com.orangehubx.materialx.model.CommunityRule
+import com.orangehubx.materialx.model.LinkCard
+import com.orangehubx.materialx.model.Media
+import com.orangehubx.materialx.model.MediaType
+import com.orangehubx.materialx.model.Poll
+import com.orangehubx.materialx.model.PollOption
+import com.orangehubx.materialx.model.Post
+import com.orangehubx.materialx.model.TimelineItem
+import com.orangehubx.materialx.model.TimelinePage
+import com.orangehubx.materialx.model.User
+import com.orangehubx.materialx.model.Verification
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.longOrNull
+
+/**
+ * Parses X's URT ("Unified Rich Timeline") responses into [TimelinePage]s.
+ * Tolerant by design: unknown shapes are skipped, never crash the timeline.
+ */
+object TimelineParser {
+
+    /** Finds `instructions` anywhere under [data] (each endpoint nests it differently). */
+    fun parse(data: JsonObject): TimelinePage {
+        val instructions = findInstructions(data) ?: return TimelinePage(emptyList(), null, null)
+        val items = ArrayList<TimelineItem>()
+        var top: String? = null
+        var bottom: String? = null
+        for (ins in instructions.objects()) {
+            val entries = when (ins.s("type") ?: ins.s("__typename")) {
+                "TimelineAddEntries" -> ins.arr("entries").objects()
+                "TimelinePinEntry", "TimelineReplaceEntry" -> listOfNotNull(ins.obj("entry"))
+                "TimelineAddToModule" -> ins.arr("moduleItems").objects()
+                else -> emptyList()
+            }
+            for (e in entries) {
+                val entryId = e.s("entryId") ?: continue
+                val content = e.obj("content") ?: e.obj("item") ?: continue
+                when (content.s("entryType") ?: content.s("__typename")) {
+                    "TimelineTimelineCursor" -> when (content.s("cursorType")) {
+                        "Top" -> top = content.s("value")
+                        "Bottom" -> bottom = content.s("value")
+                    }
+                    "TimelineTimelineModule" -> items += parseModule(entryId, content)
+                    else -> {
+                        val ic = content.obj("itemContent") ?: content.obj("content")
+                        if (ic?.s("cursorType") == "Bottom") bottom = ic.s("value")
+                        else if (ic?.s("cursorType") == "Top") top = ic.s("value")
+                        else ic?.let { parseItem(entryId, it) }?.let(items::add)
+                    }
+                }
+            }
+        }
+        return TimelinePage(items, top, bottom)
+    }
+
+    private fun parseModule(entryId: String, module: JsonObject): List<TimelineItem> {
+        val kind = entryId.substringBeforeLast('-').replace(Regex("-\\d+$"), "")
+        val children = module.arr("items").objects().mapNotNull { child ->
+            val id = child.s("entryId") ?: return@mapNotNull null
+            val ic = child.obj("item")?.obj("itemContent") ?: return@mapNotNull null
+            parseItem(id, ic, moduleKind = kind)
+        }
+        val posts = children.filterIsInstance<TimelineItem.PostItem>()
+        // A conversation module (reply chain) becomes one Thread; everything else stays as separate rows.
+        return if (posts.size > 1 && posts.size == children.size &&
+            (entryId.startsWith("home-conversation") || entryId.startsWith("conversationthread") || entryId.startsWith("profile-conversation"))
+        ) {
+            listOf(TimelineItem.Thread(entryId, posts.map { it.post }))
+        } else children.ifEmpty { listOf(TimelineItem.Unsupported(entryId, kind)) }
+    }
+
+    private fun parseItem(entryId: String, ic: JsonObject, moduleKind: String? = null): TimelineItem? {
+        val promoted = ic["promotedMetadata"].let { it != null && it !is JsonNull }
+        return when (ic.s("itemType") ?: ic.s("__typename")) {
+            "TimelineTweet" -> {
+                val post = parsePost(ic.obj("tweet_results")?.obj("result")) ?: return null
+                val social = ic.obj("socialContext")?.s("text")
+                TimelineItem.PostItem(entryId, post.copy(promoted = post.promoted || promoted), social)
+            }
+            "TimelineUser" -> parseUser(ic.obj("user_results")?.obj("result"))?.let {
+                TimelineItem.UserItem(entryId, it, promoted, moduleKind)
+            }
+            "TimelineTrend" -> TimelineItem.Trend(
+                key = entryId,
+                name = ic.s("name") ?: return null,
+                context = ic.obj("trend_metadata")?.s("domain_context"),
+                postCount = ic.obj("trend_metadata")?.s("meta_description"),
+                promoted = promoted || ic.obj("promoted_metadata") != null,
+            )
+            "TimelineNotification" -> parseNotification(entryId, ic)
+            "TimelineCommunity" -> parseCommunity(ic.obj("community_results")?.obj("result"))?.let {
+                TimelineItem.CommunityItem(entryId, it)
+            }
+            else -> TimelineItem.Unsupported(entryId, ic.s("itemType") ?: ic.s("__typename") ?: "unknown")
+        }
+    }
+
+    private fun parseNotification(entryId: String, ic: JsonObject): TimelineItem {
+        // 2025+: template.{from_users,target_objects}; older: template.aggregateUserActionsV1.{fromUsers,targetObjects}.
+        val tmpl = ic.obj("template")?.let { it.obj("aggregateUserActionsV1") ?: it }
+        val users = (tmpl?.arr("from_users") ?: tmpl?.arr("fromUsers")).objects()
+            .mapNotNull { parseUser(it.obj("user_results")?.obj("result")) }
+        val post = (tmpl?.arr("target_objects") ?: tmpl?.arr("targetObjects")).objects()
+            .firstNotNullOfOrNull { parsePost(it.obj("tweet_results")?.obj("result")) }
+        return TimelineItem.Notification(
+            key = entryId,
+            icon = ic.obj("notification_icon")?.let { null } ?: ic.s("notification_icon"),
+            text = ic.obj("rich_message")?.s("text") ?: "",
+            users = users,
+            post = post,
+            timestamp = ic.s("timestamp_ms"),
+        )
+    }
+
+    fun parsePost(resultIn: JsonObject?): Post? {
+        var result = resultIn ?: return null
+        if (result.s("__typename") == "TweetWithVisibilityResults") result = result.obj("tweet") ?: return null
+        if (result.s("__typename") in setOf("TweetTombstone", "TweetUnavailable")) return null
+        val legacy = result.obj("legacy") ?: return null
+        val author = parseUser(result.obj("core")?.obj("user_results")?.obj("result")) ?: return null
+
+        val repostOf = legacy.obj("retweeted_status_result")?.obj("result")?.let(::parsePost)
+        val noteText = result.obj("note_tweet")?.obj("note_tweet_results")?.obj("result")?.s("text")
+        val media = (legacy.obj("extended_entities") ?: legacy.obj("entities"))?.arr("media").objects().map(::parseMedia)
+        val text = expandText(noteText ?: legacy.s("full_text") ?: "", legacy, noteText != null)
+
+        return Post(
+            id = result.s("rest_id") ?: legacy.s("id_str") ?: return null,
+            author = author,
+            text = text,
+            createdAt = legacy.s("created_at") ?: "",
+            replyCount = legacy.l("reply_count"),
+            repostCount = legacy.l("retweet_count"),
+            likeCount = legacy.l("favorite_count"),
+            quoteCount = legacy.l("quote_count"),
+            bookmarkCount = legacy.l("bookmark_count"),
+            viewCount = result.obj("views")?.s("count")?.toLongOrNull(),
+            liked = legacy.b("favorited"),
+            reposted = legacy.b("retweeted"),
+            bookmarked = legacy.b("bookmarked"),
+            media = media,
+            quoted = result.obj("quoted_status_result")?.obj("result")?.let(::parsePost),
+            repostOf = repostOf,
+            poll = parsePoll(result.obj("card")),
+            card = parseCard(result.obj("card")),
+            inReplyToHandle = legacy.s("in_reply_to_screen_name"),
+            conversationId = legacy.s("conversation_id_str"),
+            communityNote = result.obj("birdwatch_pivot")?.obj("subtitle")?.s("text"),
+            isEdited = (result.obj("edit_control")?.arr("edit_tweet_ids")?.size ?: 1) > 1,
+            lang = legacy.s("lang"),
+            sensitive = legacy.b("possibly_sensitive"),
+        )
+    }
+
+    /** Replaces t.co links with their display URLs and drops trailing media links. */
+    private fun expandText(raw: String, legacy: JsonObject, isNote: Boolean): String {
+        var text = raw
+        val range = legacy.arr("display_text_range")
+        if (!isNote && range != null && range.size == 2) {
+            val start = (range[0] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0
+            val end = (range[1] as? JsonPrimitive)?.content?.toIntOrNull() ?: text.length
+            // Indices are in code points.
+            val cps = text.codePoints().toArray()
+            if (end <= cps.size && start <= end) text = String(cps, start, end - start)
+        }
+        legacy.obj("entities")?.arr("urls").objects().forEach { u ->
+            val short = u.s("url") ?: return@forEach
+            text = text.replace(short, u.s("expanded_url") ?: u.s("display_url") ?: short)
+        }
+        legacy.obj("entities")?.arr("media").objects().forEach { m -> m.s("url")?.let { text = text.replace(it, "") } }
+        return text.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").trim()
+    }
+
+    private fun parseMedia(m: JsonObject): Media {
+        val type = when (m.s("type")) { "video" -> MediaType.Video; "animated_gif" -> MediaType.Gif; else -> MediaType.Photo }
+        val base = m.s("media_url_https") ?: ""
+        val info = m.obj("original_info")
+        val video = m.obj("video_info")
+        val best = video?.arr("variants").objects()
+            .filter { it.s("content_type") == "video/mp4" }
+            .maxByOrNull { it.l("bitrate") }?.s("url")
+            ?: video?.arr("variants").objects().firstOrNull()?.s("url")
+        return Media(
+            type = type,
+            url = if (type == MediaType.Photo) "$base?name=orig" else base,
+            previewUrl = "$base?name=small",
+            width = info?.l("width")?.toInt() ?: 0,
+            height = info?.l("height")?.toInt() ?: 0,
+            altText = m.s("ext_alt_text"),
+            videoUrl = best,
+            durationMs = video?.l("duration_millis")?.takeIf { it > 0 },
+        )
+    }
+
+    /**
+     * Users come in two shapes: the 2025+ one (`core`, `avatar`, `banner`, `profile_bio`,
+     * `relationship_counts`, `tweet_counts`, `website`, no `legacy`) and the older `legacy` one.
+     * New fields win; legacy is the fallback.
+     */
+    fun parseUser(resultIn: JsonObject?): User? {
+        val r = resultIn ?: return null
+        if (r.s("__typename") == "UserUnavailable") return null
+        val legacy = r.obj("legacy") ?: JsonObject(emptyMap())
+        val core = r.obj("core")
+        val rel = r.obj("relationship_perspectives")
+        val counts = r.obj("relationship_counts")
+        val bio = r.obj("profile_bio")
+        val verifiedType = r.obj("verification")?.s("verified_type") ?: legacy.s("verified_type")
+        val bioUrls = (bio?.obj("entities") ?: legacy.obj("entities"))?.obj("description")?.arr("urls").objects()
+        val siteUrl = ((bio?.obj("entities") ?: legacy.obj("entities"))?.obj("url")?.arr("urls").objects()).firstOrNull()
+        return User(
+            id = r.s("rest_id") ?: return null,
+            handle = core?.s("screen_name") ?: legacy.s("screen_name") ?: return null,
+            name = core?.s("name") ?: legacy.s("name") ?: "",
+            avatarUrl = (r.obj("avatar")?.s("image_url") ?: legacy.s("profile_image_url_https"))
+                ?.replace("_normal.", "_400x400."),
+            bannerUrl = r.obj("banner")?.s("image_url") ?: legacy.s("profile_banner_url"),
+            bio = (bio?.s("description") ?: legacy.s("description"))?.let { d ->
+                bioUrls.fold(d) { acc, u -> u.s("url")?.let { short -> acc.replace(short, u.s("expanded_url") ?: short) } ?: acc }
+            },
+            location = r.obj("location")?.s("location") ?: legacy.s("location"),
+            url = siteUrl?.s("expanded_url"),
+            followersCount = counts?.l("followers") ?: legacy.l("followers_count"),
+            followingCount = counts?.l("following") ?: legacy.l("friends_count"),
+            postsCount = r.obj("tweet_counts")?.l("tweets") ?: legacy.l("statuses_count"),
+            verification = when {
+                verifiedType == "Business" -> Verification.Business
+                verifiedType == "Government" -> Verification.Government
+                r.b("is_blue_verified") -> Verification.Blue
+                else -> Verification.None
+            },
+            isProtected = r.obj("privacy")?.b("protected") ?: legacy.b("protected"),
+            following = rel?.b("following") ?: legacy.b("following"),
+            followedBy = rel?.b("followed_by") ?: legacy.b("followed_by"),
+            createdAt = core?.s("created_at") ?: legacy.s("created_at"),
+            affiliateBadgeUrl = r.obj("affiliates_highlighted_label")?.obj("label")?.obj("badge")?.s("url"),
+        )
+    }
+
+    private fun bindingValues(card: JsonObject?): Map<String, JsonObject> {
+        val values = card?.obj("legacy")?.arr("binding_values") ?: return emptyMap()
+        return values.objects().mapNotNull { kv -> kv.s("key")?.let { k -> kv.obj("value")?.let { k to it } } }.toMap()
+    }
+
+    private fun parsePoll(card: JsonObject?): Poll? {
+        val name = card?.obj("legacy")?.s("name") ?: return null
+        if (!name.startsWith("poll")) return null
+        val bv = bindingValues(card)
+        val options = (1..4).mapNotNull { i ->
+            val label = bv["choice${i}_label"]?.s("string_value") ?: return@mapNotNull null
+            PollOption(label, bv["choice${i}_count"]?.s("string_value")?.toLongOrNull() ?: 0)
+        }
+        return Poll(
+            options = options,
+            endsAt = bv["end_datetime_utc"]?.s("string_value"),
+            closed = bv["counts_are_final"]?.b("boolean_value") ?: false,
+            totalVotes = options.sumOf { it.votes },
+        )
+    }
+
+    private fun parseCard(card: JsonObject?): LinkCard? {
+        val name = card?.obj("legacy")?.s("name") ?: return null
+        if (name.startsWith("poll")) return null
+        val bv = bindingValues(card)
+        val image = listOf("summary_photo_image_large", "photo_image_full_size_large", "thumbnail_image_large", "summary_photo_image")
+            .firstNotNullOfOrNull { bv[it]?.obj("image_value")?.s("url") }
+        return LinkCard(
+            url = bv["card_url"]?.s("string_value") ?: card.obj("legacy")?.s("url") ?: return null,
+            title = bv["title"]?.s("string_value"),
+            description = bv["description"]?.s("string_value"),
+            domain = bv["vanity_url"]?.s("string_value") ?: bv["domain"]?.s("string_value"),
+            imageUrl = image,
+            large = name.contains("large", ignoreCase = true),
+        )
+    }
+
+    /** A `Community` result (TimelineCommunity items, CommunityByRestId). Unavailable ones give null. */
+    fun parseCommunity(result: JsonObject?): Community? {
+        if (result == null || result.s("__typename").let { it != null && it != "Community" }) return null
+        val id = result.s("rest_id") ?: result.s("id_str") ?: return null
+        fun banner(k: String) = result.obj(k)?.obj("media_info")?.s("original_img_url")
+        return Community(
+            id = id,
+            name = result.s("name") ?: return null,
+            description = result.s("description")?.takeIf { it.isNotBlank() },
+            memberCount = result.l("member_count"),
+            isMember = result.b("is_member") || result.s("role").let { it != null && it != "NonMember" },
+            role = result.s("role"),
+            joinPolicy = result.s("join_policy"),
+            bannerUrl = banner("custom_banner_media") ?: banner("default_banner_media"),
+            facepile = (result["members_facepile_results"] as? JsonArray).objects().mapNotNull { r ->
+                val u = r.obj("result") ?: r
+                u.obj("avatar")?.s("image_url") ?: u.obj("legacy")?.s("profile_image_url_https")
+            }.take(5),
+            rules = result.arr("rules").objects().mapNotNull { r ->
+                r.s("name")?.let { CommunityRule(it, r.s("description")?.takeIf(String::isNotBlank)) }
+            },
+            topic = result.obj("primary_community_topic")?.s("topic_name"),
+            createdAtMs = result.l("created_at").takeIf { it > 0 },
+        )
+    }
+
+    private fun findInstructions(el: JsonElement?, depth: Int = 0): JsonArray? {
+        if (el !is JsonObject || depth > 8) return null
+        (el["instructions"] as? JsonArray)?.let { return it }
+        for (v in el.values) findInstructions(v, depth + 1)?.let { return it }
+        return null
+    }
+
+    // --- tiny JSON helpers -------------------------------------------------
+    private fun JsonObject.obj(k: String) = this[k] as? JsonObject
+    private fun JsonObject.arr(k: String) = this[k] as? JsonArray
+    private fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
+    private fun JsonObject.l(k: String) = (this[k] as? JsonPrimitive)?.longOrNull ?: s(k)?.toLongOrNull() ?: 0L
+    private fun JsonObject.b(k: String) = (this[k] as? JsonPrimitive)?.booleanOrNull ?: false
+    private fun JsonArray?.objects(): List<JsonObject> = this?.filterIsInstance<JsonObject>() ?: emptyList()
+}
