@@ -7,6 +7,7 @@ import com.grabsterstudios.materialx.model.User
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /** Typed calls on top of [XApiClient]. One function per screen need. */
@@ -107,6 +108,15 @@ class XRepository(private val api: XApiClient) {
                 },
             ),
         )
+
+    /** Unread counts the web client shows as badges (notifications tab and messages). */
+    data class BadgeCounts(val notifications: Int, val messages: Int)
+
+    suspend fun badgeCounts(): BadgeCounts {
+        val o = api.restGet("/i/api/2/badge_count/badge_count.json", mapOf("supports_ntab_urt" to "1")).jsonObject
+        fun n(k: String) = o[k]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
+        return BadgeCounts(notifications = n("ntab_unread_count"), messages = n("dm_unread_count"))
+    }
 
     suspend fun bookmarks(cursor: String? = null): TimelinePage =
         TimelineParser.parse(

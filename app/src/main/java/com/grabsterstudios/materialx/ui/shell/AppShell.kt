@@ -136,6 +136,19 @@ import com.grabsterstudios.materialx.ui.timeline.LocalRootViewModelOwner
 import com.grabsterstudios.materialx.ui.web.WebScreen
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+
+/** Unread notifications shown on the Notifications tab. */
+val LocalNotificationBadge = compositionLocalOf { 0 }
+
+/** A tab's icon (filled when selected), with the unread badge on Notifications. */
+@Composable
+private fun TabIcon(t: Tab, selected: Boolean) {
+    val count = if (t == Tab.Notifications) LocalNotificationBadge.current else 0
+    androidx.compose.material3.BadgedBox(badge = {
+        if (count > 0) androidx.compose.material3.Badge { Text(if (count > 99) "99+" else count.toString()) }
+    }) { Icon(if (selected) t.selectedIcon else t.icon, t.label) }
+}
 
 /** True when the navigation rail is showing (unfolded Fold, tablets): the account avatar lives in the rail then. */
 val LocalWideShell = compositionLocalOf { false }
@@ -178,6 +191,29 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
             .onFailure { if (it is NotLoggedInException) onLogout() }
     }
     LaunchedEffect(Unit) { container.interactions.errors.collect { snackbar.showSnackbar(it) } }
+    LaunchedEffect(stack.lastOrNull()) { if (stack.lastOrNull() is WebKey) barVisible = true }
+
+    // Notifications: ask for the permission once, keep the tab badge fresh while the app is open,
+    // and open whatever a tapped system notification points at.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val askPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { }
+    LaunchedEffect(Unit) {
+        val flags = context.getSharedPreferences("flags", android.content.Context.MODE_PRIVATE)
+        if (!com.grabsterstudios.materialx.data.XNotifications.canPost(context) && !flags.getBoolean("asked_notifications", false) &&
+            container.settings.pushNotifications.first()
+        ) {
+            flags.edit().putBoolean("asked_notifications", true).apply()
+            askPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            runCatching { container.repo.badgeCounts() }.onSuccess { container.unreadNotifications.value = it.notifications }
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
 
     val navigator = remember {
         object : Navigator {
@@ -199,6 +235,12 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
     }
     val onCompose = { navigator.showMessage("Compose arrives in Phase 6") }
 
+    // Tab badge: X's unread count, minus what was already there when the tab was last opened.
+    val unread by container.unreadNotifications.collectAsState()
+    var dismissed by rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(tab, unread) { if (tab == Tab.Notifications || unread < dismissed) dismissed = unread }
+    val badge = (unread - dismissed).coerceAtLeast(0)
+
     fun selectTab(t: Tab) {
         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
         barVisible = true
@@ -211,6 +253,14 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
     // the media viewer win while they're enabled). The fallback always pops the current stack, so a
     // two-pane scene that reports no previous entries can't let back close the app mid-stack.
     // Rule: back closes the most recent layer: the right pane's top, then the right pane, then the list.
+    LaunchedEffect(tabs) {
+        container.deepLinks.collect { key ->
+            container.deepLinks.resetReplayCache()
+            if (key is NotificationsKey) { if (Tab.Notifications in tabs) selectTab(Tab.Notifications) }
+            else navigator.open(key)
+        }
+    }
+
     BackHandler(!drawer.isOpen && stack.size == 1 && tab != tabs.first()) { selected = tabs.first() }
     BackHandler(!drawer.isOpen && stack.size > 1) { stack.removeAt(stack.lastIndex) }
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
@@ -218,6 +268,9 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
     val hideOnScroll = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                // Web pages (Chat, Grok) keep the bar: their own scrolling and loading would
+                // otherwise hide it and leave no quick way to another tab.
+                if (stacks.getValue(currentTab.value).lastOrNull() is WebKey) { barVisible = true; return Offset.Zero }
                 if (available.y < -6f) barVisible = false else if (available.y > 6f) barVisible = true
                 return Offset.Zero
             }
@@ -231,6 +284,7 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
             LocalNavigator provides navigator,
             LocalTabReselect provides reselect,
             LocalRootViewModelOwner provides rootOwner,
+            LocalNotificationBadge provides badge,
         ) {
             ModalNavigationDrawer(
                 drawerContent = {
@@ -314,7 +368,7 @@ private fun WideLayout(
                 WideNavigationRailItem(
                     selected = t == tab,
                     onClick = { onSelect(t); scope.launch { rail.collapse() } },
-                    icon = { Icon(if (t == tab) t.selectedIcon else t.icon, t.label) },
+                    icon = { TabIcon(t, t == tab) },
                     label = { Text(t.label) },
                     railExpanded = expanded,
                     colors = itemColors,
@@ -364,7 +418,7 @@ private fun CompactLayout(
                         checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                         checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     ),
-                ) { Icon(if (t == tab) t.selectedIcon else t.icon, t.label) }
+                ) { TabIcon(t, t == tab) }
             }
         }
     }

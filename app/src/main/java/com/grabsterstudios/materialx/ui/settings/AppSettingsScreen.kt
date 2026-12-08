@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LinkOff
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -65,6 +66,8 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val container = com.grabsterstudios.materialx.LocalAppContainer.current
     val privacy by container.privacy.collectAsState()
+    val push by container.settings.pushNotifications.collectAsState(true)
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
@@ -100,6 +103,23 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
                     Icons.Outlined.Block, "Ad blocking", "Promoted posts, muted words and accounts",
                     scheme.tertiaryContainer, scheme.onTertiaryContainer, MaterialShapes.Pentagon.toShape(), CardPosition.Last,
                 ) { onOpen(AdBlockKey) }
+            }
+            item { GroupLabel("Notifications") }
+            item {
+                SwitchRow(
+                    Icons.Outlined.NotificationsActive, "Notifications", "Mentions, replies, likes and follows, checked every 15 minutes",
+                    scheme.primaryContainer, scheme.onPrimaryContainer, MaterialShapes.Burst.toShape(), CardPosition.Single,
+                    checked = push,
+                ) { v ->
+                    scope.launch { container.settings.setPushNotifications(v) }
+                    // Turned on without the system permission: send the user to the app's notification settings.
+                    if (v && !com.grabsterstudios.materialx.data.XNotifications.canPost(context)) {
+                        context.startActivity(
+                            android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName),
+                        )
+                    }
+                }
             }
             item { GroupLabel("Privacy") }
             item {
