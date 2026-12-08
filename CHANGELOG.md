@@ -9,7 +9,7 @@ User-facing changes only. Newest first.
 - **Chat:**
   - The inbox runs to the bottom of the screen, with no empty band under the navigation bar.
   - Inside a conversation the navigation bar steps aside, so the message box sits at the bottom.
-  - The new-message sheet slides up smoothly instead of popping in.
+  - The new-message sheet slides up smoothly instead of popping in, the navigation bar makes room for it, and it stays fully visible above the keyboard.
 - **Settings → About:** open-source licences.
 - **Fixed:** a crash when opening the sidebar while the Notifications badge showed a number.
 - **Profiles:**

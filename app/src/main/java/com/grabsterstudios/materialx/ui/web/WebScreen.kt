@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -147,7 +149,8 @@ private fun styleScript(css: String, root: Boolean, shadowCss: String) = """
       add(); document.addEventListener('DOMContentLoaded', add);
       // XChat: theme every shadow root (open or closed) as it's created, and keep the sheet there.
       var shadowCss=${org.json.JSONObject.quote(shadowCss)};
-      var patch=function(r){ try{ if(!r||r.getElementById('mx-x')) return;
+      var roots=window.__mxRoots||(window.__mxRoots=[]);
+      var patch=function(r){ try{ if(!r||r.getElementById('mx-x')) return; if(roots.indexOf(r)<0) roots.push(r);
         var st=document.createElement('style'); st.id='mx-x'; st.textContent=shadowCss; r.appendChild(st); }catch(e){} };
       if (!Element.prototype.__mxShadow){
         var orig=Element.prototype.attachShadow; Element.prototype.__mxShadow=true;
@@ -159,6 +162,10 @@ private fun styleScript(css: String, root: Boolean, shadowCss: String) = """
       var mark=function(){ var on=location.pathname.indexOf('/i/chat')===0||location.pathname.indexOf('/messages')===0;
         document.documentElement.classList.toggle('mx-chat',on); };
       mark(); setInterval(mark,400); document.addEventListener('DOMContentLoaded', sweep);
+      // Tell the app when one of XChat's sheets is open, so its toolbar can step aside (D34).
+      if (window.MXChrome && !window.__mxDlg){ window.__mxDlg=true; var was=false;
+        setInterval(function(){ var open=roots.some(function(r){ return !!r.querySelector('[role=dialog]'); });
+          if (open!==was){ was=open; try{ MXChrome.dialog(open); }catch(e){} } },250); }
       if (${!root}) {
         var hide=function(){ document.querySelectorAll('h2').forEach(function(h){
           var e=h; for (var i=0;i<9&&e&&e!==document.body;i++){
@@ -170,6 +177,17 @@ private fun styleScript(css: String, root: Boolean, shadowCss: String) = """
       }
     })();
 """.trimIndent()
+
+/**
+ * The one thing a Chat page may tell the app: whether one of its sheets is open. Exposed to x.com
+ * as `MXChrome` on the Chat WebView only; it takes a boolean and nothing else.
+ */
+object WebChromeBridge {
+    val dialogOpen = androidx.compose.runtime.mutableStateOf(false)
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    @android.webkit.JavascriptInterface
+    fun dialog(open: Boolean) { main.post { dialogOpen.value = open } }
+}
 
 /** Reads the page's background so the status-bar area and our bar can match it. */
 private const val BG_SCRIPT = "getComputedStyle(document.body).backgroundColor"
@@ -216,9 +234,12 @@ fun WebScreen(key: WebKey) {
     val fullHeightChat = key.root && isChat
     fun isConversation(url: String?) = url != null && Regex("""^https://(x|twitter)\.com/(i/chat|messages)/[^/?#]+""").containsMatchIn(url)
     val inset = LocalBottomInset.current
+    val imeBottom = with(androidx.compose.ui.platform.LocalDensity.current) { WindowInsets.ime.getBottom(this).toDp() }
     val insetJs = "document.documentElement.style.setProperty('--mx-bottom','${inset.value.toInt()}px')"
     LaunchedEffect(webView, inset) { if (fullHeightChat) webView?.evaluateJavascript(insetJs, null) }
-    DisposableEffect(Unit) { onDispose { if (fullHeightChat) chromeHost.immersive = false } }
+    val dialogOpen by WebChromeBridge.dialogOpen
+    LaunchedEffect(dialogOpen) { if (fullHeightChat) chromeHost.dialog = dialogOpen }
+    DisposableEffect(Unit) { onDispose { if (fullHeightChat) { chromeHost.immersive = false; chromeHost.dialog = false } } }
 
     Column(Modifier.fillMaxSize().background(bg).then(if (key.root) Modifier.statusBarsPadding() else Modifier)) {
         if (!key.root) {
@@ -241,7 +262,9 @@ fun WebScreen(key: WebKey) {
         Box(
             Modifier.fillMaxSize()
                 .then(if (key.root && chat) Modifier.background(surface) else Modifier)
-                .padding(bottom = if (fullHeightChat) (if (chromeHost.immersive) inset else 0.dp) else if (key.root) inset else 0.dp),
+                // The page shrinks above the keyboard rather than being panned under it (X's
+                // sheets otherwise slide their header off the top).
+                .padding(bottom = maxOf(imeBottom, if (fullHeightChat) (if (chromeHost.immersive) inset else 0.dp) else if (key.root) inset else 0.dp)),
         ) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -260,6 +283,7 @@ fun WebScreen(key: WebKey) {
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
                         settings.userAgentString = WebConfigDiscovery.USER_AGENT
+                        if (fullHeightChat) addJavascriptInterface(WebChromeBridge, "MXChrome")
                         if (docStart) WebViewCompat.addDocumentStartJavaScript(this, styleScript(css.first, key.root, css.second), setOf("https://x.com", "https://twitter.com"))
                     }
                     (view.context as? android.content.MutableContextWrapper)?.baseContext = ctx

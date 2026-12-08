@@ -419,7 +419,7 @@ private fun CompactLayout(
     val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // Settings pages are full-screen on the cover screen: no bar, no compose button.
     val chromeless = stacks.getValue(tab).lastOrNull().let { it != null && isSettingsKey(it) } ||
-        com.grabsterstudios.materialx.ui.nav.LocalChromeHost.current.immersive
+        com.grabsterstudios.materialx.ui.nav.LocalChromeHost.current.hidden
     val motion = MaterialTheme.motionScheme
     Box(Modifier.fillMaxSize().nestedScroll(hideOnScroll)) {
         // Lists scroll underneath the floating toolbar, so they pad by its footprint.

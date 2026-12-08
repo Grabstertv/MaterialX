@@ -74,7 +74,12 @@ val LocalSelectedPostId = compositionLocalOf<String?> { null }
  * conversations do, like a messaging app, so X's message box sits right at the bottom (D34).
  */
 @androidx.compose.runtime.Stable
-class ChromeHost { var immersive by androidx.compose.runtime.mutableStateOf(false) }
+class ChromeHost {
+    var immersive by androidx.compose.runtime.mutableStateOf(false)
+    /** A web page's own sheet or dialog is open (XChat's new-message sheet...). */
+    var dialog by androidx.compose.runtime.mutableStateOf(false)
+    val hidden get() = immersive || dialog
+}
 
 val LocalChromeHost = staticCompositionLocalOf { ChromeHost() }
 
