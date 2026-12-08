@@ -34,6 +34,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -98,7 +99,9 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
 
     val items = s.items
     val focalIndex = items.indexOfFirst { it is TimelineItem.PostItem && it.post.id == id }
-    val focal = (items.getOrNull(focalIndex) as? TimelineItem.PostItem)?.post
+    // The post itself shows at once from the cache while the thread (TweetDetail) loads or retries.
+    val cached = remember(id) { PostCache[id] }
+    val focal = (items.getOrNull(focalIndex) as? TimelineItem.PostItem)?.post ?: cached
     val ancestors = if (focalIndex > 0) items.take(focalIndex).filterIsInstance<TimelineItem.PostItem>().map { it.post } else emptyList()
     // Replies: single posts and reply chains, each one group on the sheet.
     val replies: List<Pair<String, List<Post>>> = if (focalIndex < 0) emptyList() else items.drop(focalIndex + 1).mapNotNull {
@@ -135,7 +138,7 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
             contentPadding = PaddingValues(bottom = LocalBottomInset.current + 8.dp),
         ) {
             when {
-                s.initialLoading -> item("loading") { Box(Modifier.fillMaxWidth().padding(48.dp), Alignment.Center) { LoadingIndicator() } }
+                s.initialLoading && focal == null -> item("loading") { Box(Modifier.fillMaxWidth().padding(48.dp), Alignment.Center) { LoadingIndicator() } }
                 focal == null && s.error != null -> item("error") {
                     Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(s.error!!, style = MaterialTheme.typography.bodyLarge)
@@ -186,7 +189,7 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
                         )
                     }
                 }
-                if (replies.isEmpty() && !s.appending) {
+                if (replies.isEmpty() && !s.appending && !s.initialLoading && s.error == null) {
                     item("no-replies") {
                         Text(
                             "No replies yet.", color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -203,10 +206,10 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
                         posts.forEachIndexed { j, p -> ReplyRow(p, lineTop = j > 0, lineBottom = j < posts.lastIndex) }
                     }
                 }
-                if (s.appending) item("append") { Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { LoadingIndicator() } }
+                if (s.appending || s.initialLoading) item("append") { Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { LoadingIndicator() } }
                 else if (s.error != null) item("append-error") {
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(s.error!!, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Text(if (focalIndex < 0) "Replies couldn't load. undefined" else s.error!!, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         OutlinedButton(onClick = { vm.retry() }) { Text("Retry") }
                     }
                 }

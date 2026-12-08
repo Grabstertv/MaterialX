@@ -82,6 +82,7 @@ import com.grabsterstudios.materialx.ui.nav.LocalBottomInset
 import com.grabsterstudios.materialx.ui.nav.LocalNavigator
 import com.grabsterstudios.materialx.ui.nav.WebKey
 import com.grabsterstudios.materialx.ui.post.Avatar
+import com.grabsterstudios.materialx.ui.nav.sharedProfileAvatar
 import com.grabsterstudios.materialx.ui.post.VerifiedBadge
 import com.grabsterstudios.materialx.ui.timeline.FollowButton
 import com.grabsterstudios.materialx.ui.timeline.TimelineList
@@ -229,7 +230,7 @@ private fun ProfileHeader(user: User) {
                 Modifier.align(Alignment.BottomStart).offset(x = 24.dp, y = 48.dp).size(104.dp)
                     .clip(CircleShape).background(MaterialTheme.colorScheme.surface),
                 contentAlignment = Alignment.Center,
-            ) { Avatar(user, 96.dp, clickable = false, shape = CircleShape) }
+            ) { Avatar(user, 96.dp, Modifier.sharedProfileAvatar(user.handle, active = com.grabsterstudios.materialx.ui.nav.ProfileOrigin.avatarId != null), clickable = false, shape = CircleShape) }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.End) {
             if (viewer?.id == user.id) {
@@ -260,7 +261,7 @@ private fun ProfileHeader(user: User) {
             user.bio?.takeIf { it.isNotBlank() }?.let { RichText(it, nav, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyLarge) }
             FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 user.location?.takeIf { it.isNotBlank() }?.let { Meta(Icons.Outlined.Place, it) }
-                user.url?.let { u -> Meta(Icons.Outlined.Link, displayUrl(u), MaterialTheme.colorScheme.primary) { uri.openUri(u) } }
+                user.url?.let { u -> Meta(Icons.Outlined.Link, displayUrl(u), MaterialTheme.colorScheme.primary) { uri.openUri(container.cleanLink(u)) } }
                 joinedDate(user.createdAt)?.let { Meta(Icons.Outlined.CalendarMonth, it) }
             }
             Row(Modifier.padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

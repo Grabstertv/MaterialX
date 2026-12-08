@@ -111,7 +111,13 @@ private fun xchatThemeCss(c: androidx.compose.material3.ColorScheme): String {
         "--chat-accent-color:${hex(accent)}!important;--radius-chat-bubble:22px!important;"
     return ":host,[data-theme]{$decls}" + SHADOW_MARK +
         "html.mx-chat,html.mx-chat body,html.mx-chat [data-testid=primaryColumn]{background:${hex(c.surface)}!important}" +
-        "html.mx-chat [data-testid=primaryColumn]{border-color:transparent!important}"
+        "html.mx-chat [data-testid=primaryColumn]{border-color:transparent!important}" +
+        // Wide panes (unfolded Fold): X centres a fixed-width column with a sidebar; let chat take
+        // the whole pane instead.
+        "html.mx-chat [data-testid=sidebarColumn]{display:none!important}" +
+        "html.mx-chat main[role=main]{align-items:stretch!important}" +
+        "html.mx-chat main[role=main]>div,html.mx-chat main[role=main]>div>div," +
+        "html.mx-chat [data-testid=primaryColumn]{width:100%!important;max-width:none!important;flex-basis:auto!important}"
 }
 
 /** Separates the shadow-root sheet from the page sheet in [xchatThemeCss]'s result. */
@@ -172,6 +178,7 @@ private fun parseCssColor(raw: String?): Color? {
 fun WebScreen(key: WebKey) {
     val nav = LocalNavigator.current
     val uri = LocalUriHandler.current
+    val container = com.grabsterstudios.materialx.LocalAppContainer.current
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     var progress by remember { mutableFloatStateOf(0f) }
     var canGoBack by remember { mutableStateOf(false) }
@@ -187,7 +194,8 @@ fun WebScreen(key: WebKey) {
     BackHandler(canGoBack) { webView?.goBack() }
 
     val surface = MaterialTheme.colorScheme.surface
-    val bg by animateColorAsState(pageBg ?: surface, label = "pageBg")
+    val isChat = key.url.contains("/i/chat") || key.url.contains("/messages")
+    val bg by animateColorAsState(if (isChat) surface else pageBg ?: surface, label = "pageBg")
     val onBg = if (bg.luminance() < 0.5f) Color.White else Color.Black
 
     Column(Modifier.fillMaxSize().background(bg).then(if (key.root) Modifier.statusBarsPadding() else Modifier)) {
@@ -204,7 +212,15 @@ fun WebScreen(key: WebKey) {
                 ),
             )
         }
-        Box(Modifier.fillMaxSize().padding(bottom = if (key.root) LocalBottomInset.current else 0.dp)) {
+        // Root pages stop above the floating toolbar so X's composer and buttons stay reachable. The
+        // strip behind the toolbar takes the chat surface (XChat is themed to it) rather than the
+        // page's own background, which read as a black band under the bar.
+        val chat = key.url.contains("/i/chat") || key.url.contains("/messages")
+        Box(
+            Modifier.fillMaxSize()
+                .then(if (key.root && chat) Modifier.background(surface) else Modifier)
+                .padding(bottom = if (key.root) LocalBottomInset.current else 0.dp),
+        ) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
@@ -227,12 +243,19 @@ fun WebScreen(key: WebKey) {
                             }
                         }
                         webViewClient = object : WebViewClient() {
+                            // Tracker blocking (on by default): X's telemetry and ad beacons get an
+                            // empty 204 instead of reaching the network.
+                            override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): android.webkit.WebResourceResponse? {
+                                if (!container.privacy.value.blockTrackers) return null
+                                if (!com.grabsterstudios.materialx.network.TrackerBlocklist.isTracker(req.url.toString())) return null
+                                return android.webkit.WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
+                            }
                             override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
                                 val url = req.url.toString()
                                 nativeRouteFor(url)?.let { nav.open(it); return true }
                                 val host = req.url.host.orEmpty()
                                 if (!host.endsWith("x.com") && !host.endsWith("twitter.com") && !host.endsWith("twimg.com")) {
-                                    uri.openUri(url); return true
+                                    uri.openUri(container.cleanLink(url)); return true
                                 }
                                 return false
                             }

@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx
 
+import kotlinx.coroutines.flow.stateIn
 import android.app.Application
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -30,6 +31,7 @@ class AppContainer(app: Application) {
         discovery = WebConfigDiscovery(http),
         configStore = FileWebConfigStore(app),
         sessionStore = accounts,
+        logger = { if (com.grabsterstudios.materialx.BuildConfig.DEBUG) android.util.Log.d("XApi", it) },
     )
     val repo = XRepository(api)
     val downloads = com.grabsterstudios.materialx.data.MediaDownloader(app, http)
@@ -37,6 +39,14 @@ class AppContainer(app: Application) {
     /** Lives as long as the process: optimistic writes must finish even if the screen closes. */
     val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
     val interactions = com.grabsterstudios.materialx.data.PostInteractions(repo, appScope)
+
+    /** Privacy switches, kept hot so link handling can read them synchronously. */
+    val privacy: kotlinx.coroutines.flow.StateFlow<com.grabsterstudios.materialx.data.PrivacySettings> =
+        settings.privacy.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, com.grabsterstudios.materialx.data.PrivacySettings())
+
+    /** [url] without tracking parameters, if the user has link cleaning on (the default). */
+    fun cleanLink(url: String): String =
+        if (privacy.value.cleanLinks) com.grabsterstudios.materialx.network.LinkCleaner.clean(url) else url
 
     /** The signed-in account, loaded once per session. */
     val viewer = kotlinx.coroutines.flow.MutableStateFlow<com.grabsterstudios.materialx.model.User?>(null)

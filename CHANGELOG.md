@@ -4,6 +4,27 @@ User-facing changes only. Newest first.
 
 ## 0.1.0 (unreleased)
 
+### Latest
+- **Palettes:** choose MaterialX colours, the X look (white or "Lights out" black), or classic Twitter (with "Dim" navy).
+- **Navigation:** calmer navigation colours. The compose button sits at the screen edge and stays there while the bar tucks away.
+- **Home:** For you and Following switch in the top bar, next to search.
+- **Unfolded Fold:**
+  - One column until you open something; then two columns with a divider you can drag.
+  - The labelled sidebar slides over the content smoothly, and your avatar lives in the sidebar.
+- **Back:** always closes the most recent thing you opened, and no longer quits the app unexpectedly.
+- **Motion:**
+  - Repost and Quote pop up above the repost button.
+  - Profiles expand out of the avatar you tapped.
+  - Videos grow out of their thumbnail into full screen.
+- **Refresh:** goes back to the top, with no posts overlapping.
+- **Chat:** no dark band under the bar, and full width on the unfolded screen.
+- **Privacy, on by default:**
+  - Links you copy, share or open lose their tracking tags.
+  - X's telemetry and ad trackers are blocked in web pages.
+- **Speed:**
+  - Posts open instantly while replies load.
+  - Slow or failed loads (such as HTTP 522) retry automatically.
+
 ### Chat
 - Chat now uses the app's Material colours, with rounder tonal message bubbles. Messages stay end-to-end encrypted by X.
 

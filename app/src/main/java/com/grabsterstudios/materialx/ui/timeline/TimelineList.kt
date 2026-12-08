@@ -93,6 +93,11 @@ fun TimelineList(
         }.distinctUntilChanged().collect { nearEnd -> if (nearEnd) vm.loadMore() }
     }
 
+    // A refresh replaces the list: land on the newest post instead of wherever the old offset falls.
+    LaunchedEffect(listState, vm) {
+        snapshotFlow { s.generation }.distinctUntilChanged().collect { g -> if (g > 0) listState.scrollToItem(0) }
+    }
+
     val list = @Composable {
         LazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.Top) {
             header?.invoke(this)
@@ -105,7 +110,9 @@ fun TimelineList(
             }
             val focalIndex = focal?.let { id -> s.items.indexOfFirst { it is TimelineItem.PostItem && it.post.id == id } } ?: -1
             itemsIndexed(s.items, key = { _, it -> it.key }, contentType = { _, it -> it::class }) { i, item ->
-                Box(Modifier.animateItem(fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec())) {
+                // No fade-out: during a refresh the outgoing items would linger semi-transparent
+                // underneath the incoming ones ("content under content").
+                Box(Modifier.animateItem(fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(), fadeOutSpec = null)) {
                     TimelineRow(item, isAncestor = i < focalIndex, firstAncestor = i == 0, isFocal = i == focalIndex, hasAncestors = focalIndex > 0, focalContent = focalContent)
                 }
             }

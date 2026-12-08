@@ -39,10 +39,11 @@ fun RichText(
 ) {
     val uri = LocalUriHandler.current
     val linkColor = MaterialTheme.colorScheme.primary
+    val container = com.grabsterstudios.materialx.LocalAppContainer.current
     val annotated = remember(text, linkColor) { annotate(text, linkColor, links) { url ->
         // x.com links to posts, profiles and communities stay in the app.
         val route = com.grabsterstudios.materialx.ui.web.nativeRouteFor(url)
-        if (route != null && links is com.grabsterstudios.materialx.ui.nav.Navigator) links.open(route) else uri.openUri(url)
+        if (route != null && links is com.grabsterstudios.materialx.ui.nav.Navigator) links.open(route) else uri.openUri(container.cleanLink(url))
     } }
     Text(annotated, modifier, style = style, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }

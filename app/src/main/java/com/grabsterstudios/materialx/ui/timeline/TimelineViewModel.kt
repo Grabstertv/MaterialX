@@ -34,6 +34,8 @@ class TimelineViewModel(
         val error: String? = null,
         val endReached: Boolean = false,
         val blocked: Int = 0,
+        /** Bumped each time a refresh replaces existing items: lists jump back to the top. */
+        val generation: Int = 0,
     )
 
     private val _state = MutableStateFlow(State())
@@ -79,6 +81,7 @@ class TimelineViewModel(
                         initialLoading = false, refreshing = false, appending = false, error = null,
                         endReached = stalled || (fresh.isEmpty() && !refresh) || newCursor == null,
                         blocked = (if (refresh) 0 else s.blocked) + page.blockedCount,
+                        generation = if (refresh && s.items.isNotEmpty()) s.generation + 1 else s.generation,
                     )
                 }
             }.onFailure { e ->

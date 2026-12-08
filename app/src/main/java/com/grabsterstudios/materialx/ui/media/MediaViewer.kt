@@ -401,14 +401,30 @@ private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) 
     }
     LaunchedEffect(seekPill) { if (seekPill != null) { delay(700); seekPill = null } }
 
+    // The poster holds the picture until the first video frame lands, so the grow-from-thumbnail
+    // animation always has something to show instead of an empty surface.
+    var firstFrame by remember(player) { mutableStateOf(false) }
+    DisposableEffect(player) {
+        val l = object : Player.Listener { override fun onRenderedFirstFrame() { firstFrame = true } }
+        player.addListener(l)
+        onDispose { player.removeListener(l) }
+    }
+
     Box(Modifier.fillMaxSize()) {
+        if (!firstFrame) {
+            coil3.compose.AsyncImage(
+                model = m.previewUrl, contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.fillMaxSize(),
+            )
+        }
+        // A TextureView-backed PlayerView: a SurfaceView ignores graphicsLayer scale and clip, which
+        // made videos fade in full-size instead of growing out of their thumbnail.
         AndroidView(
             factory = {
-                PlayerView(it).apply {
+                (android.view.LayoutInflater.from(it).inflate(com.grabsterstudios.materialx.R.layout.texture_player_view, null) as PlayerView).apply {
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                     useController = false
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                     this.player = player
                 }
             },

@@ -17,6 +17,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LinkOff
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.SpaceDashboard
@@ -58,6 +63,9 @@ const val X_SETTINGS_URL = "https://x.com/settings"
 fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val scheme = MaterialTheme.colorScheme
+    val container = com.grabsterstudios.materialx.LocalAppContainer.current
+    val privacy by container.privacy.collectAsState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
@@ -93,6 +101,21 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
                     scheme.tertiaryContainer, scheme.onTertiaryContainer, MaterialShapes.Pentagon.toShape(), CardPosition.Last,
                 ) { onOpen(AdBlockKey) }
             }
+            item { GroupLabel("Privacy") }
+            item {
+                SwitchRow(
+                    Icons.Outlined.LinkOff, "Clean links", "Remove tracking tags from links you copy, share or open",
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, MaterialShapes.Cookie6Sided.toShape(), CardPosition.First,
+                    checked = privacy.cleanLinks,
+                ) { v -> scope.launch { container.settings.updatePrivacy { it.copy(cleanLinks = v) } } }
+            }
+            item {
+                SwitchRow(
+                    Icons.Outlined.Shield, "Block trackers", "Stop X's telemetry and ad trackers in web pages",
+                    scheme.tertiaryContainer, scheme.onTertiaryContainer, MaterialShapes.Gem.toShape(), CardPosition.Last,
+                    checked = privacy.blockTrackers,
+                ) { v -> scope.launch { container.settings.updatePrivacy { it.copy(blockTrackers = v) } } }
+            }
             item { GroupLabel("X account") }
             item {
                 SettingsRow(
@@ -120,6 +143,33 @@ internal fun GroupLabel(text: String) {
         text, style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 12.dp, top = 20.dp, bottom = 8.dp),
     )
+}
+
+/** A [SettingsRow]-style card with a switch; tapping anywhere on it toggles. */
+@Composable
+internal fun SwitchRow(
+    icon: ImageVector, title: String, subtitle: String,
+    badge: Color, onBadge: Color, badgeShape: Shape, position: CardPosition,
+    checked: Boolean, onChecked: (Boolean) -> Unit,
+) {
+    Surface(
+        checked = checked, onCheckedChange = onChecked,
+        color = MaterialTheme.colorScheme.surfaceContainer, shape = cardShape(position, 28.dp), modifier = Modifier.fillMaxWidth(),
+    ) {
+        androidx.compose.foundation.layout.Row(
+            Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(color = badge, contentColor = onBadge, shape = badgeShape, modifier = Modifier.size(48.dp)) {
+                Box(contentAlignment = Alignment.Center) { Icon(icon, null) }
+            }
+            Column(Modifier.weight(1f).padding(start = 16.dp, end = 12.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            androidx.compose.material3.Switch(checked = checked, onCheckedChange = null)
+        }
+    }
 }
 
 /** A large settings row on a connected tonal card, with an icon in an expressive shape. */
