@@ -164,7 +164,10 @@ private fun styleScript(css: String, root: Boolean, shadowCss: String) = """
       mark(); setInterval(mark,400); document.addEventListener('DOMContentLoaded', sweep);
       // Tell the app when one of XChat's sheets is open, so its toolbar can step aside (D34).
       if (window.MXChrome && !window.__mxDlg){ window.__mxDlg=true; var was=false;
-        setInterval(function(){ var open=roots.some(function(r){ return !!r.querySelector('[role=dialog]'); });
+        // Only sheets count: a dialog that fills the page (the passcode screen) keeps the bar, or
+        // Chat would be left with no way to another tab.
+        var sheet=function(d){ var b=d.getBoundingClientRect(); return b.height>0 && b.height<innerHeight*0.85; };
+        setInterval(function(){ var open=roots.some(function(r){ return Array.prototype.some.call(r.querySelectorAll('[role=dialog]'),sheet); });
           if (open!==was){ was=open; try{ MXChrome.dialog(open); }catch(e){} } },250); }
       if (${!root}) {
         var hide=function(){ document.querySelectorAll('h2').forEach(function(h){
@@ -237,7 +240,9 @@ fun WebScreen(key: WebKey) {
     // conversation the shell hides its toolbar so X's message box sits at the bottom.
     val chromeHost = com.grabsterstudios.materialx.ui.nav.LocalChromeHost.current
     val fullHeightChat = key.root && isChat
-    fun isConversation(url: String?) = url != null && Regex("""^https://(x|twitter)\.com/(i/chat|messages)/[^/?#]+""").containsMatchIn(url)
+    // A conversation's id starts with a digit (g + digits for groups); XChat's other pages under
+    // /i/chat (passcode, settings, new message...) keep the bar.
+    fun isConversation(url: String?) = url != null && Regex("""^https://(x|twitter)\.com/(i/chat|messages)/g?\d[\w-]*(?:[/?#]|$)""").containsMatchIn(url)
     val inset = LocalBottomInset.current
     val imeBottom = with(androidx.compose.ui.platform.LocalDensity.current) { WindowInsets.ime.getBottom(this).toDp() }
     val insetJs = "document.documentElement.style.setProperty('--mx-bottom','${inset.value.toInt()}px')"
