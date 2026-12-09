@@ -12,6 +12,20 @@ class NoteUrlTest {
         assertEquals("https://x.com/i/birdwatch/n/987", TimelineParser.noteUrl(null, "987"))
 
     @Test fun nothingKnown() = assertNull(TimelineParser.noteUrl("", " "))
+
+    @Test fun noteLinksKeepTheirRanges() {
+        val text = "Holds #1. nestetris.com/worldrecords.h… and more"
+        val sub = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"text":"$text","entities":[
+              {"fromIndex":10,"toIndex":39,"ref":{"type":"TimelineUrl","url":"https://t.co/abc","urlType":"ExternalUrl"}},
+              {"fromIndex":40,"toIndex":999,"ref":{"url":"https://t.co/bad"}},
+              {"fromIndex":1,"toIndex":3,"ref":{"type":"TimelineUser"}}]}""",
+        ) as kotlinx.serialization.json.JsonObject
+        val links = TimelineParser.noteLinks(sub)
+        assertEquals(1, links.size)
+        assertEquals("https://t.co/abc", links[0].url)
+        assertEquals("nestetris.com/worldrecords.h…", text.substring(links[0].start, links[0].end))
+    }
 }
 
 class StyleMappingTest {

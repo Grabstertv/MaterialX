@@ -299,7 +299,7 @@ private fun ReplyRow(post: Post, lineTop: Boolean, lineBottom: Boolean) {
                 }
                 PostMenu(post)
             }
-            PostBody(post, Modifier.padding(end = 12.dp), showReplyingTo = false)
+            PostBody(post, Modifier.padding(end = 12.dp), showReplyingTo = false, collapsible = true)
             StatsLine(post, Modifier.padding(top = 8.dp, end = 12.dp))
             ActionRow(post, Modifier.padding(top = 6.dp, end = 8.dp))
         }

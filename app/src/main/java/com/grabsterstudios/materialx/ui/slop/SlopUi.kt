@@ -9,7 +9,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -137,10 +141,13 @@ fun SlopPill(label: String, tone: Tone, onClick: () -> Unit, modifier: Modifier 
     val c = tone.color()
     Row(
         modifier
+            // The large (profile) pill keeps a full touch target around its 32dp shape.
+            .then(if (large) Modifier.minimumInteractiveComponentSize() else Modifier)
             .heightIn(min = if (large) 32.dp else 24.dp)
-            .background(c.copy(alpha = 0.14f), CircleShape)
+            .clip(CircleShape)
+            .background(c.copy(alpha = 0.14f))
             .clickable(role = Role.Button, onClickLabel = "About this label", onClick = onClick)
-            .padding(horizontal = if (large) 12.dp else 8.dp),
+            .padding(start = if (large) 12.dp else 8.dp, end = if (large) 8.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(if (large) 8.dp else 6.dp).background(c, CircleShape))
@@ -149,6 +156,7 @@ fun SlopPill(label: String, tone: Tone, onClick: () -> Unit, modifier: Modifier 
             label, color = c, maxLines = 1,
             style = (if (large) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium).copy(fontWeight = FontWeight.SemiBold),
         )
+        if (large) Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = c)
     }
 }
 
@@ -176,34 +184,42 @@ fun SlopVeiled(post: Post, info: SlopInfo?, content: @Composable () -> Unit) {
     val veil = info?.veil
     val c = LocalAppContainer.current
     val action = c.zeroSlopSettings.collectAsState().value.action
-    if (veil == null || post.id in revealed) { content(); return }
+    if (veil == null) { content(); return }
+    // Revealing animates in place, from the same layout, so nothing jumps: the note folds away as
+    // the post unfolds (Hide), or the blur clears and the pill fades (Blur).
+    val open = post.id in revealed
     val motion = MaterialTheme.motionScheme
     when (action) {
-        SlopAction.Hide -> {
-            var shown by remember { mutableStateOf(false) }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "Hidden by Zero Slop · ${veil.reason}", style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = { shown = true; revealed += post.id }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Show") }
-            }
-            AnimatedVisibility(shown, enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()), exit = shrinkVertically() + fadeOut()) { content() }
-        }
-        else -> Box {
-            Box(Modifier.blur(14.dp).graphicsLayer { alpha = 0.55f }) { content() }
-            // The blurred body ignores taps; the pill reveals it.
-            Box(Modifier.matchParentSize().clickable(enabled = true, onClick = { revealed += post.id }), contentAlignment = Alignment.Center) {
-                Surface(
-                    shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest, shadowElevation = 2.dp,
+        SlopAction.Hide -> Column {
+            AnimatedVisibility(!open, enter = expandVertically(motion.defaultSpatialSpec()), exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec())) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "Hidden · ${veil.reason} · Show", style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        "Hidden by Zero Slop · ${veil.reason}", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
                     )
+                    TextButton(onClick = { revealed += post.id }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Show") }
+                }
+            }
+            AnimatedVisibility(open, enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()), exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec())) { content() }
+        }
+        else -> Box {
+            val blur by androidx.compose.animation.core.animateDpAsState(if (open) 0.dp else 14.dp, motion.slowEffectsSpec(), label = "unblur")
+            val dim by androidx.compose.animation.core.animateFloatAsState(if (open) 1f else 0.55f, motion.slowEffectsSpec(), label = "undim")
+            Box(Modifier.then(if (blur > 0.dp) Modifier.blur(blur) else Modifier).graphicsLayer { alpha = dim }) { content() }
+            // The blurred body ignores taps; the pill reveals it.
+            AnimatedVisibility(!open, Modifier.matchParentSize(), enter = fadeIn(motion.fastEffectsSpec()), exit = fadeOut(motion.fastEffectsSpec()) + androidx.compose.animation.scaleOut(motion.fastSpatialSpec(), targetScale = 0.8f)) {
+                Box(Modifier.fillMaxSize().clickable(enabled = true, onClick = { revealed += post.id }), contentAlignment = Alignment.Center) {
+                    Surface(
+                        shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest, shadowElevation = 2.dp,
+                    ) {
+                        Text(
+                            "Hidden · ${veil.reason} · Show", style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        )
+                    }
                 }
             }
         }

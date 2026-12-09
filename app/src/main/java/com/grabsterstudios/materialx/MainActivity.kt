@@ -68,16 +68,27 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** A tapped system notification: open its post, profile or the Notifications tab. */
+/**
+ * A tapped system notification: open its post, profile or the Notifications tab, once. The extras
+ * are removed after use, and a relaunch from Recents (which replays the activity's first intent)
+ * is ignored, so reopening the app never jumps back to an old notification's page.
+ */
 private fun ComponentActivity.handleDeepLink(intent: android.content.Intent?) {
     val container = (application as MaterialXApp).container
-    val extras = intent ?: return
-    val key: androidx.navigation3.runtime.NavKey = extras.getStringExtra(com.grabsterstudios.materialx.data.XNotifications.EXTRA_POST)
-        ?.let { com.grabsterstudios.materialx.ui.nav.PostKey(it) }
-        ?: extras.getStringExtra(com.grabsterstudios.materialx.data.XNotifications.EXTRA_PROFILE)?.let { com.grabsterstudios.materialx.ui.nav.ProfileKey(it) }
-        ?: extras.getStringExtra(com.grabsterstudios.materialx.data.XNotifications.EXTRA_TAB)?.let { com.grabsterstudios.materialx.ui.nav.NotificationsKey }
-        ?: return
-    container.deepLinks.tryEmit(key)
+    val i = intent ?: return
+    val n = com.grabsterstudios.materialx.data.XNotifications
+    val key = deepLinkTarget(i.flags, i.getStringExtra(n.EXTRA_POST), i.getStringExtra(n.EXTRA_PROFILE), i.getStringExtra(n.EXTRA_TAB))
+    i.removeExtra(n.EXTRA_POST); i.removeExtra(n.EXTRA_PROFILE); i.removeExtra(n.EXTRA_TAB)
+    setIntent(i)
+    if (key != null) container.deepLinks.tryEmit(key)
+}
+
+/** Where a launch intent points, or null (none, or a replay from Recents). */
+internal fun deepLinkTarget(flags: Int, post: String?, profile: String?, tab: String?): androidx.navigation3.runtime.NavKey? {
+    if (flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+    return post?.let { com.grabsterstudios.materialx.ui.nav.PostKey(it) }
+        ?: profile?.let { com.grabsterstudios.materialx.ui.nav.ProfileKey(it) }
+        ?: tab?.let { com.grabsterstudios.materialx.ui.nav.NotificationsKey }
 }
 
 private enum class Root { Loading, Login, AddAccount, Main }

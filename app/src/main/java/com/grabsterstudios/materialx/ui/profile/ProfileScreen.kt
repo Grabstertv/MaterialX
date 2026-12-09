@@ -100,11 +100,17 @@ fun ProfileScreen(handle: String, isRoot: Boolean = false) {
     val edits by container.profileEdits.collectAsState()
     // Reloads after a profile edit, keeping the old header on screen meanwhile.
     val result by produceState<Result<User?>?>(null, handle, edits) { value = runCatching { container.repo.userByHandle(handle) } }
+    // Shown at once from what's already on screen (the post's author, the signed-in account), so
+    // the page has its header from the first frame of the expand instead of a blank spinner.
+    val seed = remember(handle) {
+        container.viewer.value?.takeIf { it.handle.equals(handle, ignoreCase = true) }
+            ?: com.grabsterstudios.materialx.ui.post.PostCache.user(handle)
+    }
 
-    Box(Modifier.fillMaxSize()) {
-        val user = result?.getOrNull()
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        val user = result?.getOrNull() ?: seed.takeIf { result == null }
         when {
-            result == null -> LoadingIndicator(Modifier.align(Alignment.Center))
+            result == null && user == null -> LoadingIndicator(Modifier.align(Alignment.Center))
             user == null -> Text(
                 result?.exceptionOrNull()?.message ?: "This account doesn't exist",
                 Modifier.align(Alignment.Center).padding(32.dp),
@@ -252,17 +258,24 @@ private fun ProfileHeader(user: User) {
                 VerifiedBadge(user.verification, 24.dp)
                 if (user.isProtected) Icon(Icons.Outlined.Lock, "Protected", Modifier.padding(start = 4.dp).size(20.dp))
             }
-            ProfileSlopRow(user)
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // The handle and its chips share one line (wrapping when narrow), all 32dp tall.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text("@${user.handle}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (user.followedBy) {
                     Surface(
                         color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                        shape = RoundedCornerShape(50), modifier = Modifier.padding(start = 8.dp),
+                        shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = 32.dp),
                     ) {
-                        Text("Follows you", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                        Box(Modifier.padding(horizontal = 12.dp).heightIn(min = 32.dp), contentAlignment = Alignment.Center) {
+                            Text("Follows you", style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
+                ProfileSlopChip(user)
             }
             com.grabsterstudios.materialx.ui.slop.ProfileSlopAlert(user, Modifier.padding(top = 12.dp))
             user.bio?.takeIf { it.isNotBlank() }?.let { RichText(it, nav, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyLarge) }
@@ -284,9 +297,12 @@ private fun ProfileHeader(user: User) {
     }
 }
 
-/** The account's Zero Slop label and a button for the Zero Slop sheet (when that's on). */
+/**
+ * The account's Zero Slop label (when that's on). An account the community hasn't labelled gets
+ * a plain "Zero Slop" chip instead, for marking it; either one opens the Zero Slop sheet.
+ */
 @Composable
-private fun ProfileSlopRow(user: com.grabsterstudios.materialx.model.User) {
+private fun ProfileSlopChip(user: com.grabsterstudios.materialx.model.User) {
     val c = com.grabsterstudios.materialx.LocalAppContainer.current
     if (!c.zeroSlopSettings.collectAsState().value.enabled) return
     val sheet = com.grabsterstudios.materialx.ui.slop.LocalSlopSheet.current
@@ -295,15 +311,18 @@ private fun ProfileSlopRow(user: com.grabsterstudios.materialx.model.User) {
     val label = c.zeroSlop.accounts.collectAsState().value[handle]?.label
         ?: c.zeroSlop.suspects.collectAsState().value[handle]?.let { com.grabsterstudios.materialx.slop.AccountLabel.Suspicious }
     val open = { sheet.target = com.grabsterstudios.materialx.ui.slop.SlopTarget.OfAccount(user) }
-    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        label?.let { com.grabsterstudios.materialx.ui.slop.SlopPill(it.label, it.tone, open, large = true) }
-        androidx.compose.material3.OutlinedButton(
-            onClick = open, modifier = Modifier.heightIn(min = 40.dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp),
-        ) {
-            Icon(Icons.Outlined.SmartToy, null, Modifier.size(18.dp))
+    if (label != null) {
+        com.grabsterstudios.materialx.ui.slop.SlopPill(label.label, label.tone, open, large = true)
+        return
+    }
+    Surface(
+        onClick = open, shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    ) {
+        Row(Modifier.heightIn(min = 32.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.SmartToy, null, Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Zero Slop")
+            Text("Zero Slop", style = MaterialTheme.typography.labelLarge)
         }
     }
 }

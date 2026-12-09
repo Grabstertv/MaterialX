@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.ShortText
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.SmartToy
@@ -72,6 +73,7 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
     val container = com.grabsterstudios.materialx.LocalAppContainer.current
     val privacy by container.privacy.collectAsState()
     val push by container.settings.pushNotifications.collectAsState(true)
+    val shortenLong by container.shortenLongPosts.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     Scaffold(
@@ -114,6 +116,14 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
                     Icons.Outlined.SmartToy, "Zero Slop", "Community labels for AI slop and bait",
                     scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Last,
                 ) { onOpen(com.grabsterstudios.materialx.ui.nav.ZeroSlopKey) }
+            }
+            item { GroupLabel("Reading") }
+            item {
+                SwitchRow(
+                    Icons.AutoMirrored.Outlined.ShortText, "Shorten long posts", "Show the first lines in lists, with Show more",
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Single,
+                    checked = shortenLong,
+                ) { v -> scope.launch { container.settings.setShortenLongPosts(v) } }
             }
             item { GroupLabel("Notifications") }
             item {

@@ -42,6 +42,7 @@ import com.grabsterstudios.materialx.ui.nav.LocalBottomInset
 import com.grabsterstudios.materialx.ui.nav.LocalNavigator
 import com.grabsterstudios.materialx.ui.timeline.TimelineList
 import com.grabsterstudios.materialx.ui.timeline.rememberTimeline
+import kotlinx.coroutines.launch
 
 private val TABS = listOf(SearchTab.Top, SearchTab.Latest, SearchTab.People, SearchTab.Media)
 
@@ -52,7 +53,8 @@ fun SearchScreen(initialQuery: String?, isRoot: Boolean) {
     val focus = LocalFocusManager.current
     var text by rememberSaveable { mutableStateOf(initialQuery.orEmpty()) }
     var query by rememberSaveable { mutableStateOf(initialQuery.orEmpty()) }
-    var tab by rememberSaveable { mutableStateOf(SearchTab.Top) }
+    val pager = androidx.compose.foundation.pager.rememberPagerState { TABS.size }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         TextField(
@@ -82,15 +84,21 @@ fun SearchScreen(initialQuery: String?, isRoot: Boolean) {
             }
             return@Column
         }
-        com.grabsterstudios.materialx.designsystem.ContentTabs(TABS, tab, { tab = it }, { it.name }, scrollable = true)
+        // Swipe between Top / Latest / People / Media, or tap a tab; each keeps its own results.
+        com.grabsterstudios.materialx.designsystem.ContentTabs(
+            TABS, TABS[pager.targetPage], { t -> scope.launch { pager.animateScrollToPage(TABS.indexOf(t)) } }, { it.name },
+            scrollable = true, pager = pager,
+        )
         val repo = LocalAppContainer.current.repo
         val q = query
-        val t = tab
-        val vm = rememberTimeline("search-$q-${t.name}") { cursor -> repo.search(q, t, cursor) }
-        TimelineList(
-            vm, rememberLazyListState(),
-            contentPadding = PaddingValues(bottom = LocalBottomInset.current),
-            emptyText = "No results for \"$q\"",
-        )
+        androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize(), key = { TABS[it].name }) { page ->
+            val t = TABS[page]
+            val vm = rememberTimeline("search-$q-${t.name}") { cursor -> repo.search(q, t, cursor) }
+            TimelineList(
+                vm, rememberLazyListState(),
+                contentPadding = PaddingValues(bottom = LocalBottomInset.current),
+                emptyText = "No results for \"$q\"",
+            )
+        }
     }
 }

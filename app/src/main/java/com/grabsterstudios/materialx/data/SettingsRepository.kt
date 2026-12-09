@@ -40,6 +40,7 @@ class SettingsRepository(private val context: Context) {
         val split = androidx.datastore.preferences.core.floatPreferencesKey("layout_split")
         val zeroSlop = stringPreferencesKey("zeroslop_json")
         val seenNotifications = androidx.datastore.preferences.core.stringSetPreferencesKey("notifications_seen")
+        val shortenLong = booleanPreferencesKey("feed_shorten_long")
     }
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -86,6 +87,11 @@ class SettingsRepository(private val context: Context) {
     val pushNotifications: Flow<Boolean> = context.dataStore.data.map { it[K.push] ?: true }
 
     suspend fun setPushNotifications(on: Boolean) { context.dataStore.edit { it[K.push] = on } }
+
+    /** Long posts in lists show their first lines with "Show more". On by default. */
+    val shortenLongPosts: Flow<Boolean> = context.dataStore.data.map { it[K.shortenLong] ?: true }
+
+    suspend fun setShortenLongPosts(on: Boolean) { context.dataStore.edit { it[K.shortenLong] = on } }
 
     /** Keys of X notifications already shown (or present before the first check), so none repeat. */
     suspend fun seenNotifications(): Set<String>? = context.dataStore.data.first()[K.seenNotifications]

@@ -81,6 +81,7 @@ import com.grabsterstudios.materialx.ui.profile.StatusBarScrim
 import com.grabsterstudios.materialx.ui.timeline.TimelineList
 import com.grabsterstudios.materialx.ui.timeline.rememberTimeline
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.fillMaxSize
 import java.text.DateFormat
 import java.util.Date
 
@@ -96,7 +97,9 @@ fun CommunitiesScreen(isRoot: Boolean) {
     val container = LocalAppContainer.current
     val repo = container.repo
     val me by container.viewer.collectAsState()
-    var tab by rememberSaveable { mutableStateOf(CommunitiesTab.Home) }
+    val tabs = CommunitiesTab.entries
+    val pager = androidx.compose.foundation.pager.rememberPagerState { tabs.size }
+    val scope = rememberCoroutineScope()
     val home = rememberTimeline("communities-home", root = isRoot) { c -> repo.communitiesHome(c) }
     val explore = rememberTimeline("communities-explore", root = isRoot) { c -> repo.communitiesExplore(c) }
     val mine by produceState<List<Community>?>(null, me?.id) {
@@ -118,8 +121,12 @@ fun CommunitiesScreen(isRoot: Boolean) {
         contentWindowInsets = WindowInsets(0),
     ) { padding ->
         Column(Modifier.padding(top = padding.calculateTopPadding())) {
-            com.grabsterstudios.materialx.designsystem.ContentTabs(CommunitiesTab.entries, tab, { tab = it }, { it.label })
-            when (tab) {
+            com.grabsterstudios.materialx.designsystem.ContentTabs(
+                tabs, tabs[pager.targetPage], { t -> scope.launch { pager.animateScrollToPage(t.ordinal) } }, { it.label },
+                pager = pager,
+            )
+            androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+            when (tabs[page]) {
                 CommunitiesTab.Home -> TimelineList(
                     home, homeList,
                     contentPadding = PaddingValues(bottom = LocalBottomInset.current),
@@ -148,6 +155,7 @@ fun CommunitiesScreen(isRoot: Boolean) {
                     contentPadding = PaddingValues(bottom = LocalBottomInset.current),
                     emptyText = "No suggestions right now.",
                 )
+            }
             }
         }
     }

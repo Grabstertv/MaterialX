@@ -103,6 +103,7 @@ import com.grabsterstudios.materialx.ui.nav.PostKey
 import com.grabsterstudios.materialx.ui.nav.ProfileKey
 import com.grabsterstudios.materialx.ui.nav.ProfileOrigin
 import com.grabsterstudios.materialx.ui.nav.sharedProfileAvatar
+import com.grabsterstudios.materialx.ui.nav.sharedPostPart
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import kotlinx.coroutines.launch
@@ -162,7 +163,7 @@ fun VerifiedBadge(v: Verification, size: Dp = 18.dp) {
 @Composable
 fun PostHeader(post: Post, modifier: Modifier = Modifier, avatar: Dp = 44.dp, showMenu: Boolean = true) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Avatar(post.author, avatar)
+        Avatar(post.author, avatar, Modifier.sharedPostPart(post.id, "avatar"))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -609,7 +610,10 @@ private fun CardText(card: LinkCard, modifier: Modifier) {
 }
 
 @Composable
-fun CommunityNoteView(note: String, url: String? = null, modifier: Modifier = Modifier) {
+fun CommunityNoteView(
+    note: String, url: String? = null, modifier: Modifier = Modifier,
+    links: List<com.grabsterstudios.materialx.model.TextLink> = emptyList(),
+) {
     val nav = com.grabsterstudios.materialx.ui.nav.LocalNavigator.current
     // The whole note (with its sources and ratings) opens on x.com; links inside it open directly.
     val open = { url?.let { nav.open(com.grabsterstudios.materialx.ui.nav.WebKey(it, "Community note")) } ?: Unit }
@@ -627,6 +631,7 @@ fun CommunityNoteView(note: String, url: String? = null, modifier: Modifier = Mo
             Spacer(Modifier.height(6.dp))
             com.grabsterstudios.materialx.ui.common.RichText(
                 note, nav, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer,
+                extraLinks = links,
             )
             if (url != null) {
                 androidx.compose.material3.TextButton(
