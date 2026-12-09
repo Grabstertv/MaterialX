@@ -2,6 +2,18 @@
 
 User-facing changes only. Newest first.
 
+## 0.2.1 (2026-12-09)
+
+### Latest
+- **Smoother opening:** a post now grows out of its card with its picture and avatar moving into place, instead of two pages blending together. Profiles open with their header already showing, and close without hanging over the feed.
+- **Long posts:** lists show the first lines with **Show more** (and Show less). Turn it off in App Settings → Reading.
+- **Swipe between tabs** in Search results, follow lists and Communities.
+- **Back no longer closes the app from the composer;** with the keyboard up, back just puts it away.
+- **Bottom bar:** more room above it, it stays visible while posts open and close, and Chat no longer hides it when you're not in a conversation.
+- **Leaving and coming back:** backing out of the app starts you fresh on Home next time; switching apps still brings you back to where you were. Old notifications no longer reopen their post.
+- **Community notes:** links inside notes open (x.com links open in the app), the note page has the right title, and back leaves it in one press.
+- **Zero Slop:** the label on profiles sits next to the @handle; showing a blurred or hidden post now animates in place. Zero Slop stays off until you turn it on.
+
 ## 0.2.0 (2026-12-09)
 
 ### Latest
