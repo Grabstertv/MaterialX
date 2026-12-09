@@ -110,6 +110,8 @@ data class Post(
     /** Premium formatting (bold / italic ranges) over [text]. */
     val styles: List<TextStyleSpan> = emptyList(),
     val communityNote: String? = null,
+    /** The note's source links, over [communityNote]'s text (which shows them shortened). */
+    val communityNoteLinks: List<TextLink> = emptyList(),
     /** The note's page on x.com (read the whole note, its sources, rate it). */
     val communityNoteUrl: String? = null,
     val isEdited: Boolean = false,
@@ -167,6 +169,10 @@ data class TimelinePage(
     /** Entries removed by the ad blocker / filters, for the stats counter. */
     val blockedCount: Int = 0,
 )
+
+/** A link over [start, end) of some text that shows it under other words (a note's shortened sources). */
+@kotlinx.serialization.Serializable
+data class TextLink(val start: Int, val end: Int, val url: String)
 
 /** Bold and/or italic over [start, end) of a post's text (X Premium formatting). */
 @kotlinx.serialization.Serializable

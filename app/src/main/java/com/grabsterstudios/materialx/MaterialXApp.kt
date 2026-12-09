@@ -49,6 +49,10 @@ class AppContainer(app: Application) {
     val privacy: kotlinx.coroutines.flow.StateFlow<com.grabsterstudios.materialx.data.PrivacySettings> =
         settings.privacy.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, com.grabsterstudios.materialx.data.PrivacySettings())
 
+    /** "Shorten long posts" (Show more), kept hot for list rendering. */
+    val shortenLongPosts: kotlinx.coroutines.flow.StateFlow<Boolean> =
+        settings.shortenLongPosts.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, true)
+
     /** Zero Slop settings, kept hot for list rendering. */
     val zeroSlopSettings: kotlinx.coroutines.flow.StateFlow<com.grabsterstudios.materialx.data.ZeroSlopSettings> =
         settings.zeroSlop.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, com.grabsterstudios.materialx.data.ZeroSlopSettings())

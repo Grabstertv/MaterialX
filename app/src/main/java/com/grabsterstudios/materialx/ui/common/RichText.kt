@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.common
 
+import kotlinx.coroutines.launch
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,22 +47,34 @@ fun RichText(
     styles: List<com.grabsterstudios.materialx.model.TextStyleSpan> = emptyList(),
     /** Underline bait phrases (Zero Slop's "highlight bait phrases" option) in this text. */
     bait: Boolean = false,
+    /** Told whether [maxLines] cut the text off, after each layout. */
+    onOverflow: ((Boolean) -> Unit)? = null,
+    /** Links over words that don't look like URLs (a note's shortened sources). */
+    extraLinks: List<com.grabsterstudios.materialx.model.TextLink> = emptyList(),
 ) {
     val uri = LocalUriHandler.current
     val linkColor = MaterialTheme.colorScheme.primary
     val container = com.grabsterstudios.materialx.LocalAppContainer.current
-    val highlight = bait && container.zeroSlopSettings.collectAsState().value.highlightBait
+    val highlight = bait && container.zeroSlopSettings.collectAsState().value.let { it.enabled && it.highlightBait }
     val sheet = com.grabsterstudios.materialx.ui.slop.LocalSlopSheet.current
     val baitSpans = remember(text, highlight) { if (highlight) com.grabsterstudios.materialx.slop.BaitRules.match(text) else emptyList() }
-    val annotated = remember(text, linkColor, styles, baitSpans) {
-        annotate(text, linkColor, links, styles, baitSpans, onBait = { sheet.target = com.grabsterstudios.materialx.ui.slop.SlopTarget.OfBait(it) }) { url ->
-            // x.com links to posts, profiles and communities stay in the app.
-            val route = com.grabsterstudios.materialx.ui.web.nativeRouteFor(url)
-            if (route != null && links is com.grabsterstudios.materialx.ui.nav.Navigator) links.open(route) else uri.openUri(container.cleanLink(url))
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val annotated = remember(text, linkColor, styles, baitSpans, extraLinks) {
+        annotate(text, linkColor, links, styles, baitSpans, extraLinks, onBait = { sheet.target = com.grabsterstudios.materialx.ui.slop.SlopTarget.OfBait(it) }) { url ->
+            // x.com links to posts, profiles and communities stay in the app. A bare t.co link (a
+            // note's sources) is looked up first, so an x.com one behind it opens here too.
+            fun go(u: String) {
+                val route = com.grabsterstudios.materialx.ui.web.nativeRouteFor(u)
+                if (route != null && links is com.grabsterstudios.materialx.ui.nav.Navigator) links.open(route) else uri.openUri(container.cleanLink(u))
+            }
+            if (TCO.matches(url)) scope.launch { go(resolveShortLink(container.http, url) ?: url) } else go(url)
         }
     }
     if (baitSpans.isEmpty()) {
-        Text(annotated, modifier, style = style, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+        Text(
+            annotated, modifier, style = style, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+            onTextLayout = { onOverflow?.invoke(it.hasVisualOverflow) },
+        )
         return
     }
     // Strong bait gets a red wavy underline (and a faint tint), weaker hype an amber dotted one.
@@ -111,7 +124,7 @@ fun RichText(
             }
         },
         style = style, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
-        onTextLayout = { layout = it },
+        onTextLayout = { layout = it; onOverflow?.invoke(it.hasVisualOverflow) },
     )
 }
 
@@ -121,6 +134,7 @@ private fun annotate(
     text: String, color: Color, links: LinkHandler,
     formatting: List<com.grabsterstudios.materialx.model.TextStyleSpan> = emptyList(),
     bait: List<com.grabsterstudios.materialx.slop.BaitSpan> = emptyList(),
+    extra: List<com.grabsterstudios.materialx.model.TextLink> = emptyList(),
     onBait: (com.grabsterstudios.materialx.slop.BaitSpan) -> Unit = {},
     openUrl: (String) -> Unit,
 ): AnnotatedString =
@@ -130,7 +144,22 @@ private fun annotate(
         // over the source text) are moved across each token.
         val tokens = ArrayList<IntArray>() // srcStart, srcEnd, outStart, outEnd
         var last = 0
-        for (m in TOKEN.findAll(text)) {
+        // Explicit links (kept as written) and the URLs, mentions and hashtags found in the text,
+        // in order; a found token inside an explicit link is left to the link.
+        val explicit = extra.filter { it.start >= 0 && it.end <= text.length && it.start < it.end }
+        val found = TOKEN.findAll(text).filter { m -> explicit.none { it.start <= m.range.last && m.range.first < it.end } }
+            .map { it.range.first to it as Any }.toList()
+        val all = (explicit.map { it.start to it as Any } + found).sortedBy { it.first }
+        for ((_, item) in all) {
+            if (item is com.grabsterstudios.materialx.model.TextLink) {
+                if (item.start < last) continue
+                append(text, last, item.start)
+                withLink(LinkAnnotation.Clickable("url", styles) { openUrl(item.url) }) { append(text, item.start, item.end) }
+                last = item.end
+                continue
+            }
+            val m = item as MatchResult
+            if (m.range.first < last) continue
             append(text, last, m.range.first)
             val outStart = length
             val (url, handle, tag) = m.destructured
@@ -174,6 +203,18 @@ private fun annotate(
                 ), a, b,
             )
         }
+    }
+
+private val TCO = Regex("""^https?://t\.co/\w+$""")
+
+/** Where a t.co link points (its redirect), without following it; null if that can't be read. */
+private suspend fun resolveShortLink(http: okhttp3.OkHttpClient, url: String): String? =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            http.newBuilder().followRedirects(false).followSslRedirects(false).build()
+                .newCall(okhttp3.Request.Builder().url(url).head().build()).execute()
+                .use { r -> r.header("Location")?.takeIf { it.startsWith("http") } }
+        }.getOrNull()
     }
 
 fun displayUrl(url: String): String {

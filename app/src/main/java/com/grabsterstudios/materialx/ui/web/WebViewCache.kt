@@ -12,6 +12,12 @@ import android.webkit.WebView
 object WebViewCache {
     private val views = HashMap<String, WebView>()
 
+    /**
+     * Each page's history index once its first load settled: entries x.com adds while loading
+     * (redirects, a modal pushed over Home) sit at or below it, so back never lands on them.
+     */
+    val settledIndex = java.util.WeakHashMap<WebView, Int>()
+
     fun take(key: String): WebView? = views.remove(key)
 
     fun put(key: String, view: WebView) {

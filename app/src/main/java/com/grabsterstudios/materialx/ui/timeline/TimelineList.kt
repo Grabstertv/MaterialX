@@ -203,6 +203,7 @@ private fun TimelineRow(
 @Composable
 fun UserRow(user: User, modifier: Modifier = Modifier) {
     val nav = LocalNavigator.current
+    androidx.compose.runtime.remember(user.handle) { com.grabsterstudios.materialx.ui.post.PostCache.putUser(user) }
     Surface(
         onClick = { nav.open(ProfileKey(user.handle)) },
         shape = MaterialTheme.shapes.extraLarge,

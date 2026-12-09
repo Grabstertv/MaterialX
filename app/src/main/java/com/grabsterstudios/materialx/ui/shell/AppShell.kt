@@ -298,6 +298,15 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
         }
     }
 
+    // Last in the chain: back on the first tab's own page leaves the app. Leaving this way is a
+    // fresh start, so every other tab goes back to its first page before the app steps aside
+    // (Home itself is already there). Home or Recents still resume exactly where you were.
+    val activity = context as? android.app.Activity
+    BackHandler(!drawer.isOpen && stack.size == 1 && tab == tabs.first()) {
+        stacks.forEach { (_, s) -> while (s.size > 1) s.removeAt(s.lastIndex) }
+        barVisible = true
+        activity?.moveTaskToBack(true)
+    }
     BackHandler(!drawer.isOpen && stack.size == 1 && tab != tabs.first()) { selected = tabs.first() }
     BackHandler(!drawer.isOpen && stack.size > 1) { stack.removeAt(stack.lastIndex) }
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
@@ -453,8 +462,11 @@ private fun CompactLayout(
 ) {
     val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // Settings pages are full-screen on the cover screen: no bar, no compose button.
-    val chromeless = stacks.getValue(tab).lastOrNull().let { it != null && isSettingsKey(it) } ||
-        com.grabsterstudios.materialx.ui.nav.LocalChromeHost.current.hidden
+    // Chat may hide the bar inside a conversation, but only while Chat is what's on screen.
+    val top = stacks.getValue(tab).lastOrNull()
+    val chromeless = (top != null && isSettingsKey(top)) ||
+        (top is WebKey && top.root && com.grabsterstudios.materialx.ui.nav.LocalChromeHost.current.hidden)
+    val shared = LocalSharedTransition.current
     val motion = MaterialTheme.motionScheme
     val density = androidx.compose.ui.platform.LocalDensity.current
     var barHeight by remember { mutableStateOf(0.dp) }
@@ -462,7 +474,10 @@ private fun CompactLayout(
         // Lists scroll underneath the bar and the compose button, so they pad by both.
         val inset = if (chromeless) navBar else barHeight + CompactFabClearance
         CompositionLocalProvider(LocalBottomInset provides inset) { TabContent(tab, stacks) }
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().zIndex(1f), horizontalAlignment = Alignment.End) {
+        // Above the pages even while a post or profile flies between them (shared elements are
+        // drawn in the transition overlay, which otherwise covers the bar).
+        val overlay = shared?.let { with(it) { Modifier.renderInSharedTransitionScopeOverlay(zIndexInOverlay = 2f) } } ?: Modifier
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().zIndex(1f).then(overlay), horizontalAlignment = Alignment.End) {
             // The compose button tucks away while scrolling down and springs back (with a little
             // overshoot) when scrolling up.
             androidx.compose.animation.AnimatedVisibility(
@@ -484,17 +499,21 @@ private fun CompactLayout(
                 enter = androidx.compose.animation.slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
                 exit = androidx.compose.animation.slideOutVertically(motion.fastSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()),
             ) {
-                androidx.compose.material3.ShortNavigationBar(
-                    modifier = Modifier.onSizeChanged { barHeight = with(density) { it.height.toDp() } },
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                // A little air above the items so the bar doesn't feel pressed against the list.
+                Column(
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
+                        .onSizeChanged { barHeight = with(density) { it.height.toDp() } },
                 ) {
-                    tabs.forEach { t ->
-                        androidx.compose.material3.ShortNavigationBarItem(
-                            selected = t == tab,
-                            onClick = { onSelect(t) },
-                            icon = { TabIcon(t, t == tab) },
-                            label = { Text(t.label, maxLines = 1) },
-                        )
+                    Spacer(Modifier.size(8.dp))
+                    androidx.compose.material3.ShortNavigationBar(containerColor = androidx.compose.ui.graphics.Color.Transparent) {
+                        tabs.forEach { t ->
+                            androidx.compose.material3.ShortNavigationBarItem(
+                                selected = t == tab,
+                                onClick = { onSelect(t) },
+                                icon = { TabIcon(t, t == tab) },
+                                label = { Text(t.label, maxLines = 1) },
+                            )
+                        }
                     }
                 }
             }
@@ -551,13 +570,13 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
             } else content()
         }
     }
-    // Opening a post on compact is a container transform (shared bounds), so the page fades
-    // through instead of sliding; the detail stays on top while it shrinks back into its card.
+    // Opening a post on compact is a container transform (shared bounds, see sharedPost): the
+    // card does all the moving and fading, so the pages themselves stay put underneath until it's
+    // done (a page-level fade on top of it was what made the list flicker through).
     val postTransitions = NavDisplay.transitionSpec {
-        fadeIn(androidx.compose.animation.core.tween(300, delayMillis = 60)) togetherWith
-            fadeOut(androidx.compose.animation.core.tween(350, delayMillis = 150))
+        androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished
     } + NavDisplay.popTransitionSpec {
-        (fadeIn(androidx.compose.animation.core.tween(250)) togetherWith fadeOut(androidx.compose.animation.core.tween(300, delayMillis = 100)))
+        (androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished)
             .apply { targetContentZIndex = -1f }
     } + NavDisplay.predictivePopTransitionSpec {
         // The gesture seeks the shared-bounds shrink back into the card, so the page itself only
@@ -569,14 +588,23 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
     val motion = MaterialTheme.motionScheme
     // Profiles expand out of wherever they were opened from (the tapped avatar) and shrink back
     // into it; plain pages keep the shared-axis slide below.
+    // Only a tapped avatar has somewhere to expand from; names, mentions and the drawer open the
+    // profile with the ordinary page slide. The list underneath stays fully drawn (no crossfade
+    // with a half-transparent profile), and on the way back the profile's content is gone within
+    // the first stretch while its avatar flies home.
     val expandScale = motion.defaultSpatialSpec<Float>()
+    val pageOffset = motion.defaultSpatialSpec<IntOffset>()
+    val pageFade = motion.defaultEffectsSpec<Float>()
+    val fromAvatar = { com.grabsterstudios.materialx.ui.nav.ProfileOrigin.avatarId != null }
     val profileTransitions = NavDisplay.transitionSpec {
-        (scaleIn(expandScale, initialScale = 0.2f, transformOrigin = com.grabsterstudios.materialx.ui.nav.ProfileOrigin.pivot) +
-            fadeIn(motion.fastEffectsSpec())) togetherWith fadeOut(motion.defaultEffectsSpec())
+        if (!fromAvatar()) slideInHorizontally(pageOffset) { it / 3 } + fadeIn(pageFade) togetherWith slideOutHorizontally(pageOffset) { -it / 6 } + fadeOut(pageFade)
+        else (scaleIn(expandScale, initialScale = 0.2f, transformOrigin = com.grabsterstudios.materialx.ui.nav.ProfileOrigin.pivot) +
+            fadeIn(androidx.compose.animation.core.tween(120))) togetherWith androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished
     } + NavDisplay.popTransitionSpec {
-        (fadeIn(motion.fastEffectsSpec()) togetherWith
+        if (!fromAvatar()) slideInHorizontally(pageOffset) { -it / 6 } + fadeIn(pageFade) togetherWith slideOutHorizontally(pageOffset) { it / 3 } + fadeOut(pageFade)
+        else (androidx.compose.animation.EnterTransition.None togetherWith
             (androidx.compose.animation.scaleOut(expandScale, targetScale = 0.2f, transformOrigin = com.grabsterstudios.materialx.ui.nav.ProfileOrigin.pivot) +
-                fadeOut(motion.defaultEffectsSpec())))
+                fadeOut(androidx.compose.animation.core.tween(140))))
             .apply { targetContentZIndex = -1f }
     } + NavDisplay.predictivePopTransitionSpec {
         // Following the gesture, the profile shrinks back toward the avatar it came from, on one

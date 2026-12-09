@@ -14,6 +14,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import com.grabsterstudios.materialx.ui.common.compactCount
 import com.grabsterstudios.materialx.ui.nav.sharedPost
+import com.grabsterstudios.materialx.ui.nav.sharedPostPart
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -36,6 +37,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -121,7 +127,7 @@ fun PostCard(
             }
             PostHeader(shown, Modifier.padding(start = 16.dp, end = 4.dp))
             val slop = com.grabsterstudios.materialx.ui.slop.rememberSlopInfo(shown)
-            com.grabsterstudios.materialx.ui.slop.SlopVeiled(shown, slop) { PostBody(shown, Modifier.padding(horizontal = 16.dp)) }
+            com.grabsterstudios.materialx.ui.slop.SlopVeiled(shown, slop) { PostBody(shown, Modifier.padding(horizontal = 16.dp), collapsible = true) }
             StatsLine(shown, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
             ActionRow(shown, Modifier.padding(start = 12.dp, end = 8.dp, top = 8.dp))
         }
@@ -130,8 +136,17 @@ fun PostCard(
 
 /** Everything between the header and the actions. Shared with the focal post in detail. */
 @Composable
-fun PostBody(post: Post, modifier: Modifier = Modifier, large: Boolean = false, showReplyingTo: Boolean = true) {
+fun PostBody(
+    post: Post, modifier: Modifier = Modifier, large: Boolean = false, showReplyingTo: Boolean = true,
+    /** In lists: a long text shows its first lines with "Show more" (when that setting is on). */
+    collapsible: Boolean = false,
+) {
     val nav = LocalNavigator.current
+    val container = com.grabsterstudios.materialx.LocalAppContainer.current
+    val shorten = collapsible && container.shortenLongPosts.collectAsState().value
+    val expanded = post.id in expandedPosts
+    var cut by remember(post.id) { mutableStateOf(false) }
+    val motion = MaterialTheme.motionScheme
     // A steady gap under the header whatever comes first (text, media, a quote), so photos never
     // butt up against the avatar.
     Column(modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -143,18 +158,30 @@ fun PostBody(post: Post, modifier: Modifier = Modifier, large: Boolean = false, 
             )
         }
         if (post.text.isNotBlank()) {
-            RichText(
-                post.text, nav,
-                style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
-                styles = post.styles,
-                bait = true,
-            )
+            // Grows and shrinks in place on the spatial spring, so the card below follows smoothly.
+            Column(Modifier.animateContentSize(motion.defaultSpatialSpec())) {
+                RichText(
+                    post.text, nav,
+                    style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
+                    styles = post.styles,
+                    bait = true,
+                    maxLines = if (shorten && !expanded) COLLAPSED_LINES else Int.MAX_VALUE,
+                    onOverflow = { if (!expanded) cut = it },
+                )
+                if (shorten && (cut || expanded)) {
+                    androidx.compose.material3.TextButton(
+                        onClick = { if (expanded) expandedPosts.remove(post.id) else expandedPosts.add(post.id) },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp),
+                        modifier = Modifier.heightIn(min = 40.dp),
+                    ) { Text(if (expanded) "Show less" else "Show more", style = MaterialTheme.typography.labelLarge) }
+                }
+            }
         }
-        if (post.media.isNotEmpty()) MediaGrid(post.media, post.sensitive)
+        if (post.media.isNotEmpty()) MediaGrid(post.media, post.sensitive, Modifier.sharedPostPart(post.id, "media"))
         post.poll?.let { PollView(it) }
         if (post.media.isEmpty() && post.quoted == null) post.card?.let { LinkCardView(it) }
         post.quoted?.let { QuoteCard(it) }
-        post.communityNote?.let { CommunityNoteView(it, post.communityNoteUrl) }
+        post.communityNote?.let { CommunityNoteView(it, post.communityNoteUrl, links = post.communityNoteLinks) }
     }
 }
 
@@ -229,3 +256,9 @@ private fun ContextChip(icon: ImageVector?, text: String) {
         }
     }
 }
+
+/** How many lines of a long post a list shows before "Show more". */
+private const val COLLAPSED_LINES = 8
+
+/** Posts opened with "Show more" this session, so scrolling away and back keeps them open. */
+private val expandedPosts = androidx.compose.runtime.mutableStateSetOf<String>()

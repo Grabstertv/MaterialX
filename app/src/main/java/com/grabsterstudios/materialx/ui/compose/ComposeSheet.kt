@@ -230,14 +230,21 @@ fun ComposeSheet(controller: ComposeController) {
             present = false
         }
     }
-    // With the keyboard up, back hides the keyboard first (the system handles that).
+    // Back while open always lands here (never falls through and closes the app): with the
+    // keyboard up it only puts the keyboard away, and the panel doesn't preview a close.
     @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
     val imeUp = androidx.compose.foundation.layout.WindowInsets.isImeVisible
+    val imeNow by androidx.compose.runtime.rememberUpdatedState(imeUp)
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
     GestureBackHandler(
-        enabled = request != null && !imeUp,
-        onProgress = { p -> scope.launch { back.snapTo(p) } },
+        enabled = request != null,
+        onProgress = { p -> if (!imeNow) scope.launch { back.snapTo(p) } },
         onCancel = { scope.launch { back.animateTo(0f, motion.fastSpatialSpec()) } },
-        onBack = { closer[0]?.invoke() ?: controller.close() },
+        onBack = {
+            if (imeNow) { focus.clearFocus(); keyboard?.hide(); scope.launch { back.snapTo(0f) } }
+            else closer[0]?.invoke() ?: controller.close()
+        },
     )
     // Stay composed until the exit animation finishes.
     if (!present && request == null) return

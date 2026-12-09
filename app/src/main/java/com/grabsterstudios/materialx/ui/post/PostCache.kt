@@ -9,11 +9,18 @@ import com.grabsterstudios.materialx.model.Post
  */
 object PostCache {
     private val posts = LruCache<String, Post>(600)
+    private val users = LruCache<String, com.grabsterstudios.materialx.model.User>(400)
 
     fun put(post: Post) {
         posts.put(post.id, post)
-        post.quoted?.let { posts.put(it.id, it) }
+        putUser(post.author)
+        post.quoted?.let { posts.put(it.id, it); putUser(it.author) }
     }
 
     operator fun get(id: String): Post? = posts.get(id)
+
+    /** Accounts seen on screen, by handle: a profile opens with them at once while it loads. */
+    fun putUser(user: com.grabsterstudios.materialx.model.User) { if (user.handle.isNotBlank()) users.put(user.handle.lowercase(), user) }
+
+    fun user(handle: String): com.grabsterstudios.materialx.model.User? = users.get(handle.lowercase())
 }

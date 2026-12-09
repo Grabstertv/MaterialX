@@ -221,6 +221,11 @@ fun WebScreen(key: WebKey) {
         (chromeCss(key.root) + page) to (shadow + XCHAT_LAYOUT_CSS)
     }
 
+    // Back walks the page's own history, but only what the person did there: entries x.com adds
+    // while a page loads (a redirect, a modal pushed over Home) count as the page itself, so back
+    // leaves instead of reopening the same thing.
+    val touched = remember { booleanArrayOf(false) }
+    fun backable(v: WebView): Boolean = v.copyBackForwardList().currentIndex > (WebViewCache.settledIndex[v] ?: 0)
     BackHandler(canGoBack) { webView?.goBack() }
     val cacheKey = remember(key.url, css, dark) { "${key.url}|${css.hashCode()}|$dark" }
 
@@ -238,8 +243,10 @@ fun WebScreen(key: WebKey) {
     val insetJs = "document.documentElement.style.setProperty('--mx-bottom','${inset.value.toInt()}px')"
     LaunchedEffect(webView, inset) { if (fullHeightChat) webView?.evaluateJavascript(insetJs, null) }
     val dialogOpen by WebChromeBridge.dialogOpen
-    LaunchedEffect(dialogOpen) { if (fullHeightChat) chromeHost.dialog = dialogOpen }
-    DisposableEffect(Unit) { onDispose { if (fullHeightChat) { chromeHost.immersive = false; chromeHost.dialog = false } } }
+    // Cached Chat pages keep running off screen: only a page that's on screen may hide the bar.
+    val alive = remember { booleanArrayOf(true) }
+    LaunchedEffect(dialogOpen) { if (fullHeightChat && alive[0]) chromeHost.dialog = dialogOpen }
+    DisposableEffect(Unit) { onDispose { alive[0] = false; if (fullHeightChat) { chromeHost.immersive = false; chromeHost.dialog = false } } }
 
     Column(Modifier.fillMaxSize().background(bg).then(if (key.root) Modifier.statusBarsPadding() else Modifier)) {
         if (!key.root) {
@@ -289,6 +296,8 @@ fun WebScreen(key: WebKey) {
                     (view.context as? android.content.MutableContextWrapper)?.baseContext = ctx
                     (view.parent as? ViewGroup)?.removeView(view)
                     view.apply {
+                        // The first touch ends the page's own loading: history from then on is the person's.
+                        setOnTouchListener { _, _ -> touched[0] = true; false }
                         webChromeClient = object : android.webkit.WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, p: Int) { progress = p / 100f }
                             // Page errors are kept (in memory) for problem reports.
@@ -299,6 +308,9 @@ fun WebScreen(key: WebKey) {
                                 return false
                             }
                             override fun onReceivedTitle(view: WebView?, t: String?) {
+                                // The page keeps the name it was opened with until the person moves on
+                                // (a note opens over x.com's Home and would otherwise be titled "Home").
+                                if (!touched[0] && !key.root) return
                                 t?.substringBeforeLast(" / X")?.trim()?.takeIf { it.isNotBlank() && it != "X" && !it.startsWith("http") && !it.contains("x.com") }?.let { title = it }
                             }
                         }
@@ -338,13 +350,15 @@ fun WebScreen(key: WebKey) {
                                     view.goBack()
                                     nav.open(route)
                                 }
-                                canGoBack = view.canGoBack()
-                                if (fullHeightChat) chromeHost.immersive = isConversation(url)
+                                if (!touched[0]) WebViewCache.settledIndex[view] = view.copyBackForwardList().currentIndex
+                                canGoBack = backable(view)
+                                if (fullHeightChat && alive[0]) chromeHost.immersive = isConversation(url)
                             }
                         }
                         if (cached == null) loadUrl(key.url) else {
                             progress = 1f
-                            canGoBack = canGoBack()
+                            touched[0] = true
+                            canGoBack = backable(this)
                             evaluateJavascript(BG_SCRIPT) { pageBg = parseCssColor(it) ?: pageBg }
                             if (fullHeightChat) chromeHost.immersive = isConversation(url)
                         }

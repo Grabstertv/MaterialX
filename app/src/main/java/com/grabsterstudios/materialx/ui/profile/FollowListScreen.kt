@@ -3,10 +3,6 @@ package com.grabsterstudios.materialx.ui.profile
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.collectAsState
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,9 +19,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.grabsterstudios.materialx.LocalAppContainer
@@ -35,6 +28,7 @@ import com.grabsterstudios.materialx.ui.nav.LocalBottomInset
 import com.grabsterstudios.materialx.ui.nav.LocalNavigator
 import com.grabsterstudios.materialx.ui.timeline.TimelineList
 import com.grabsterstudios.materialx.ui.timeline.rememberTimeline
+import kotlinx.coroutines.launch
 
 private val FollowKind.label get() = when (this) {
     FollowKind.Following -> "Following"
@@ -48,7 +42,9 @@ fun FollowListScreen(userId: String, handle: String, initial: FollowKind) {
     val nav = LocalNavigator.current
     val zeroSlopOn = com.grabsterstudios.materialx.LocalAppContainer.current.zeroSlopSettings.collectAsState().value.enabled
     val repo = LocalAppContainer.current.repo
-    var kind by rememberSaveable { mutableStateOf(initial) }
+    val kinds = listOf(FollowKind.Following, FollowKind.Followers, FollowKind.Verified)
+    val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = kinds.indexOf(initial).coerceAtLeast(0)) { kinds.size }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     Scaffold(
         topBar = {
             TopAppBar(
@@ -62,14 +58,12 @@ fun FollowListScreen(userId: String, handle: String, initial: FollowKind) {
     ) { padding ->
         Column(Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize()) {
             com.grabsterstudios.materialx.designsystem.ContentTabs(
-                listOf(FollowKind.Following, FollowKind.Followers, FollowKind.Verified), kind, { kind = it }, { it.label },
+                kinds, kinds[pager.targetPage], { k -> scope.launch { pager.animateScrollToPage(kinds.indexOf(k)) } }, { it.label },
+                pager = pager,
             )
-            val motion = MaterialTheme.motionScheme
-            AnimatedContent(
-                kind,
-                transitionSpec = { fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) },
-                label = "followKind",
-            ) { k ->
+            // Swipe between the lists, or tap a tab.
+            androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize(), key = { kinds[it].name }) { page ->
+                val k = kinds[page]
                 // Each list keeps its own pages and scroll position.
                 val vm = rememberTimeline("follow:$userId:${k.name}") { cursor -> repo.followList(k, userId, cursor) }
                 TimelineList(

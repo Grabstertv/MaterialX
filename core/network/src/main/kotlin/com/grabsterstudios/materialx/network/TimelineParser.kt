@@ -164,6 +164,7 @@ object TimelineParser {
             conversationId = legacy.s("conversation_id_str"),
             styles = styles,
             communityNote = result.obj("birdwatch_pivot")?.obj("subtitle")?.s("text"),
+            communityNoteLinks = result.obj("birdwatch_pivot")?.obj("subtitle")?.let(::noteLinks).orEmpty(),
             communityNoteUrl = result.obj("birdwatch_pivot")?.let { bw -> noteUrl(bw.s("destinationUrl"), bw.obj("note")?.s("rest_id")) },
             isEdited = (result.obj("edit_control")?.arr("edit_tweet_ids")?.size ?: 1) > 1,
             lang = legacy.s("lang"),
@@ -334,6 +335,19 @@ object TimelineParser {
     private fun JsonObject.l(k: String) = (this[k] as? JsonPrimitive)?.longOrNull ?: s(k)?.toLongOrNull() ?: 0L
     private fun JsonObject.b(k: String) = (this[k] as? JsonPrimitive)?.booleanOrNull ?: false
     private fun JsonArray?.objects(): List<JsonObject> = this?.filterIsInstance<JsonObject>() ?: emptyList()
+
+    /**
+     * A note's links: `subtitle.entities` with a `ref.url`, over `subtitle.text` (which shows each
+     * one shortened). Ranges that don't fit the text are dropped.
+     */
+    internal fun noteLinks(subtitle: JsonObject): List<com.grabsterstudios.materialx.model.TextLink> {
+        val text = subtitle.s("text") ?: return emptyList()
+        return subtitle.arr("entities").objects().mapNotNull { e ->
+            val url = e.obj("ref")?.s("url")?.takeIf { it.startsWith("http") } ?: return@mapNotNull null
+            val from = e.l("fromIndex").toInt(); val to = e.l("toIndex").toInt()
+            if (from < 0 || to <= from || to > text.length) null else com.grabsterstudios.materialx.model.TextLink(from, to, url)
+        }.sortedBy { it.start }
+    }
 
     /** A Community Note's x.com page: X's own link (twitter.com rewritten), else built from its id. */
     internal fun noteUrl(destination: String?, id: String?): String? =
