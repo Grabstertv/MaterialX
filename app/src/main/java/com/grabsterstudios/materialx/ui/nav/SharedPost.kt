@@ -14,51 +14,41 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 
 /**
- * Container transform for opening a post on compact screens: the card in a list and the detail
- * screen share bounds keyed by the post id, so the card expands into the page and shrinks back
- * on back (also after a predictive back gesture). Off in the two-pane layout, where the post stays
- * in the list and its thread opens beside it.
+ * Opening a post on compact screens (D41): the card in the list *is* the post at the top of the
+ * page. Card and page hero share bounds keyed by the post id, so the post moves and grows as one
+ * piece (avatar, text, media together) from where it was to where it lands, while the page
+ * around it fades in. Back runs the same in reverse. Off in the two-pane layout, where the post
+ * stays in the list and its thread opens beside it.
  *
  * Both sides keep their own layout and are scaled to the moving bounds (re-measuring them every
- * frame made the text reflow). Their contents fade *through* rather than cross: the card's fades
- * out quickly, then the page's fades in, so the two never show doubled. The parts both sides have
- * in common, the avatar and the media, travel on their own ([sharedPostPart]).
+ * frame made the text reflow); the two look alike, so they cross-fade in the first stretch of
+ * the move and read as one card. If the hero isn't composed (the page was scrolled down), there
+ * is no pair and the page simply fades: nothing waits for a target that isn't there.
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun Modifier.sharedPost(id: String): Modifier {
     val shared = LocalSharedTransition.current ?: return this
     if (LocalPaneRole.current != PaneRole.Single) return this
+    // A released back gesture: the shrinking page fades out over the card instead (no jump).
+    if (com.grabsterstudios.materialx.ui.common.LocalBackGestureCommitted.current) return this
+    // Only the post being opened or closed morphs; the same post elsewhere (Home and a profile) stays put.
+    if (LocalMorphingPost.current != id) return this
     val scope = LocalNavAnimatedContentScope.current
     val bounds = MaterialTheme.motionScheme.defaultSpatialSpec<Rect>()
     return with(shared) {
         this@sharedPost.sharedBounds(
             rememberSharedContentState("post:$id"),
             animatedVisibilityScope = scope,
-            enter = fadeIn(tween(FADE_IN_MS, delayMillis = FADE_OUT_MS)),
-            exit = fadeOut(tween(FADE_OUT_MS)),
+            enter = fadeIn(tween(CROSSFADE_MS)),
+            exit = fadeOut(tween(CROSSFADE_MS)),
             boundsTransform = { _, _ -> bounds },
             resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.FillWidth, Alignment.TopCenter),
         )
     }
 }
 
-/** A piece of a post that both the card and its page show (avatar, media), moving between them. */
-@OptIn(ExperimentalSharedTransitionApi::class)
-@Composable
-fun Modifier.sharedPostPart(id: String, part: String): Modifier {
-    val shared = LocalSharedTransition.current ?: return this
-    if (LocalPaneRole.current != PaneRole.Single) return this
-    val scope = LocalNavAnimatedContentScope.current
-    val bounds = MaterialTheme.motionScheme.defaultSpatialSpec<Rect>()
-    return with(shared) {
-        this@sharedPostPart.sharedElement(
-            rememberSharedContentState("post:$id:$part"),
-            animatedVisibilityScope = scope,
-            boundsTransform = { _, _ -> bounds },
-        )
-    }
-}
+private const val CROSSFADE_MS = 180
 
-private const val FADE_OUT_MS = 90
-private const val FADE_IN_MS = 210
+/** Id of the post whose page is opening or closing in this tab (null otherwise); see [sharedPost]. */
+val LocalMorphingPost = androidx.compose.runtime.compositionLocalOf<String?> { null }

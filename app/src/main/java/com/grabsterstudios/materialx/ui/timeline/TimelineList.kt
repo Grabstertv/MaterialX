@@ -1,6 +1,10 @@
 package com.grabsterstudios.materialx.ui.timeline
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
@@ -36,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,13 +107,18 @@ fun TimelineList(
     LaunchedEffect(listState, vm) {
         snapshotFlow {
             val info = listState.layoutInfo
-            (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 6
-        }.distinctUntilChanged().collect { nearEnd -> if (nearEnd) vm.loadMore() }
+            ((info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 6) to info.totalItemsCount
+        }.distinctUntilChanged().collect { (nearEnd, _) -> if (nearEnd) vm.loadMore() }
     }
 
     // A refresh replaces the list: land on the newest post instead of wherever the old offset falls.
+    // Only for a refresh that happened since this list last showed: coming back to the list (from
+    // a post, another tab) must keep the reader's place.
+    var shownGeneration by androidx.compose.runtime.saveable.rememberSaveable(vm) { androidx.compose.runtime.mutableIntStateOf(state.generation) }
     LaunchedEffect(listState, vm) {
-        snapshotFlow { s.generation }.distinctUntilChanged().collect { g -> if (g > 0) listState.scrollToItem(0) }
+        snapshotFlow { vm.state.value.generation }.distinctUntilChanged().collect { g ->
+            if (g > shownGeneration) { shownGeneration = g; listState.scrollToItem(0) }
+        }
     }
 
     // Two-pane: the post just opened on the right stays exactly where it was while this column
@@ -252,16 +263,55 @@ fun FollowButton(user: User, modifier: Modifier = Modifier) {
 @Composable
 private fun TrendRow(t: TimelineItem.Trend) {
     val nav = LocalNavigator.current
+    val scheme = MaterialTheme.colorScheme
     Surface(
-        onClick = { nav.open(SearchKey(t.name)) },
+        onClick = { nav.open(SearchKey(t.query ?: t.name)) },
         shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = scheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
     ) {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
-            t.context?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            Text(t.name, style = MaterialTheme.typography.titleMediumEmphasized)
-            t.postCount?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Row(Modifier.heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Ranked trends lead with their place in a playful shape; the top three stand out.
+            t.rank?.let { rank ->
+                val top = rank.toIntOrNull()?.let { it <= 3 } == true
+                Box(
+                    Modifier.size(44.dp).clip(MaterialShapes.Cookie7Sided.toShape())
+                        .background(if (top) scheme.tertiaryContainer else scheme.surfaceContainerHighest),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        rank, style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = if (top) scheme.onTertiaryContainer else scheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(16.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                // News stories: who's posting about it (a small facepile) beside the context line.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (t.faces.isNotEmpty()) {
+                        Box(Modifier.padding(end = 8.dp)) {
+                            t.faces.take(3).forEachIndexed { i, url ->
+                                coil3.compose.AsyncImage(
+                                    url, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = Modifier.padding(start = (i * 14).dp).size(22.dp).clip(CircleShape)
+                                        .border(1.5.dp, scheme.surfaceContainer, CircleShape).background(scheme.surfaceContainerHighest),
+                                )
+                            }
+                        }
+                    }
+                    t.context?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+                Text(t.name, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                t.postCount?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant) }
+            }
+            t.imageUrl?.let { url ->
+                Spacer(Modifier.width(12.dp))
+                coil3.compose.AsyncImage(
+                    url.replace("name=orig", "name=small"), null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.size(84.dp).clip(MaterialTheme.shapes.large).background(scheme.surfaceContainerHighest),
+                )
+            }
         }
     }
 }
@@ -280,12 +330,43 @@ private fun NotificationRow(n: TimelineItem.Notification) {
             Badge(Icons.Filled.Star, MaterialShapes.SoftBurst.toShape(), scheme.tertiary, scheme.onTertiary)
         else -> Badge(Icons.Filled.Notifications, MaterialShapes.Pentagon.toShape(), scheme.surfaceContainerHighest, scheme.onSurface)
     }
+    // Marked unread in the app (long-press): a dot and a tinted card until it's opened again.
+    val container = LocalAppContainer.current
+    val unread = n.key in container.localUnread.collectAsState().value
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    fun setUnread(value: Boolean) = scope.launch {
+        container.settings.setLocalUnread(n.key, value)
+        if (value && container.settings.takeUnreadHint()) {
+            nav.showMessage("Unread is a MaterialX feature: on X this notification stays read.")
+        }
+    }
+    val shape = MaterialTheme.shapes.extraLarge
     Surface(
-        onClick = { n.post?.let { nav.open(PostKey(it.id)) } ?: n.users.firstOrNull()?.let { nav.open(ProfileKey(it.handle)) } },
-        shape = MaterialTheme.shapes.extraLarge,
-        color = scheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        shape = shape,
+        color = if (unread) scheme.secondaryContainer else scheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(shape)
+            .combinedClickable(
+                onClick = {
+                    if (unread) setUnread(false)
+                    n.post?.let { nav.open(PostKey(it.id)) } ?: n.users.firstOrNull()?.let { nav.open(ProfileKey(it.handle)) }
+                },
+                onLongClick = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menu = true },
+                onLongClickLabel = if (unread) "Mark as read" else "Mark as unread",
+            ),
     ) {
+        Box {
+        androidx.compose.material3.DropdownMenu(menu, { menu = false }, shape = MaterialTheme.shapes.large) {
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text(if (unread) "Mark as read" else "Mark as unread") },
+                leadingIcon = { Icon(if (unread) Icons.Filled.Notifications else Icons.Outlined.NotificationsActive, null) },
+                onClick = { menu = false; setUnread(!unread) },
+            )
+        }
+        if (unread) {
+            Box(Modifier.align(Alignment.TopEnd).padding(14.dp).size(10.dp).clip(CircleShape).background(scheme.primary).semantics { contentDescription = "Unread" })
+        }
         Row(Modifier.padding(16.dp)) {
             Box(Modifier.size(44.dp).clip(badge.shape).background(badge.bg), contentAlignment = Alignment.Center) {
                 Icon(badge.icon, null, tint = badge.fg, modifier = Modifier.size(22.dp))
@@ -307,6 +388,7 @@ private fun NotificationRow(n: TimelineItem.Notification) {
                 }
             }
         }
+        }
     }
 }
 
@@ -322,6 +404,70 @@ private fun ErrorBox(message: String, onRetry: () -> Unit) {
             Icon(Icons.Outlined.ErrorOutline, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.error)
             Text(message, textAlign = TextAlign.Center)
             Button(onClick = onRetry) { Text("Retry") }
+        }
+    }
+}
+
+/**
+ * "N new posts" over the top of a feed, with the faces of who posted. Springs in when
+ * [TimelineViewModel.checkNewer] finds something; tapping it puts the new posts on top and
+ * scrolls up to them.
+ */
+@Composable
+fun NewPostsPill(vm: TimelineViewModel, listState: LazyListState, modifier: Modifier = Modifier, onShow: () -> Unit = {}) {
+    val state by vm.state.collectAsState()
+    val motion = MaterialTheme.motionScheme
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    // Kept while animating out, so the pill doesn't go blank as it leaves.
+    val last = remember { arrayOf<List<TimelineItem>>(emptyList()) }
+    if (state.pending.isNotEmpty()) last[0] = state.pending
+    val pending = last[0]
+    androidx.compose.animation.AnimatedVisibility(
+        visible = state.pending.isNotEmpty(),
+        enter = androidx.compose.animation.slideInVertically(motion.defaultSpatialSpec()) { -it * 2 } +
+            androidx.compose.animation.scaleIn(motion.defaultSpatialSpec(), initialScale = 0.6f) +
+            androidx.compose.animation.fadeIn(motion.defaultEffectsSpec()),
+        exit = androidx.compose.animation.slideOutVertically(motion.fastSpatialSpec()) { -it * 2 } +
+            androidx.compose.animation.fadeOut(motion.fastEffectsSpec()),
+        modifier = modifier,
+    ) {
+        val authors = pending.mapNotNull {
+            when (it) {
+                is TimelineItem.PostItem -> it.post.author
+                is TimelineItem.Thread -> it.posts.firstOrNull()?.author
+                else -> null
+            }
+        }.distinctBy { it.id }.take(3)
+        val count = pending.size
+        Surface(
+            onClick = {
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
+                vm.showPending(); onShow()
+                scope.launch { listState.animateScrollToItem(0) }
+            },
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            shadowElevation = 6.dp,
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            Row(Modifier.padding(start = 8.dp, end = 18.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(androidx.compose.material.icons.Icons.Filled.ArrowUpward, null, Modifier.padding(start = 4.dp, end = 6.dp).size(20.dp))
+                Box {
+                    authors.forEachIndexed { i, u ->
+                        Box(
+                            Modifier.padding(start = (i * 20).dp).size(32.dp).clip(CircleShape)
+                                .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
+                        ) { Avatar(u, 32.dp, clickable = false) }
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (count == 1) "1 new post" else "$count new posts",
+                    style = MaterialTheme.typography.labelLargeEmphasized,
+                )
+            }
         }
     }
 }

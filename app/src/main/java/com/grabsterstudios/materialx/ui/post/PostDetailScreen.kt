@@ -14,10 +14,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.FilledTonalButton
@@ -70,6 +72,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 private val AVATAR = 40.dp
 private val ROW_START = 16.dp
 private val ROW_TOP = 12.dp
+/** Extra start padding per branch level of a reply thread. */
+private val DEPTH_INDENT = 20.dp
+
+/** How often an open post refreshes its numbers. */
+private const val LIVE_COUNTS_MS = 30_000L
 
 /**
  * A post and its conversation (D21). Earlier posts in the thread fold into a chip above a large
@@ -112,15 +119,46 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
     LaunchedEffect(list, vm) {
         snapshotFlow {
             val info = list.layoutInfo
-            (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 6
-        }.distinctUntilChanged().collect { if (it) vm.loadMore() }
+            // With the count: a first page that fits on screen still asks for the next one once it lands
+            // (near-the-end alone was already true while loading, so it never fired again).
+            ((info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 6) to info.totalItemsCount
+        }.distinctUntilChanged().collect { (nearEnd, _) -> if (nearEnd) vm.loadMore() }
     }
 
-    val items = s.items
+    // X sometimes sends the post itself inside a conversation module (parsed as a Thread): split
+    // that thread so the post is found and its replies show (otherwise none appeared at all).
+    val items = s.items.flatMap { item ->
+        if (item is TimelineItem.Thread && item.posts.any { it.id == id }) item.posts.map { TimelineItem.PostItem("${item.key}-${it.id}", it) }
+        else listOf(item)
+    }
     val focalIndex = items.indexOfFirst { it is TimelineItem.PostItem && it.post.id == id }
     // The post itself shows at once from the cache while the thread (TweetDetail) loads or retries.
-    val cached = remember(id) { PostCache[id] }
-    val focal = (items.getOrNull(focalIndex) as? TimelineItem.PostItem)?.post ?: cached
+    // Its newest copy is kept across sort changes (each sort loads anew; falling back to the older
+    // cached card made the numbers jump back and forth).
+    val loaded = (items.getOrNull(focalIndex) as? TimelineItem.PostItem)?.post
+    var kept by remember(id) { mutableStateOf(PostCache[id]) }
+    // Each sort keeps its own copy from when it loaded; counts only grow, so the highest wins and
+    // going back to an earlier sort never shows older numbers.
+    LaunchedEffect(loaded) { if (loaded != null) kept = newestCounts(kept, loaded) }
+
+    // Live numbers while the page is open and the app is in use: one small request every 30 s
+    // (stops in the background and when the page closes). Likes, reposts and bookmarks go through
+    // the shared interaction state, so every screen shows them; replies, quotes and views here.
+    var live by remember(id) { mutableStateOf<Post?>(null) }
+    val foreground by container.foreground.collectAsState()
+    LaunchedEffect(id, foreground) {
+        if (!foreground) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(LIVE_COUNTS_MS)
+            runCatching { repo.post(id) }.getOrNull()?.let { fresh ->
+                live = fresh
+                container.interactions.refresh(fresh)
+            }
+        }
+    }
+    val focal = (if (loaded != null) newestCounts(kept, loaded) else kept)?.let { base ->
+        live?.let { l -> base.copy(replyCount = l.replyCount, quoteCount = l.quoteCount, viewCount = l.viewCount ?: base.viewCount) } ?: base
+    }
     val ancestors = if (focalIndex > 0) items.take(focalIndex).filterIsInstance<TimelineItem.PostItem>().map { it.post } else emptyList()
     // Replies: single posts and reply chains, each one group on the sheet.
     val replies: List<Pair<String, List<Post>>> = if (focalIndex < 0) emptyList() else items.drop(focalIndex + 1).mapNotNull {
@@ -129,13 +167,13 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
             is TimelineItem.Thread -> it.key to it.posts
             else -> null
         }
-    }
+    }.let(::joinAnswers)
     // The direct parent always shows; anything older folds into a chip until asked for.
     val shownAncestors = if (showEarlier) ancestors else ancestors.takeLast(1)
     val hiddenCount = ancestors.size - shownAncestors.size
 
     Scaffold(
-        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection).sharedPost(id),
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             TopAppBar(
                 title = {
@@ -206,12 +244,29 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
                             { when (it) { ReplySort.Relevant -> "Top"; ReplySort.Recent -> "Recent"; ReplySort.Likes -> "Most liked" } },
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                         )
+                        // The author limited replies: say so, like x.com ("Who can reply?").
+                        focal.replyLimit?.let { limit ->
+                            Surface(
+                                shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                            ) {
+                                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(androidx.compose.material.icons.Icons.Outlined.Lock, null, Modifier.size(20.dp))
+                                    Spacer(Modifier.width(12.dp))
+                                    Column {
+                                        Text("Who can reply?", style = MaterialTheme.typography.titleSmallEmphasized)
+                                        Text(limit, style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 if (replies.isEmpty() && !s.appending && !s.initialLoading && s.error == null) {
                     item("no-replies") {
                         Text(
-                            "No replies yet.", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            if (focal.replyLimit != null) "No replies here yet." else "No replies yet.", color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                         )
                     }
@@ -222,13 +277,17 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
                         top = i == 0, bottom = i == replies.lastIndex,
                     ) {
                         if (i > 0) HorizontalDivider(Modifier.padding(start = ROW_START + AVATAR + 12.dp, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                        posts.forEachIndexed { j, p -> ReplyRow(p, lineTop = j > 0, lineBottom = j < posts.lastIndex) }
+                        // Who answers whom: connectors for straight chains, indents + "Replying to" where it branches.
+                        val placed = remember(posts, focal.id) { placeReplies(posts, focal) }
+                        posts.forEachIndexed { j, p ->
+                            ReplyRow(p, lineTop = placed[j].connectedAbove, lineBottom = placed.getOrNull(j + 1)?.connectedAbove == true, placement = placed[j])
+                        }
                     }
                 }
                 if (s.appending || s.initialLoading) item("append") { Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { LoadingIndicator() } }
                 else if (s.error != null) item("append-error") {
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (focalIndex < 0) "Replies couldn't load. undefined" else s.error!!, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Text(if (focalIndex < 0) "Replies couldn't load. ${s.error}" else s.error!!, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         OutlinedButton(onClick = { vm.retry() }) { Text("Retry") }
                     }
                 }
@@ -261,20 +320,32 @@ private fun Sheet(
  * below it, then name, text, media and compact actions. Tapping opens it (morphing on compact).
  */
 @Composable
-private fun ReplyRow(post: Post, lineTop: Boolean, lineBottom: Boolean) {
+private fun ReplyRow(post: Post, lineTop: Boolean, lineBottom: Boolean, placement: ReplyPlacement? = null) {
     val nav = LocalNavigator.current
-    val line = MaterialTheme.colorScheme.outlineVariant
+    val scheme = MaterialTheme.colorScheme
+    val line = scheme.outlineVariant
+    val depth = placement?.depth ?: 0
+    val indent = DEPTH_INDENT * depth
+    // One colour per level, so a branch can be followed down the page.
+    val rails = listOf(scheme.primary, scheme.tertiary, scheme.secondary)
     Row(
         Modifier.fillMaxWidth()
             .sharedPost(post.id)
             .clickable { nav.open(PostKey(post.id)) }
             .drawBehind {
-                val x = (ROW_START + AVATAR / 2).toPx()
+                val x = (ROW_START + indent + AVATAR / 2).toPx()
                 val w = 2.dp.toPx()
                 if (lineTop) drawLine(line, Offset(x, 0f), Offset(x, (ROW_TOP - 4.dp).toPx()), w)
                 if (lineBottom) drawLine(line, Offset(x, (ROW_TOP + AVATAR + 4.dp).toPx()), Offset(x, size.height), w)
+                for (level in 1..depth) {
+                    val rx = (ROW_START + DEPTH_INDENT * (level - 1) + 4.dp).toPx()
+                    drawLine(
+                        rails[(level - 1) % rails.size].copy(alpha = 0.7f), Offset(rx, 4.dp.toPx()), Offset(rx, size.height - 4.dp.toPx()),
+                        3.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round,
+                    )
+                }
             }
-            .padding(start = ROW_START, end = 4.dp, top = ROW_TOP, bottom = 8.dp),
+            .padding(start = ROW_START + indent, end = 4.dp, top = ROW_TOP, bottom = 8.dp),
     ) {
         Avatar(post.author, AVATAR)
         Spacer(Modifier.width(12.dp))
@@ -287,6 +358,13 @@ private fun ReplyRow(post: Post, lineTop: Boolean, lineBottom: Boolean) {
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                         )
                         VerifiedBadge(post.author.verification)
+                        if (placement?.byAuthor == true) {
+                            Surface(
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                                color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer,
+                                modifier = Modifier.padding(start = 6.dp),
+                            ) { Text("Author", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) }
+                        }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -298,6 +376,12 @@ private fun ReplyRow(post: Post, lineTop: Boolean, lineBottom: Boolean) {
                     }
                 }
                 PostMenu(post)
+            }
+            placement?.replyingTo?.let { handle ->
+                Text(
+                    "Replying to @$handle", style = MaterialTheme.typography.labelLarge, color = scheme.primary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp),
+                )
             }
             PostBody(post, Modifier.padding(end = 12.dp), showReplyingTo = false, collapsible = true)
             StatsLine(post, Modifier.padding(top = 8.dp, end = 12.dp))
@@ -313,8 +397,9 @@ private fun HeroPost(post: Post, connected: Boolean) {
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (connected) 2.dp else 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (connected) 2.dp else 4.dp).sharedPost(post.id),
     ) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalActionPillColor provides MaterialTheme.colorScheme.surfaceBright) {
         Column(Modifier.padding(vertical = 18.dp)) {
             PostHeader(post, Modifier.padding(start = 18.dp, end = 4.dp), avatar = 52.dp)
             PostBody(post, Modifier.padding(horizontal = 18.dp), large = true)
@@ -334,6 +419,7 @@ private fun HeroPost(post: Post, connected: Boolean) {
                 StatsLine(post, large = true)
             }
             ActionRow(post, Modifier.padding(start = 12.dp, end = 12.dp, top = 14.dp), large = true)
+        }
         }
     }
 }

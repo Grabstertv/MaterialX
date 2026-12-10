@@ -120,7 +120,7 @@ fun ReportScreen(onBack: () -> Unit) {
         topBar = {
             LargeFlexibleTopAppBar(
                 title = { Text("Report a problem") },
-                subtitle = { Text("Anonymous. You choose what's included") },
+                subtitle = { Text("Reports are anonymous. You can choose what to include") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 scrollBehavior = scroll,
             )
@@ -135,13 +135,13 @@ fun ReportScreen(onBack: () -> Unit) {
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Section("What kind of problem?") {
+                Section("What happened?") {
                     FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Kind.entries.forEach { k -> FilterChip(kind == k, { kind = k; built = null }, { Text(k.label) }) }
                     }
                     OutlinedTextField(
                         what, { what = it; built = null },
-                        label = { Text("What happened?") },
+                        label = { Text("Describe what happened briefly..") },
                         placeholder = {
                             Text(if (kind == Kind.Missing) "What does x.com show that the app doesn't?" else "What you did, what you expected, what you saw")
                         },

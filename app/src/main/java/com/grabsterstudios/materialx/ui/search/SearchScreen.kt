@@ -46,7 +46,10 @@ import kotlinx.coroutines.launch
 
 private val TABS = listOf(SearchTab.Top, SearchTab.Latest, SearchTab.People, SearchTab.Media)
 
-/** Search: a pill field on top and Top / Latest / People / Media results. Explore and trends come in Phase 5. */
+/** A post link: https://x.com/<handle>/status/<id> (also twitter.com and the embed hosts). */
+private val POST_LINK = Regex("""^\s*(?:https?://)?(?:www\.|mobile\.)?[a-z0-9.-]+\.com/[A-Za-z0-9_]+/status(?:es)?/(\d+)""", RegexOption.IGNORE_CASE)
+
+/** Search: a pill field on top; Explore (trends, news) until something is searched, then Top / Latest / People / Media results. */
 @Composable
 fun SearchScreen(initialQuery: String?, isRoot: Boolean) {
     val nav = LocalNavigator.current
@@ -66,22 +69,23 @@ fun SearchScreen(initialQuery: String?, isRoot: Boolean) {
                 else IconButton(onClick = nav::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
             },
             trailingIcon = {
-                if (text.isNotEmpty()) IconButton(onClick = { text = "" }) { Icon(Icons.Filled.Close, "Clear") }
+                // Clearing the field goes back to Explore.
+                if (text.isNotEmpty()) IconButton(onClick = { text = ""; if (isRoot) query = "" }) { Icon(Icons.Filled.Close, "Clear") }
             },
             singleLine = true,
             shape = CircleShape,
             colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { query = text.trim(); focus.clearFocus() }),
+            keyboardActions = KeyboardActions(onSearch = {
+                focus.clearFocus()
+                // A pasted post link (x.com, twitter.com or an embed host) opens that post.
+                val postId = POST_LINK.find(text)?.groupValues?.get(1)
+                if (postId != null) nav.open(com.grabsterstudios.materialx.ui.nav.PostKey(postId)) else query = text.trim()
+            }),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         )
         if (query.isBlank()) {
-            Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) {
-                Text(
-                    "Search for people, posts and topics.\nExplore and trends arrive in Phase 5.",
-                    textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Explore()
             return@Column
         }
         // Swipe between Top / Latest / People / Media, or tap a tab; each keeps its own results.
@@ -100,5 +104,53 @@ fun SearchScreen(initialQuery: String?, isRoot: Boolean) {
                 emptyText = "No results for \"$q\"",
             )
         }
+    }
+}
+
+/** Explore's tabs, loaded once per process (they rarely change). */
+private object ExploreTabsCache { var tabs: List<com.grabsterstudios.materialx.network.XRepository.ExploreTab>? = null }
+
+/**
+ * Explore, before anything is searched: X's own tabs (For you, Trending, News, Sports,
+ * Entertainment) as swipeable pages of trends, stories and posts. A trend opens its search.
+ */
+@Composable
+private fun Explore() {
+    val repo = LocalAppContainer.current.repo
+    var tabs by androidx.compose.runtime.remember { mutableStateOf(ExploreTabsCache.tabs) }
+    var failed by androidx.compose.runtime.remember { mutableStateOf(false) }
+    var attempt by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(attempt) {
+        if (tabs != null) return@LaunchedEffect
+        failed = false
+        runCatching { repo.exploreTabs() }
+            .onSuccess { t -> if (t.isEmpty()) failed = true else { ExploreTabsCache.tabs = t; tabs = t } }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; failed = true }
+    }
+    val list = tabs
+    if (list == null) {
+        Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) {
+            if (!failed) androidx.compose.material3.LoadingIndicator()
+            else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Explore couldn't load.", textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                androidx.compose.material3.Button(onClick = { attempt++ }, modifier = Modifier.padding(top = 12.dp)) { Text("Try again") }
+            }
+        }
+        return
+    }
+    val pager = androidx.compose.foundation.pager.rememberPagerState { list.size }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    com.grabsterstudios.materialx.designsystem.ContentTabs(
+        list, list[pager.targetPage.coerceIn(0, list.lastIndex)], { t -> scope.launch { pager.animateScrollToPage(list.indexOf(t)) } }, { it.label },
+        scrollable = true, pager = pager,
+    )
+    androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize(), key = { list[it].id }) { page ->
+        val t = list[page]
+        val vm = rememberTimeline("explore-${t.id}", root = true) { cursor -> repo.exploreTimeline(t.id, cursor) }
+        TimelineList(
+            vm, rememberLazyListState(),
+            contentPadding = PaddingValues(top = 4.dp, bottom = LocalBottomInset.current),
+            emptyText = "Nothing trending here right now.",
+        )
     }
 }

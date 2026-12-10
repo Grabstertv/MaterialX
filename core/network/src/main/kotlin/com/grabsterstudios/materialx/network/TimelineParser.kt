@@ -91,9 +91,14 @@ object TimelineParser {
             "TimelineTrend" -> TimelineItem.Trend(
                 key = entryId,
                 name = ic.s("name") ?: return null,
-                context = ic.obj("trend_metadata")?.s("domain_context"),
+                // Stories (AI news) carry their context line in social_context instead.
+                context = ic.obj("trend_metadata")?.s("domain_context") ?: ic.obj("social_context")?.s("text"),
                 postCount = ic.obj("trend_metadata")?.s("meta_description"),
                 promoted = promoted || ic.obj("promoted_metadata") != null,
+                query = trendQuery(ic.obj("trend_url")?.s("url") ?: ic.obj("trend_metadata")?.obj("url")?.s("url")),
+                rank = ic.s("rank"),
+                imageUrl = ic.obj("thumbnail_image")?.s("original_img_url") ?: ic.arr("images").objects().firstOrNull()?.s("url"),
+                faces = ic.obj("social_context")?.arr("contextImageUrls")?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty(),
             )
             "TimelineNotification" -> parseNotification(entryId, ic)
             "TimelineCommunity" -> parseCommunity(ic.obj("community_results")?.obj("result"))?.let {
@@ -101,6 +106,40 @@ object TimelineParser {
             }
             else -> TimelineItem.Unsupported(entryId, ic.s("itemType") ?: ic.s("__typename") ?: "unknown")
         }
+    }
+
+    /** The `query` of a trend link such as `twitter://search/?query=%23Foo&src=trend_click`. */
+    internal fun trendQuery(url: String?): String? {
+        val q = url?.substringAfter('?', "")?.split('&')?.firstOrNull { it.startsWith("query=") }?.removePrefix("query=") ?: return null
+        return runCatching { java.net.URLDecoder.decode(q, "UTF-8") }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * Explore's tabs (Explore, Trending, News…) from an ExplorePage response, as (timeline id,
+     * label). Each tab is an object with a `labelText`; its GenericTimelineById id is
+     * `timeline.id` (its own `id` is only a slug such as "trending", used when nothing better).
+     */
+    fun parseExploreTabs(data: JsonElement?): List<Pair<String, String>> {
+        // label -> (id, is it a real timeline id)
+        val out = LinkedHashMap<String, Pair<String, Boolean>>()
+        fun walk(e: JsonElement?) {
+            when (e) {
+                is JsonObject -> {
+                    val label = e.s("labelText") ?: e.s("label_text")
+                    if (label != null) {
+                        val real = e.obj("timeline")?.s("id") ?: e.s("timelineId")
+                        val id = real ?: e.s("id")
+                        val known = out[label]
+                        if (id != null && (known == null || (!known.second && real != null))) out[label] = id to (real != null)
+                    }
+                    e.values.forEach(::walk)
+                }
+                is JsonArray -> e.forEach(::walk)
+                else -> {}
+            }
+        }
+        walk(data)
+        return out.map { (label, v) -> v.first to label }
     }
 
     private fun parseNotification(entryId: String, ic: JsonObject): TimelineItem {
@@ -118,6 +157,22 @@ object TimelineParser {
             post = post,
             timestamp = ic.s("timestamp_ms"),
         )
+    }
+
+    /** The author's reply setting as X words it, or null when anyone can reply. */
+    internal fun replyLimit(wrapper: JsonObject, legacy: JsonObject, author: String): String? {
+        val control = legacy.obj("conversation_control")
+        val owner = control?.obj("conversation_owner_results")?.obj("result")?.obj("core")?.s("screen_name") ?: author
+        val prompt = wrapper.obj("limitedActionResults")?.arr("limited_actions").objects()
+            .firstOrNull { it.s("action") == "Reply" }?.obj("prompt")?.obj("subtext")?.s("text")
+        return when (control?.s("policy")) {
+            null -> prompt
+            "ByInvitation" -> "Only accounts @$owner mentioned can reply."
+            "Community" -> "Only accounts @$owner follows or mentioned can reply."
+            "Verified" -> "Only verified accounts can reply."
+            "Subscribers" -> "Only @$owner's subscribers can reply."
+            else -> prompt ?: "Only some accounts can reply."
+        }
     }
 
     fun parsePost(resultIn: JsonObject?): Post? {
@@ -161,6 +216,8 @@ object TimelineParser {
             poll = parsePoll(result.obj("card")),
             card = parseCard(result.obj("card")),
             inReplyToHandle = legacy.s("in_reply_to_screen_name"),
+            inReplyToId = legacy.s("in_reply_to_status_id_str"),
+            replyLimit = replyLimit(resultIn, legacy, author.handle),
             conversationId = legacy.s("conversation_id_str"),
             styles = styles,
             communityNote = result.obj("birdwatch_pivot")?.obj("subtitle")?.s("text"),

@@ -19,6 +19,13 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.ShortText
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.ViewCarousel
+import androidx.compose.material.icons.outlined.Gif
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Info
@@ -31,6 +38,7 @@ import androidx.compose.runtime.getValue
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Pin
 import androidx.compose.material.icons.outlined.SpaceDashboard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,8 +82,20 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
     val privacy by container.privacy.collectAsState()
     val push by container.settings.pushNotifications.collectAsState(true)
     val shortenLong by container.shortenLongPosts.collectAsState()
+    val countText by container.settings.composerCountText.collectAsState(true)
+    val autoplayGifs by container.autoplayGifs.collectAsState()
+    val carousel by container.mediaCarousel.collectAsState()
+    val newPosts by container.settings.newPostsButton.collectAsState(true)
+    val embedHost by container.embedHost.collectAsState()
+    var embedPicker by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    if (embedPicker) {
+        EmbedHostDialog(embedHost, onDismiss = { embedPicker = false }) { host ->
+            embedPicker = false
+            scope.launch { container.settings.setEmbedHost(host) }
+        }
+    }
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
@@ -121,9 +141,45 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
             item {
                 SwitchRow(
                     Icons.AutoMirrored.Outlined.ShortText, "Shorten long posts", "Show the first lines in lists, with Show more",
-                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Single,
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.First,
                     checked = shortenLong,
                 ) { v -> scope.launch { container.settings.setShortenLongPosts(v) } }
+            }
+            item {
+                SwitchRow(
+                    Icons.Outlined.Gif, "Autoplay GIFs", "Play GIFs in lists while they're on screen, muted",
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Middle,
+                    checked = autoplayGifs,
+                ) { v -> scope.launch { container.settings.setAutoplayGifs(v) } }
+            }
+            item {
+                SwitchRow(
+                    Icons.Outlined.ViewCarousel, "Photo carousel", "Posts with several photos show them as a swipeable carousel",
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Middle,
+                    checked = carousel,
+                ) { v -> scope.launch { container.settings.setMediaCarousel(v) } }
+            }
+            item {
+                SwitchRow(
+                    Icons.Outlined.ArrowUpward, "New posts button", "Home offers new posts at the top when X has some for you",
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Last,
+                    checked = newPosts,
+                ) { v -> scope.launch { container.settings.setNewPostsButton(v) } }
+            }
+            item { GroupLabel("Sharing") }
+            item {
+                SettingsRow(
+                    Icons.Outlined.Link, "Embed links", "Copy embed link uses $embedHost: posts unfurl in Discord, Telegram…",
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Single,
+                ) { embedPicker = true }
+            }
+            item { GroupLabel("Writing") }
+            item {
+                SwitchRow(
+                    Icons.Outlined.Pin, "Characters left", "Show the count next to the progress ring while writing",
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Single,
+                    checked = countText,
+                ) { v -> scope.launch { container.settings.setComposerCountText(v) } }
             }
             item { GroupLabel("Notifications") }
             item {
@@ -257,4 +313,49 @@ internal fun SettingsRow(
     } else {
         Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = shape, modifier = Modifier.fillMaxWidth()) { content() }
     }
+}
+
+/** Pick the host "Copy embed link" uses: a popular one, or your own. */
+@Composable
+private fun EmbedHostDialog(current: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    val providers = com.grabsterstudios.materialx.network.EmbedLinks.providers
+    val isCustom = providers.none { it.first == current }
+    var choice by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(if (isCustom) "custom" else current) }
+    var custom by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(if (isCustom) current else "") }
+    val customHost = com.grabsterstudios.materialx.network.EmbedLinks.normalizeHost(custom)
+    val picked = if (choice == "custom") customHost else choice
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Embed links") },
+        text = {
+            androidx.compose.foundation.layout.Column {
+                Text(
+                    "Copy embed link gives a link that shows the post's text and media when pasted in chat apps.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+                (providers.map { it.first to it.second } + ("custom" to "Your own")).forEach { (key, label) ->
+                    androidx.compose.foundation.layout.Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium)
+                            .selectable(choice == key, role = androidx.compose.ui.semantics.Role.RadioButton) { choice = key },
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.RadioButton(selected = choice == key, onClick = null)
+                        Text(label, modifier = Modifier.padding(start = 12.dp))
+                    }
+                }
+                if (choice == "custom") {
+                    androidx.compose.material3.OutlinedTextField(
+                        custom, { custom = it }, singleLine = true,
+                        label = { Text("Host, e.g. embed.example.com") },
+                        isError = custom.isNotBlank() && customHost == null,
+                        supportingText = { if (custom.isNotBlank() && customHost == null) Text("That isn't a web address") },
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { picked?.let(onPick) }, enabled = picked != null) { Text("Save") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

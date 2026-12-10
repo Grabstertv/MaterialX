@@ -106,6 +106,10 @@ data class Post(
     val poll: Poll? = null,
     val card: LinkCard? = null,
     val inReplyToHandle: String? = null,
+    /** The post this one answers (null for a post that starts a conversation). */
+    val inReplyToId: String? = null,
+    /** Who may reply, when the author limited it ("Only accounts @x mentions can reply"). */
+    val replyLimit: String? = null,
     val conversationId: String? = null,
     /** Premium formatting (bold / italic ranges) over [text]. */
     val styles: List<TextStyleSpan> = emptyList(),
@@ -143,6 +147,14 @@ sealed interface TimelineItem {
         val context: String?,
         val postCount: String?,
         val promoted: Boolean = false,
+        /** What to search for when opened (from the trend's link), else [name]. */
+        val query: String? = null,
+        /** Position in a ranked trends list ("1", "2"…), when X gives one. */
+        val rank: String? = null,
+        /** A news story's picture (Explore's "Today's News"). */
+        val imageUrl: String? = null,
+        /** Avatars of people posting about it (a story's facepile). */
+        val faces: List<String> = emptyList(),
     ) : TimelineItem
 
     /** A community card (Explore, your memberships). */

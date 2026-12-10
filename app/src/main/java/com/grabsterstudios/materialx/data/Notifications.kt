@@ -124,34 +124,59 @@ object XNotifications {
     }
 }
 
-/** One background check; see [XNotifications]. */
+/**
+ * When an X notification happened, in ms: its own timestamp, else the time encoded in the post
+ * id (X ids are snowflakes). Used for the "already handled" watermark.
+ */
+internal object NotificationTimes {
+    private const val TWITTER_EPOCH = 1288834974657L
+
+    fun snowflakeMs(id: String?): Long? = id?.toLongOrNull()?.takeIf { it > 0 }?.let { (it shr 22) + TWITTER_EPOCH }
+
+    fun of(item: TimelineItem): Long? = when (item) {
+        is TimelineItem.Notification -> item.timestamp?.toLongOrNull() ?: snowflakeMs(item.post?.id)
+        is TimelineItem.PostItem -> snowflakeMs(item.post.id)
+        else -> null
+    }
+
+    /** The items newer than [watermark]. */
+    fun <T : TimelineItem> newer(items: List<T>, watermark: Long): List<T> = items.filter { (of(it) ?: 0L) > watermark }
+
+    fun newest(items: List<TimelineItem>): Long? = items.mapNotNull(::of).maxOrNull()
+}
+
+/**
+ * One background check; see [XNotifications]. Each X notification becomes a system notification
+ * at most once: only ones newer than the watermark show, and the watermark then moves past them
+ * (dismissed or not, they never come back). While the app is open nothing is posted; what's there
+ * counts as seen.
+ */
 class NotificationWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val container = (applicationContext as MaterialXApp).container
         if (!container.settings.pushNotifications.first()) return Result.success()
         if (container.api.session()?.isValid != true) return Result.success()
-        return runCatching {
+        // Failures wait for the next periodic run (no quick retries that would re-check every few minutes).
+        runCatching {
             val unread = container.repo.badgeCounts().notifications
             container.unreadNotifications.value = unread
-            val seen = container.settings.seenNotifications()
+            val mark = container.settings.notificationsWatermark()
             // Nothing unread and a baseline exists: done, without fetching the timeline.
-            if (unread == 0 && seen != null) return Result.success()
+            if (unread == 0 && mark != null) return Result.success()
             val all = container.repo.notifications().items.filterIsInstance<TimelineItem.Notification>()
             val mentions = container.repo.notifications(com.grabsterstudios.materialx.network.XRepository.NotificationTab.Mentions)
                 .items.filterIsInstance<TimelineItem.PostItem>()
-            val keys = all.map { it.key } + mentions.map { it.key }
-            if (seen == null) {
-                // First check: remember what's already there instead of replaying it all.
-                container.settings.setSeenNotifications(keys.toSet())
-                return Result.success()
+            val newest = NotificationTimes.newest(all + mentions)
+            if (mark != null && !container.foreground.value) {
+                val freshMentions = NotificationTimes.newer(mentions, mark)
+                val mentionPosts = freshMentions.map { it.post.id }.toSet()
+                // Mentions also appear in All; show each once.
+                val fresh = NotificationTimes.newer(all, mark).filter { it.post?.id !in mentionPosts }
+                XNotifications.show(applicationContext, fresh, freshMentions)
             }
-            val freshMentions = mentions.filter { it.key !in seen }
-            val mentionPosts = freshMentions.map { it.post.id }.toSet()
-            // Mentions also appear in All; show each once.
-            val fresh = all.filter { it.key !in seen && it.post?.id !in mentionPosts }
-            XNotifications.show(applicationContext, fresh, freshMentions)
-            container.settings.setSeenNotifications((keys + seen).take(400).toSet())
-            Result.success()
-        }.getOrElse { if (it is com.grabsterstudios.materialx.network.NotLoggedInException) Result.success() else Result.retry() }
+            // First check (no replay of what's already there), app in use, or shown: all handled.
+            newest?.let { container.settings.advanceNotificationsWatermark(it) }
+        }
+        return Result.success()
     }
 }

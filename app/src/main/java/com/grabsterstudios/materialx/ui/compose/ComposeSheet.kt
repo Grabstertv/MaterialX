@@ -63,6 +63,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -223,7 +225,7 @@ fun ComposeSheet(controller: ComposeController) {
             present = true
             back.snapTo(0f)
             launch { snapshotFlow { progress.value >= 0.7f }.collect { if (it) arrived = true } }
-            progress.animateTo(1f, motion.slowSpatialSpec())
+            progress.animateTo(1f, motion.defaultSpatialSpec())
         } else if (present) {
             arrived = false
             progress.animateTo(0f, motion.defaultSpatialSpec())
@@ -281,7 +283,7 @@ fun ComposeSheet(controller: ComposeController) {
     ) {
         val fill = lerp(colors.primaryContainer, colors.surface, (progress.value / 0.6f).coerceIn(0f, 1f))
         Box(Modifier.fillMaxSize().drawBehind { drawRect(fill) })
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = ((progress.value - 0.3f) / 0.45f).coerceIn(0f, 1f) }) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = ((progress.value - 0.2f) / 0.4f).coerceIn(0f, 1f) }) {
             ComposeContent(
                 request = active,
                 arrived = arrived,
@@ -314,7 +316,9 @@ private fun ComposeContent(
 
     val premium = viewer?.verification?.let { it != Verification.None } == true
     val limit = if (premium) 25_000 else 280
-    val canPost = segments.all { !it.isEmpty && weightedLength(it.text) <= limit }
+    // Empty posts of a thread are simply left out.
+    val canPost = segments.any { !it.isEmpty } && segments.all { it.isEmpty || weightedLength(it.text) <= limit }
+    val countText by container.settings.composerCountText.collectAsState(true)
 
     // The keyboard waits for the composer to finish growing, so the panel always arrives first.
     LaunchedEffect(arrived) { if (arrived) runCatching { segments[current].focus.requestFocus() } }
@@ -361,7 +365,7 @@ private fun ComposeContent(
     val recordVideo = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { attachCapture(it) }
 
     fun send() {
-        val parts = segments.map { Triple(it.text.trim(), it.media.toList(), Formatting.forBody(it.styles, it.text)) }
+        val parts = segments.filter { !it.isEmpty }.map { Triple(it.text.trim(), it.media.toList(), Formatting.forBody(it.styles, it.text)) }
         close()
         nav.showMessage(if (parts.size > 1) "Posting thread…" else if (parts[0].second.isEmpty()) "Posting…" else "Uploading…")
         // The app scope, so closing the composer or leaving the screen doesn't cancel the post.
@@ -446,18 +450,17 @@ private fun ComposeContent(
                     if (i == 0) request.quote?.let { QuoteCard(it, Modifier.padding(start = 72.dp, end = 16.dp, top = 4.dp)) }
                 }
                 item("add") {
-                    // Threads: another post continues from the last one.
+                    // Threads: another post continues from the last one, whether or not it has text yet.
                     FilledTonalButton(
                         onClick = {
                             segments.add(Segment()); current = segments.lastIndex
                             scope.launch { delay(60); list.animateScrollToItem(list.layoutInfo.totalItemsCount - 1); runCatching { segments[current].focus.requestFocus() } }
                         },
-                        enabled = !segments.last().isEmpty,
-                        modifier = Modifier.padding(start = 68.dp, top = 16.dp, bottom = 24.dp).heightIn(min = 48.dp),
+                        modifier = Modifier.padding(start = 68.dp, top = 4.dp, bottom = 24.dp).heightIn(min = 48.dp),
                     ) {
                         Icon(Icons.Filled.Add, null, Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Add to thread")
+                        Text("New thread")
                     }
                 }
             }
@@ -517,7 +520,7 @@ private fun ComposeContent(
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                CharacterRing(weightedLength(seg.text), limit)
+                CharacterRing(weightedLength(seg.text), limit, countText)
             }
         }
     }
@@ -566,7 +569,7 @@ private fun SegmentEditor(
         viewer?.let { Avatar(it, 40.dp, clickable = false) } ?: Box(Modifier.size(40.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Box(Modifier.fillMaxWidth().heightIn(min = if (index == 0) 140.dp else 72.dp)) {
+            Box(Modifier.fillMaxWidth().heightIn(min = 72.dp)) {
                 if (seg.text.isEmpty()) {
                     Text(placeholder, style = MaterialTheme.typography.headlineSmall, color = scheme.onSurfaceVariant)
                 }
@@ -613,16 +616,24 @@ private fun SegmentEditor(
     }
 }
 
-/** Remaining characters as a ring that fills up, turns amber near the end and red when over. */
+/**
+ * Remaining characters as a ring that fills up, turns amber near the end and red when over.
+ * With [showText] (a setting, on by default) the count left sits beside it.
+ */
 @Composable
-private fun CharacterRing(used: Int, limit: Int) {
+private fun CharacterRing(used: Int, limit: Int, showText: Boolean) {
     val scheme = MaterialTheme.colorScheme
     val fraction by animateFloatAsState((used.toFloat() / limit).coerceIn(0f, 1f), MaterialTheme.motionScheme.fastSpatialSpec(), label = "ring")
     val left = limit - used
     val color = when { left < 0 -> scheme.error; left <= 20 -> scheme.tertiary; else -> scheme.primary }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        AnimatedVisibility(left <= 20) {
-            Text(left.toString(), color = color, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 8.dp))
+        if (showText) {
+            Text(
+                java.text.NumberFormat.getIntegerInstance().format(left),
+                color = if (left <= 20) color else scheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(end = 8.dp).semantics { contentDescription = "$left characters left" },
+            )
         }
         Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(progress = { fraction }, color = color, trackColor = scheme.surfaceContainerHighest, strokeWidth = 3.dp, modifier = Modifier.size(28.dp))

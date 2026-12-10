@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -475,7 +477,17 @@ private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) 
                         colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = 0.3f)),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Spacer(Modifier.height(12.dp))
+                    // Time on the left, play / pause in the centre under the progress bar (where a
+                    // thumb reaches it), speed and sound on the right. Play / pause morphs between a
+                    // circle (paused) and a rounded square (playing).
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                        val shown = scrubbing?.let { (it * total).toLong() } ?: position
+                        Text(
+                            "${durationLabel(shown) ?: "0:00"} / ${durationLabel(duration) ?: "0:00"}",
+                            color = Color.White, style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.align(Alignment.CenterStart),
+                        )
                         FilledIconToggleButton(
                             checked = playing,
                             onCheckedChange = {
@@ -487,28 +499,23 @@ private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) 
                                 containerColor = Color.White, contentColor = Color.Black,
                                 checkedContainerColor = Color.White.copy(alpha = 0.22f), checkedContentColor = Color.White,
                             ),
-                            modifier = Modifier.size(52.dp),
-                        ) { Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Pause" else "Play") }
-                        val shown = scrubbing?.let { (it * total).toLong() } ?: position
-                        Text(
-                            "${durationLabel(shown) ?: "0:00"} / ${durationLabel(duration) ?: "0:00"}",
-                            color = Color.White, style = MaterialTheme.typography.labelLarge,
-                        )
-                        Spacer(Modifier.weight(1f))
-                        TextButton(onClick = {
-                            speed = when (speed) { 1f -> 1.5f; 1.5f -> 2f; 2f -> 0.5f; else -> 1f }
-                            player.setPlaybackSpeed(speed)
-                        }) { Text("${if (speed % 1f == 0f) speed.toInt() else speed}×", color = Color.White, style = MaterialTheme.typography.labelLarge) }
-                        FilledIconToggleButton(
-                            checked = muted,
-                            onCheckedChange = { muted = it; player.volume = if (it) 0f else 1f },
-                            colors = IconButtonDefaults.filledIconToggleButtonColors(
-                                containerColor = Color.White.copy(alpha = 0.22f), contentColor = Color.White,
-                                checkedContainerColor = Color.White, checkedContentColor = Color.Black,
-                            ),
-                            modifier = Modifier.size(48.dp),
-                        ) { Icon(if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, if (muted) "Unmute" else "Mute") }
-                        Spacer(Modifier.width(4.dp))
+                            modifier = Modifier.align(Alignment.Center).size(64.dp),
+                        ) { Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Pause" else "Play", Modifier.size(32.dp)) }
+                        Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = {
+                                speed = when (speed) { 1f -> 1.5f; 1.5f -> 2f; 2f -> 0.5f; else -> 1f }
+                                player.setPlaybackSpeed(speed)
+                            }) { Text("${if (speed % 1f == 0f) speed.toInt() else speed}×", color = Color.White, style = MaterialTheme.typography.labelLarge) }
+                            FilledIconToggleButton(
+                                checked = muted,
+                                onCheckedChange = { muted = it; player.volume = if (it) 0f else 1f },
+                                colors = IconButtonDefaults.filledIconToggleButtonColors(
+                                    containerColor = Color.White.copy(alpha = 0.22f), contentColor = Color.White,
+                                    checkedContainerColor = Color.White, checkedContentColor = Color.Black,
+                                ),
+                                modifier = Modifier.size(48.dp),
+                            ) { Icon(if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, if (muted) "Unmute" else "Mute") }
+                        }
                     }
                 }
             }

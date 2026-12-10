@@ -70,14 +70,22 @@ fun PredictiveBackPage(
     val progress = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val motion = androidx.compose.material3.MaterialTheme.motionScheme
+    val committed = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     GestureBackHandler(
         enabled = enabled,
         overlay = false,
         onProgress = { p -> scope.launch { progress.snapTo(p) } },
         onCancel = { scope.launch { progress.animateTo(0f, motion.fastSpatialSpec()) } },
-        // Ease back to full size first, so the exit starts from where the page really is.
-        onBack = { scope.launch { progress.animateTo(0f, androidx.compose.animation.core.tween(90)); onBack() } },
+        // Released: the page carries straight on from where the finger left it, shrinking the
+        // rest of the way while it fades off the list (it never grows back first, and its shared
+        // parts don't fly from their unshrunk spots: see LocalBackGestureCommitted).
+        onBack = {
+            committed.value = true
+            onBack()
+            scope.launch { progress.animateTo(1f, androidx.compose.animation.core.tween(BACK_EXIT_MS)) }
+        },
     )
+    androidx.compose.runtime.CompositionLocalProvider(LocalBackGestureCommitted provides committed.value) {
     androidx.compose.foundation.layout.Box(
         androidx.compose.ui.Modifier.graphicsLayer {
             val p = progress.value
@@ -90,4 +98,16 @@ fun PredictiveBackPage(
             }
         },
     ) { content() }
+    }
 }
+
+/**
+ * True inside a [PredictiveBackPage] once its back gesture has been released. Shared elements
+ * (the post hero, the profile avatar) skip their flight then: their bounds would start from the
+ * page's unshrunk layout and jump; the shrinking page fades out instead, over the card waiting
+ * in place underneath.
+ */
+val LocalBackGestureCommitted = androidx.compose.runtime.compositionLocalOf { false }
+
+/** How long a released back gesture takes to finish (page shrinking the rest of the way, fading). */
+const val BACK_EXIT_MS = 160

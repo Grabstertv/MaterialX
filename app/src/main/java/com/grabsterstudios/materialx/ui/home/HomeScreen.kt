@@ -50,7 +50,11 @@ import com.grabsterstudios.materialx.ui.nav.Tab as NavTab
 import com.grabsterstudios.materialx.ui.post.Avatar
 import com.grabsterstudios.materialx.ui.timeline.TimelineList
 import com.grabsterstudios.materialx.ui.timeline.rememberTimeline
+import com.grabsterstudios.materialx.ui.timeline.topPostIds
 import kotlinx.coroutines.launch
+
+/** How long you must have been away before coming back to Home asks X for newer posts. */
+private const val NEW_POSTS_AWAY_MS = 5 * 60_000L
 
 private fun HomeFeed.label() = if (this == HomeFeed.ForYou) "For you" else "Following"
 
@@ -73,13 +77,30 @@ fun HomeScreen() {
     }
     val lists = HomeFeed.entries.map { rememberLazyListState() }
 
+    // Like x.com, no checking on a timer: when you come back to Home after a while away, it asks
+    // X once for posts newer than the feed (telling it which ones you've seen, as the web does).
+    // Only what X returns that you don't have yet waits behind the "new posts" pill.
+    val foreground by container.foreground.collectAsState()
+    val newPostsOn by container.settings.newPostsButton.collectAsState(true)
+    LaunchedEffect(foreground, newPostsOn) {
+        if (!foreground || !newPostsOn) return@LaunchedEffect
+        val page = pager.currentPage
+        val vm = vms[page]
+        if (android.os.SystemClock.elapsedRealtime() - vm.lastNewerCheck < NEW_POSTS_AWAY_MS) return@LaunchedEffect
+        val feed = HomeFeed.entries[page]
+        val seen = vm.state.value.topPostIds()
+        vm.checkNewer { cursor -> container.repo.home(feed, cursor, seen) }
+    }
+
     // Tapping Home again: scroll to top, and refresh if already there.
     val reselect = LocalTabReselect.current
     LaunchedEffect(reselect) {
         reselect.collect { tab ->
             if (tab != NavTab.Home) return@collect
             val list = lists[pager.currentPage]
-            if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) vms[pager.currentPage].refresh()
+            val vm = vms[pager.currentPage]
+            if (vm.state.value.pending.isNotEmpty()) { vm.showPending(); list.animateScrollToItem(0) }
+            else if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) vm.refresh()
             else list.animateScrollToItem(0)
             scroll.state.heightOffset = 0f
         }
@@ -116,11 +137,18 @@ fun HomeScreen() {
         } },
         contentWindowInsets = WindowInsets(0),
     ) { padding ->
-        HorizontalPager(pager, Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()), beyondViewportPageCount = 1) { page ->
-            TimelineList(
-                vms[page], lists[page],
-                contentPadding = PaddingValues(top = 4.dp, bottom = LocalBottomInset.current),
-                emptyText = if (page == 1) "Posts from accounts you follow show up here." else "Nothing to see here yet.",
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+            HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+                TimelineList(
+                    vms[page], lists[page],
+                    contentPadding = PaddingValues(top = 4.dp, bottom = LocalBottomInset.current),
+                    emptyText = if (page == 1) "Posts from accounts you follow show up here." else "Nothing to see here yet.",
+                )
+            }
+            com.grabsterstudios.materialx.ui.timeline.NewPostsPill(
+                vms[pager.currentPage], lists[pager.currentPage],
+                Modifier.align(Alignment.TopCenter).padding(top = 12.dp),
+                onShow = { scroll.state.heightOffset = 0f },
             )
         }
     }

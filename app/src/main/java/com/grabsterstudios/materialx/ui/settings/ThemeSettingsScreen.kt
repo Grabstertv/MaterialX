@@ -39,6 +39,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -176,6 +177,46 @@ fun ThemeSettingsScreen(
                     onSelect = { f -> onChange { it.copy(fontShape = f) } },
                     label = { it.name },
                 )
+            }
+            Section("Text size") {
+                // The sample follows the slider live; the app takes the size when the slider is let go.
+                var scale by androidx.compose.runtime.remember(settings.textScale) { androidx.compose.runtime.mutableFloatStateOf(settings.textScale) }
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
+                        density.density, density.fontScale / settings.textScale * scale,
+                    ),
+                ) {
+                    Column(Modifier.padding(bottom = 8.dp)) {
+                        Text("MaterialX", style = MaterialTheme.typography.titleMediumEmphasized)
+                        Text(
+                            "Posts, names and buttons all follow this size, on top of your phone's own font size.",
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("A", style = MaterialTheme.typography.labelLarge)
+                    androidx.compose.material3.Slider(
+                        value = scale,
+                        onValueChange = { scale = (Math.round(it * 20) / 20f) },
+                        onValueChangeFinished = { onChange { t -> t.copy(textScale = scale) } },
+                        valueRange = 0.8f..1.2f,
+                        steps = 7,
+                        modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                    )
+                    Text("A", style = MaterialTheme.typography.titleLarge)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${Math.round(scale * 100)}%", style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
+                    )
+                    androidx.compose.material3.TextButton(
+                        onClick = { scale = 1f; onChange { t -> t.copy(textScale = 1f) } },
+                        enabled = scale != 1f,
+                    ) { Text("Reset") }
+                }
             }
             Section("Motion") {
                 ListItem(
