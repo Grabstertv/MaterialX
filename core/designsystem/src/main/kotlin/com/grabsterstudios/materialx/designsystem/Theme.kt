@@ -33,6 +33,8 @@ data class ThemeSettings(
     val expressiveMotion: Boolean = true,
     /** Allo's roundness (D33). */
     val fontShape: FontShape = FontShape.Round,
+    /** App text size on top of the phone's own font size: 0.8 … 1.2. */
+    val textScale: Float = 1f,
 ) {
     companion object {
         const val X_BLUE = 0xFF1D9BF0
@@ -80,8 +82,12 @@ fun MaterialXTheme(settings: ThemeSettings = ThemeSettings(), content: @Composab
         colorScheme = animateColorScheme(target, motion.slowEffectsSpec()),
         motionScheme = motion,
         typography = alloTypography(settings.fontShape),
-        content = content,
-    )
+    ) {
+        // Text size: scales on top of the system font scale, everywhere in the app.
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val scaled = androidx.compose.ui.unit.Density(density.density, density.fontScale * settings.textScale.coerceIn(0.8f, 1.2f))
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides scaled, content = content)
+    }
 }
 
 private fun ColorScheme.amoled() = copy(
