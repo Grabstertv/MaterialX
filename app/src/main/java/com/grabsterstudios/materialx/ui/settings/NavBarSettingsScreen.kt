@@ -82,6 +82,7 @@ fun NavBarSettingsScreen(onBack: () -> Unit) {
     var dragging by remember { mutableStateOf<Tab?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val rowPx = with(LocalDensity.current) { (ROW_HEIGHT + 2.dp).toPx() }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
 
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
@@ -98,8 +99,11 @@ fun NavBarSettingsScreen(onBack: () -> Unit) {
             )
         },
     ) { padding ->
+        // The page holds still while a row is dragged (no scrolling under the finger).
         LazyColumn(
             Modifier.fillMaxSize().padding(padding),
+            state = listState,
+            userScrollEnabled = dragging == null,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -129,6 +133,9 @@ fun NavBarSettingsScreen(onBack: () -> Unit) {
                                         val from = order.indexOf(t)
                                         val to = (from + (dragOffset / rowPx).roundToInt()).coerceIn(0, order.lastIndex)
                                         if (to != from) {
+                                            // A moved row would otherwise drag the scroll position along
+                                            // (the list keeps its first visible item in place by key).
+                                            listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
                                             order.add(to, order.removeAt(from))
                                             dragOffset -= (to - from) * rowPx
                                             haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
@@ -171,14 +178,7 @@ fun NavBarSettingsScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            item("hint") {
-                Text(
-                    "Long-press the handle to drag. Back from any tab returns to the first one. Anything not in the bar stays in the drawer.",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp),
-                )
-                Spacer(Modifier.height(32.dp))
-            }
+            item("end") { Spacer(Modifier.height(32.dp)) }
         }
     }
 }
@@ -203,20 +203,8 @@ private fun TabBadge(t: Tab, inBar: Boolean) {
 /** The real navigation bar, rendered with the current choice (first tab selected). */
 @Composable
 private fun Preview(order: List<Tab>) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-        Box(Modifier.fillMaxWidth().padding(top = 24.dp).clip(MaterialTheme.shapes.extraLarge)) {
-            androidx.compose.material3.ShortNavigationBar(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                windowInsets = androidx.compose.foundation.layout.WindowInsets(0),
-            ) {
-                order.forEachIndexed { i, t ->
-                    androidx.compose.material3.ShortNavigationBarItem(
-                        selected = i == 0, onClick = {},
-                        icon = { Icon(if (i == 0) t.selectedIcon else t.icon, null) },
-                        label = { Text(t.label, maxLines = 1) },
-                    )
-                }
-            }
-        }
-    }
+    com.grabsterstudios.materialx.ui.shell.BottomNavBar(
+        tabs = order, selected = order.firstOrNull(), onSelect = {}, preview = true,
+        modifier = Modifier.padding(bottom = 8.dp).clip(MaterialTheme.shapes.extraLarge),
+    )
 }

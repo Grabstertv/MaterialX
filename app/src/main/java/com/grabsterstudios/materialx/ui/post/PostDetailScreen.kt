@@ -135,7 +135,7 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
     val hiddenCount = ancestors.size - shownAncestors.size
 
     Scaffold(
-        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection).sharedPost(id),
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             TopAppBar(
                 title = {
@@ -313,7 +313,7 @@ private fun HeroPost(post: Post, connected: Boolean) {
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (connected) 2.dp else 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (connected) 2.dp else 4.dp).sharedPost(post.id),
     ) {
         Column(Modifier.padding(vertical = 18.dp)) {
             PostHeader(post, Modifier.padding(start = 18.dp, end = 4.dp), avatar = 52.dp)

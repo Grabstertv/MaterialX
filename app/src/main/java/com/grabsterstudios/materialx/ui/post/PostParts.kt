@@ -103,7 +103,6 @@ import com.grabsterstudios.materialx.ui.nav.PostKey
 import com.grabsterstudios.materialx.ui.nav.ProfileKey
 import com.grabsterstudios.materialx.ui.nav.ProfileOrigin
 import com.grabsterstudios.materialx.ui.nav.sharedProfileAvatar
-import com.grabsterstudios.materialx.ui.nav.sharedPostPart
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import kotlinx.coroutines.launch
@@ -163,7 +162,7 @@ fun VerifiedBadge(v: Verification, size: Dp = 18.dp) {
 @Composable
 fun PostHeader(post: Post, modifier: Modifier = Modifier, avatar: Dp = 44.dp, showMenu: Boolean = true) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Avatar(post.author, avatar, Modifier.sharedPostPart(post.id, "avatar"))
+        Avatar(post.author, avatar)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

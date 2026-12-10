@@ -75,8 +75,9 @@ fun PredictiveBackPage(
         overlay = false,
         onProgress = { p -> scope.launch { progress.snapTo(p) } },
         onCancel = { scope.launch { progress.animateTo(0f, motion.fastSpatialSpec()) } },
-        // Ease back to full size first, so the exit starts from where the page really is.
-        onBack = { scope.launch { progress.animateTo(0f, androidx.compose.animation.core.tween(90)); onBack() } },
+        // The exit starts at once (no pause at the end of the gesture); the page eases back to
+        // full size while it leaves, so the two motions blend instead of running one after the other.
+        onBack = { onBack(); scope.launch { progress.animateTo(0f, motion.fastSpatialSpec()) } },
     )
     androidx.compose.foundation.layout.Box(
         androidx.compose.ui.Modifier.graphicsLayer {

@@ -14,7 +14,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import com.grabsterstudios.materialx.ui.common.compactCount
 import com.grabsterstudios.materialx.ui.nav.sharedPost
-import com.grabsterstudios.materialx.ui.nav.sharedPostPart
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -177,7 +176,7 @@ fun PostBody(
                 }
             }
         }
-        if (post.media.isNotEmpty()) MediaGrid(post.media, post.sensitive, Modifier.sharedPostPart(post.id, "media"))
+        if (post.media.isNotEmpty()) MediaGrid(post.media, post.sensitive)
         post.poll?.let { PollView(it) }
         if (post.media.isEmpty() && post.quoted == null) post.card?.let { LinkCardView(it) }
         post.quoted?.let { QuoteCard(it) }

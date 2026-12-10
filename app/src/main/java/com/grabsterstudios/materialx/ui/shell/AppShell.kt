@@ -164,6 +164,32 @@ private fun TabIcon(t: Tab, selected: Boolean, badge: Boolean = true) {
     }
 }
 
+/**
+ * The compact bottom navigation bar: one surface-container band with a little air above the
+ * items. Shared with the Navigation bar settings preview, so the preview is the real thing.
+ */
+@Composable
+fun BottomNavBar(tabs: List<Tab>, selected: Tab?, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier, preview: Boolean = false) {
+    // A little air above the items so the bar doesn't feel pressed against the list.
+    Column(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) {
+        Spacer(Modifier.size(8.dp))
+        androidx.compose.material3.ShortNavigationBar(
+            containerColor = androidx.compose.ui.graphics.Color.Transparent,
+            // The preview sits mid-page, so it leaves out the system navigation bar's inset.
+            windowInsets = if (preview) androidx.compose.foundation.layout.WindowInsets(0) else androidx.compose.material3.ShortNavigationBarDefaults.windowInsets,
+        ) {
+            tabs.forEach { t ->
+                androidx.compose.material3.ShortNavigationBarItem(
+                    selected = t == selected,
+                    onClick = { onSelect(t) },
+                    icon = { TabIcon(t, t == selected, badge = !preview) },
+                    label = { Text(t.label, maxLines = 1) },
+                )
+            }
+        }
+    }
+}
+
 /** The unread count for [t], drawn over (not inside) a toolbar button so its shape doesn't crop it. */
 @Composable
 private fun TabBadge(t: Tab, modifier: Modifier = Modifier) {
@@ -499,23 +525,7 @@ private fun CompactLayout(
                 enter = androidx.compose.animation.slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
                 exit = androidx.compose.animation.slideOutVertically(motion.fastSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()),
             ) {
-                // A little air above the items so the bar doesn't feel pressed against the list.
-                Column(
-                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
-                        .onSizeChanged { barHeight = with(density) { it.height.toDp() } },
-                ) {
-                    Spacer(Modifier.size(8.dp))
-                    androidx.compose.material3.ShortNavigationBar(containerColor = androidx.compose.ui.graphics.Color.Transparent) {
-                        tabs.forEach { t ->
-                            androidx.compose.material3.ShortNavigationBarItem(
-                                selected = t == tab,
-                                onClick = { onSelect(t) },
-                                icon = { TabIcon(t, t == tab) },
-                                label = { Text(t.label, maxLines = 1) },
-                            )
-                        }
-                    }
-                }
+                BottomNavBar(tabs, tab, onSelect, Modifier.onSizeChanged { barHeight = with(density) { it.height.toDp() } })
             }
         }
     }
@@ -570,13 +580,15 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
             } else content()
         }
     }
-    // Opening a post on compact is a container transform (shared bounds, see sharedPost): the
-    // card does all the moving and fading, so the pages themselves stay put underneath until it's
-    // done (a page-level fade on top of it was what made the list flicker through).
+    // Opening a post on compact: the card flies into the page's hero (shared bounds, see
+    // sharedPost) while the page fades in over the list, which stays fully drawn underneath.
+    // Back: the page fades off the list while the hero lands back in its card.
+    val postFadeIn = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val postFadeOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val postTransitions = NavDisplay.transitionSpec {
-        androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished
+        fadeIn(postFadeIn) togetherWith androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished
     } + NavDisplay.popTransitionSpec {
-        (androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished)
+        (androidx.compose.animation.EnterTransition.None togetherWith fadeOut(postFadeOut))
             .apply { targetContentZIndex = -1f }
     } + NavDisplay.predictivePopTransitionSpec {
         // The gesture seeks the shared-bounds shrink back into the card, so the page itself only
