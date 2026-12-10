@@ -51,6 +51,7 @@ import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalIconButton
@@ -128,8 +129,18 @@ fun Avatar(user: User, size: Dp, modifier: Modifier = Modifier, clickable: Boole
     val id = remember { Any() }
     var center by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+    // Lists show avatars at 32–48 dp: X's 200×200 image is plenty there (400×400 is 4× the
+    // pixels). Big ones (profile header) load 400×400 over the smaller copy already in memory.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val small = user.avatarUrl?.replace("_400x400.", "_200x200.")
+    val model = remember(user.avatarUrl, size <= 72.dp) {
+        if (size <= 72.dp) small
+        else coil3.request.ImageRequest.Builder(context).data(user.avatarUrl)
+            .apply { small?.let { placeholderMemoryCacheKey(coil3.memory.MemoryCache.Key(it)) } }
+            .build()
+    }
     AsyncImage(
-        model = user.avatarUrl,
+        model = model,
         contentDescription = "${user.name} avatar",
         contentScale = ContentScale.Crop,
         modifier = modifier
@@ -228,6 +239,14 @@ fun PostMenu(post: Post) {
             DropdownMenuItem(
                 text = { Text("Copy link") }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
                 onClick = { clipboard.setText(AnnotatedString(container.cleanLink(post.url()))); nav.showMessage("Link copied"); open = false },
+            )
+            // A link that unfurls with the post's media in Discord, Telegram… (host chosen in App Settings).
+            DropdownMenuItem(
+                text = { Text("Copy embed link") }, leadingIcon = { Icon(Icons.Outlined.Link, null) },
+                onClick = {
+                    val link = com.grabsterstudios.materialx.network.EmbedLinks.link(post.author.handle, post.id, container.embedHost.value)
+                    clipboard.setText(AnnotatedString(link)); nav.showMessage("Embed link copied"); open = false
+                },
             )
             DropdownMenuItem(
                 text = { Text("Open on x.com") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null) },
@@ -367,7 +386,7 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
                 )
             },
             shapes = IconButtonDefaults.shapes(),
-            colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = scheme.surfaceContainerHighest),
+            colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = LocalActionPillColor.current ?: scheme.surfaceContainerHighest),
             modifier = Modifier.size(if (large) 48.dp else 40.dp),
         ) { Icon(Icons.Outlined.Share, "Share", Modifier.size(20.dp)) }
     }
@@ -477,7 +496,7 @@ private fun ActionToggle(
             onClick()
         },
         colors = ToggleButtonDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            containerColor = LocalActionPillColor.current ?: MaterialTheme.colorScheme.surfaceContainerHighest,
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             checkedContainerColor = checkedContainer,
             checkedContentColor = checkedContent,
@@ -528,7 +547,9 @@ fun QuoteCard(post: Post, modifier: Modifier = Modifier) {
     Surface(
         onClick = { nav.open(PostKey(post.id, inList = inList)) },
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        // A lighter card with an outline: it stands apart inside any card (a darker tone sat too close to them).
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(vertical = 12.dp)) {
@@ -641,3 +662,9 @@ fun CommunityNoteView(
         }
     }
 }
+
+/**
+ * Background of the action pills (reply, repost, like…) when the card they sit on is itself a
+ * high container (the hero post on a thread page): there the default pill tone was too close.
+ */
+val LocalActionPillColor = androidx.compose.runtime.compositionLocalOf<androidx.compose.ui.graphics.Color?> { null }
