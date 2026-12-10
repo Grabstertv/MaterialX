@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -48,7 +50,8 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.graphics.graphicsLayer
 
 /**
- * X's media layouts: 1 item at its own aspect ratio (clamped), 2 side by side, 3 as one large
+ * X's media layouts: 1 item at its own aspect ratio (clamped). Several: a multi-browse carousel
+ * (the "Photo carousel" setting, on by default), or X's grids: 2 side by side, 3 as one large
  * plus two stacked, 4 as a 2×2 grid. Thumbnails grow into the full-screen viewer and back (D18).
  */
 @Composable
@@ -61,7 +64,21 @@ fun MediaGrid(media: List<Media>, sensitive: Boolean, modifier: Modifier = Modif
         modifier.fillMaxWidth().clip(shape),
     ) {
         val cells = Modifier.then(if (revealed) Modifier else Modifier.blur(40.dp))
-        when (media.size) {
+        val carousel = media.size > 1 && com.grabsterstudios.materialx.LocalAppContainer.current.mediaCarousel.collectAsState().value
+        if (carousel) {
+            // Several photos: an M3 multi-browse carousel. The one in focus is large, the next ones
+            // peek in smaller and grow as they're swiped in, so each gets real space.
+            val state = androidx.compose.material3.carousel.rememberCarouselState { media.size }
+            androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel(
+                state = state,
+                preferredItemWidth = 260.dp,
+                itemSpacing = 6.dp,
+                minSmallItemWidth = 48.dp,
+                modifier = cells.fillMaxWidth().height(240.dp),
+            ) { i ->
+                MediaCell(media, i, Modifier.fillMaxSize().maskClip(RoundedCornerShape(corner)))
+            }
+        } else when (media.size) {
             1 -> {
                 val m = media[0]
                 val ratio = if (m.width > 0 && m.height > 0) (m.width.toFloat() / m.height).coerceIn(0.8f, 1.9f) else 16f / 9
@@ -128,7 +145,10 @@ private fun MediaCell(media: List<Media>, index: Int, modifier: Modifier) {
                 }
                 durationLabel(m.durationMs)?.let { Badge(it, Modifier.align(Alignment.BottomStart)) }
             }
-            MediaType.Gif -> Badge("GIF", Modifier.align(Alignment.BottomStart))
+            MediaType.Gif -> {
+                m.videoUrl?.let { InlineGif(it) }
+                Badge("GIF", Modifier.align(Alignment.BottomStart))
+            }
             MediaType.Photo -> if (!m.altText.isNullOrBlank()) AltChip(m.altText!!, Modifier.align(Alignment.BottomStart))
         }
         com.grabsterstudios.materialx.ui.slop.SlopMediaChip(m.previewUrl, Modifier.align(Alignment.TopStart))

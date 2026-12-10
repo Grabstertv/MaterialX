@@ -1,0 +1,105 @@
+package com.grabsterstudios.materialx.ui.post
+
+import android.view.ViewGroup
+import androidx.annotation.OptIn
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import com.grabsterstudios.materialx.LocalAppContainer
+
+/**
+ * How many GIFs may play in lists at once: each one is a decoder, so only the few on screen run.
+ * Claims go first come, first served and are given back as soon as a GIF stops.
+ */
+private object GifSlots {
+    private const val MAX = 2
+    private val holders = mutableSetOf<Any>()
+    fun claim(owner: Any): Boolean = synchronized(holders) { owner in holders || (holders.size < MAX && holders.add(owner)) }
+    fun release(owner: Any) = synchronized(holders) { holders.remove(owner) }
+}
+
+/**
+ * A GIF playing in place in a list (muted, looping) over its poster. It plays only while the
+ * "Autoplay GIFs" setting is on, the app is in the foreground and most of it (60 %) is on
+ * screen; its player is released the moment any of that stops, so scrolling past costs nothing.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+fun InlineGif(videoUrl: String, modifier: Modifier = Modifier) {
+    val container = LocalAppContainer.current
+    val enabled by container.autoplayGifs.collectAsState()
+    val foreground by container.foreground.collectAsState()
+    val window = LocalWindowInfo.current.containerSize
+    var visible by remember { mutableStateOf(false) }
+    val owner = remember { Any() }
+    val wants = enabled && foreground && visible
+    var playing by remember { mutableStateOf(false) }
+    DisposableEffect(wants) {
+        playing = wants && GifSlots.claim(owner)
+        onDispose { GifSlots.release(owner); playing = false }
+    }
+
+    Box(
+        modifier.fillMaxSize().onGloballyPositioned { c ->
+            val b = c.boundsInWindow()
+            val h = c.size.height.toFloat()
+            val shown = (minOf(b.bottom, window.height.toFloat()) - maxOf(b.top, 0f)).coerceAtLeast(0f)
+            visible = h > 0 && shown / h >= 0.6f
+        },
+    ) {
+        if (playing) GifPlayer(videoUrl)
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun GifPlayer(url: String) {
+    val context = LocalContext.current
+    var firstFrame by remember(url) { mutableStateOf(false) }
+    val player = remember(url) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(url))
+            repeatMode = Player.REPEAT_MODE_ALL
+            volume = 0f
+            playWhenReady = true
+            prepare()
+        }
+    }
+    DisposableEffect(player) {
+        val l = object : Player.Listener { override fun onRenderedFirstFrame() { firstFrame = true } }
+        player.addListener(l)
+        onDispose { player.removeListener(l); player.release() }
+    }
+    // TextureView (not SurfaceView) so it clips to the card's rounded corners. The poster stays
+    // visible underneath until the first frame lands.
+    AndroidView(
+        factory = {
+            (android.view.LayoutInflater.from(it).inflate(com.grabsterstudios.materialx.R.layout.texture_player_view, null) as PlayerView).apply {
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                useController = false
+                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                this.player = player
+            }
+        },
+        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (firstFrame) 1f else 0f },
+    )
+}
