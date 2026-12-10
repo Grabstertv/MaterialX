@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -451,12 +453,33 @@ private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) 
                 )
             },
         )
-        AnimatedVisibility(seekPill != null, enter = fadeIn() + scaleIn(initialScale = 0.8f), exit = fadeOut() + scaleOut(), modifier = Modifier.align(Alignment.Center)) {
+        AnimatedVisibility(seekPill != null, enter = fadeIn() + scaleIn(initialScale = 0.8f), exit = fadeOut() + scaleOut(), modifier = Modifier.align(Alignment.Center).offset(y = (-96).dp)) {
             Surface(color = Color.Black.copy(alpha = 0.55f), contentColor = Color.White, shape = RoundedCornerShape(50)) {
                 Text(seekPill.orEmpty(), style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
             }
         }
         if (!gif) {
+            // Play / pause sits in the middle of the video, where a thumb reaches it easily. It
+            // morphs between a circle (paused) and a rounded square (playing).
+            AnimatedVisibility(
+                chrome.value && active,
+                enter = fadeIn() + scaleIn(initialScale = 0.6f), exit = fadeOut() + scaleOut(targetScale = 0.6f),
+                modifier = Modifier.align(Alignment.Center),
+            ) {
+                FilledIconToggleButton(
+                    checked = playing,
+                    onCheckedChange = {
+                        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+                        player.playWhenReady = !playing
+                    },
+                    shapes = IconButtonDefaults.toggleableShapes(),
+                    colors = IconButtonDefaults.filledIconToggleButtonColors(
+                        containerColor = Color.White, contentColor = Color.Black,
+                        checkedContainerColor = Color.Black.copy(alpha = 0.45f), checkedContentColor = Color.White,
+                    ),
+                    modifier = Modifier.size(80.dp),
+                ) { Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Pause" else "Play", Modifier.size(40.dp)) }
+            }
             AnimatedVisibility(
                 chrome.value && active,
                 enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 },
@@ -475,20 +498,8 @@ private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) 
                         colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = 0.3f)),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledIconToggleButton(
-                            checked = playing,
-                            onCheckedChange = {
-                                if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
-                                player.playWhenReady = !playing
-                            },
-                            shapes = IconButtonDefaults.toggleableShapes(),
-                            colors = IconButtonDefaults.filledIconToggleButtonColors(
-                                containerColor = Color.White, contentColor = Color.Black,
-                                checkedContainerColor = Color.White.copy(alpha = 0.22f), checkedContentColor = Color.White,
-                            ),
-                            modifier = Modifier.size(52.dp),
-                        ) { Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Pause" else "Play") }
+                    Spacer(Modifier.height(12.dp))
+                    Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val shown = scrubbing?.let { (it * total).toLong() } ?: position
                         Text(
                             "${durationLabel(shown) ?: "0:00"} / ${durationLabel(duration) ?: "0:00"}",
