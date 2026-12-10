@@ -30,6 +30,10 @@ import androidx.navigation3.ui.LocalNavAnimatedContentScope
 fun Modifier.sharedPost(id: String): Modifier {
     val shared = LocalSharedTransition.current ?: return this
     if (LocalPaneRole.current != PaneRole.Single) return this
+    // A released back gesture: the shrinking page fades out over the card instead (no jump).
+    if (com.grabsterstudios.materialx.ui.common.LocalBackGestureCommitted.current) return this
+    // Only the post being opened or closed morphs; the same post elsewhere (Home and a profile) stays put.
+    if (LocalMorphingPost.current != id) return this
     val scope = LocalNavAnimatedContentScope.current
     val bounds = MaterialTheme.motionScheme.defaultSpatialSpec<Rect>()
     return with(shared) {
@@ -45,3 +49,6 @@ fun Modifier.sharedPost(id: String): Modifier {
 }
 
 private const val CROSSFADE_MS = 180
+
+/** Id of the post whose page is opening or closing in this tab (null otherwise); see [sharedPost]. */
+val LocalMorphingPost = androidx.compose.runtime.compositionLocalOf<String?> { null }

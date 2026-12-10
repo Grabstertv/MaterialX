@@ -299,7 +299,9 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
     val unread by container.unreadNotifications.collectAsState()
     var dismissed by rememberSaveable { mutableStateOf(0) }
     LaunchedEffect(tab, unread) { if (tab == Tab.Notifications || unread < dismissed) dismissed = unread }
-    val badge = (unread - dismissed).coerceAtLeast(0)
+    // Plus the ones marked unread in the app: they stay counted until opened or marked read.
+    val localUnread by container.localUnread.collectAsState()
+    val badge = (unread - dismissed).coerceAtLeast(0) + localUnread.size
 
     // Reads the current tab through state, never a captured value: the modal rail can hold on to
     // an older copy of its item lambdas, and a stale "current tab" turned a switch back to Home
@@ -583,8 +585,9 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
     // Opening a post on compact: the card flies into the page's hero (shared bounds, see
     // sharedPost) while the page fades in over the list, which stays fully drawn underneath.
     // Back: the page fades off the list while the hero lands back in its card.
-    val postFadeIn = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-    val postFadeOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    // Timed fades: the effects springs finish in a couple of frames, which made the page blink out.
+    val postFadeIn = androidx.compose.animation.core.tween<Float>(250, easing = androidx.compose.animation.core.LinearOutSlowInEasing)
+    val postFadeOut = androidx.compose.animation.core.tween<Float>(com.grabsterstudios.materialx.ui.common.BACK_EXIT_MS, easing = androidx.compose.animation.core.FastOutLinearInEasing)
     val postTransitions = NavDisplay.transitionSpec {
         fadeIn(postFadeIn) togetherWith androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished
     } + NavDisplay.popTransitionSpec {
@@ -606,17 +609,23 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
     // the first stretch while its avatar flies home.
     val expandScale = motion.defaultSpatialSpec<Float>()
     val pageOffset = motion.defaultSpatialSpec<IntOffset>()
-    val pageFade = motion.defaultEffectsSpec<Float>()
+    // Page fades are timed: the effects springs settle in two or three frames, so pages blinked
+    // out instead of sliding and fading (the "janky back").
+    val pageFade = androidx.compose.animation.core.tween<Float>(PAGE_FADE_MS)
     val fromAvatar = { com.grabsterstudios.materialx.ui.nav.ProfileOrigin.avatarId != null }
     val profileTransitions = NavDisplay.transitionSpec {
         if (!fromAvatar()) slideInHorizontally(pageOffset) { it / 3 } + fadeIn(pageFade) togetherWith slideOutHorizontally(pageOffset) { -it / 6 } + fadeOut(pageFade)
         else (scaleIn(expandScale, initialScale = 0.2f, transformOrigin = com.grabsterstudios.materialx.ui.nav.ProfileOrigin.pivot) +
             fadeIn(androidx.compose.animation.core.tween(120))) togetherWith androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished
     } + NavDisplay.popTransitionSpec {
-        if (!fromAvatar()) slideInHorizontally(pageOffset) { -it / 6 } + fadeIn(pageFade) togetherWith slideOutHorizontally(pageOffset) { it / 3 } + fadeOut(pageFade)
+        // The leaving page stays on top while it slides and fades (with the page underneath on top
+        // it vanished in a frame).
+        if (!fromAvatar()) (slideInHorizontally(pageOffset) { -it / 6 } + fadeIn(pageFade) togetherWith slideOutHorizontally(pageOffset) { it / 3 } + fadeOut(pageFade)).apply { targetContentZIndex = -1f }
+        // From an avatar: the profile shrinks toward it and fades on one timed curve while the
+        // avatar flies home (a spring scale to 0.2 left the page gone in a frame).
         else (androidx.compose.animation.EnterTransition.None togetherWith
-            (androidx.compose.animation.scaleOut(expandScale, targetScale = 0.2f, transformOrigin = com.grabsterstudios.materialx.ui.nav.ProfileOrigin.pivot) +
-                fadeOut(androidx.compose.animation.core.tween(140))))
+            (androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(PAGE_FADE_MS), targetScale = 0.8f, transformOrigin = com.grabsterstudios.materialx.ui.nav.ProfileOrigin.pivot) +
+                fadeOut(androidx.compose.animation.core.tween(PAGE_FADE_MS))))
             .apply { targetContentZIndex = -1f }
     } + NavDisplay.predictivePopTransitionSpec {
         // Following the gesture, the profile shrinks back toward the avatar it came from, on one
@@ -627,10 +636,29 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
             .apply { targetContentZIndex = -1f }
     }
     val offset = motion.defaultSpatialSpec<IntOffset>()
-    val fadeSpec = motion.defaultEffectsSpec<Float>()
+    val fadeSpec = androidx.compose.animation.core.tween<Float>(PAGE_FADE_MS)
     val push = slideInHorizontally(offset) { it / 3 } + fadeIn(fadeSpec) togetherWith slideOutHorizontally(offset) { -it / 6 } + fadeOut(fadeSpec)
-    val pop = slideInHorizontally(offset) { -it / 6 } + fadeIn(fadeSpec) togetherWith slideOutHorizontally(offset) { it / 3 } + fadeOut(fadeSpec)
+    val pop = (slideInHorizontally(offset) { -it / 6 } + fadeIn(fadeSpec) togetherWith slideOutHorizontally(offset) { it / 3 } + fadeOut(fadeSpec))
+        .apply { targetContentZIndex = -1f }
 
+    // Which post's card and page morph into each other right now: the post being opened, or the
+    // one being closed. Other cards with the same post (it can be in Home and on a profile at
+    // once) stay put instead of flying between pages.
+    val previousTop = remember { arrayOfNulls<NavKey>(1) }
+    val morphing = remember { arrayOfNulls<String>(1) }
+    val top = stack.lastOrNull()
+    if (top !== previousTop[0]) {
+        val prev = previousTop[0]
+        val popped = prev != null && prev !in stack
+        morphing[0] = when {
+            popped && prev is PostKey -> prev.id
+            top is PostKey -> top.id
+            else -> null
+        }
+        previousTop[0] = top
+    }
+
+    CompositionLocalProvider(com.grabsterstudios.materialx.ui.nav.LocalMorphingPost provides morphing[0]) {
     NavDisplay(
         backStack = stack,
         onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
@@ -690,6 +718,7 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
             }
         },
     )
+    }
 }
 
 /**
@@ -710,6 +739,9 @@ private fun androidx.compose.animation.AnimatedContentTransitionScope<*>.predict
 
 /** One timeline for every predictive-back animation, so gesture seeking moves all parts together. */
 private const val PREDICTIVE_MS = 450
+
+/** Cross-fade of pages sliding in and out. */
+private const val PAGE_FADE_MS = 220
 
 @Composable
 private fun CenteredLoading() {

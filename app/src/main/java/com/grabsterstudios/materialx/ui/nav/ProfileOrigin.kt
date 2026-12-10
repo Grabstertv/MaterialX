@@ -45,8 +45,12 @@ object ProfileOrigin {
 @Composable
 fun Modifier.sharedProfileAvatar(handle: String, active: Boolean): Modifier {
     if (!active || LocalPaneRole.current != PaneRole.Single) return this
+    if (com.grabsterstudios.materialx.ui.common.LocalBackGestureCommitted.current) return this
     val shared = LocalSharedTransition.current ?: return this
     val scope = LocalNavAnimatedContentScope.current
+    // Opening only: on the way back the profile shrinks toward the avatar and fades as a whole
+    // (with the avatar flying separately the page was hidden almost at once).
+    if (scope.transition.targetState == androidx.compose.animation.EnterExitState.PostExit) return this
     return with(shared) {
         this@sharedProfileAvatar.sharedElement(rememberSharedContentState("profile-avatar:$handle"), animatedVisibilityScope = scope)
     }
