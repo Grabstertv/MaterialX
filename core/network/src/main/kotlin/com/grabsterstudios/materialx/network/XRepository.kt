@@ -118,6 +118,29 @@ class XRepository(private val api: XApiClient) {
             ),
         )
 
+    // --- explore -----------------------------------------------------------
+    /** One of Explore's tabs: [id] is a GenericTimelineById timeline id. */
+    data class ExploreTab(val id: String, val label: String)
+
+    /** Explore's tabs as x.com shows them (For you, Trending, News, Sports, Entertainment). */
+    suspend fun exploreTabs(): List<ExploreTab> =
+        TimelineParser.parseExploreTabs(api.query("ExplorePage", buildJsonObject {}))
+            .map { (id, label) -> ExploreTab(id, label) }
+
+    /** One Explore tab's trends, stories and posts. */
+    suspend fun exploreTimeline(timelineId: String, cursor: String? = null): TimelinePage =
+        TimelineParser.parse(
+            api.query(
+                "GenericTimelineById",
+                buildJsonObject {
+                    put("timelineId", timelineId)
+                    put("count", 20)
+                    cursor?.let { put("cursor", it) }
+                    put("withQuickPromoteEligibilityTweetFields", true)
+                },
+            ),
+        )
+
     suspend fun notifications(tab: NotificationTab = NotificationTab.All, cursor: String? = null): TimelinePage =
         TimelineParser.parse(
             api.query(

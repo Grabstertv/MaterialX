@@ -94,6 +94,8 @@ object TimelineParser {
                 context = ic.obj("trend_metadata")?.s("domain_context"),
                 postCount = ic.obj("trend_metadata")?.s("meta_description"),
                 promoted = promoted || ic.obj("promoted_metadata") != null,
+                query = trendQuery(ic.obj("trend_url")?.s("url") ?: ic.obj("trend_metadata")?.obj("url")?.s("url")),
+                rank = ic.s("rank"),
             )
             "TimelineNotification" -> parseNotification(entryId, ic)
             "TimelineCommunity" -> parseCommunity(ic.obj("community_results")?.obj("result"))?.let {
@@ -101,6 +103,34 @@ object TimelineParser {
             }
             else -> TimelineItem.Unsupported(entryId, ic.s("itemType") ?: ic.s("__typename") ?: "unknown")
         }
+    }
+
+    /** The `query` of a trend link such as `twitter://search/?query=%23Foo&src=trend_click`. */
+    internal fun trendQuery(url: String?): String? {
+        val q = url?.substringAfter('?', "")?.split('&')?.firstOrNull { it.startsWith("query=") }?.removePrefix("query=") ?: return null
+        return runCatching { java.net.URLDecoder.decode(q, "UTF-8") }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * Explore's tabs (For you, Trending, News…) from an ExplorePage response: any object with a
+     * label and a timeline id, wherever X nests the list.
+     */
+    fun parseExploreTabs(data: JsonElement?): List<Pair<String, String>> {
+        val out = LinkedHashMap<String, String>()
+        fun walk(e: JsonElement?) {
+            when (e) {
+                is JsonObject -> {
+                    val label = e.s("labelText") ?: e.s("label_text")
+                    val id = e.s("timelineId") ?: e.s("id")?.takeIf { label != null } ?: e.obj("timeline")?.s("id")
+                    if (label != null && id != null && id !in out) out[id] = label
+                    e.values.forEach(::walk)
+                }
+                is JsonArray -> e.forEach(::walk)
+                else -> {}
+            }
+        }
+        walk(data)
+        return out.map { (id, label) -> id to label }
     }
 
     private fun parseNotification(entryId: String, ic: JsonObject): TimelineItem {

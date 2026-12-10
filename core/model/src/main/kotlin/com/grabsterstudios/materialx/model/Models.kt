@@ -143,6 +143,10 @@ sealed interface TimelineItem {
         val context: String?,
         val postCount: String?,
         val promoted: Boolean = false,
+        /** What to search for when opened (from the trend's link), else [name]. */
+        val query: String? = null,
+        /** Position in a ranked trends list ("1", "2"…), when X gives one. */
+        val rank: String? = null,
     ) : TimelineItem
 
     /** A community card (Explore, your memberships). */
