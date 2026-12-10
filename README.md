@@ -25,6 +25,97 @@ See [`CHANGELOG.md`](CHANGELOG.md) for what's new.
 - **Chat and Grok** run X's own web clients, themed to match the app (chat stays end-to-end encrypted by X).
 - **Several accounts,** with system notifications for mentions, replies, likes and follows.
 
+## Screenshots
+
+> [!NOTE]
+> The UI is a work in progress and may change from version to version.
+
+<table>
+  <tr>
+    <td><img src=".github/screenshots/timeline.png" alt="A profile's posts" width="200"></td>
+    <td><img src=".github/screenshots/post.png" alt="A post" width="200"></td>
+    <td><img src=".github/screenshots/profile.png" alt="A profile" width="200"></td>
+    <td><img src=".github/screenshots/explore.png" alt="Explore in Search" width="200"></td>
+  </tr>
+  <tr>
+    <td><img src=".github/screenshots/composer.png" alt="Writing a post" width="200"></td>
+    <td><img src=".github/screenshots/settings.png" alt="App settings" width="200"></td>
+    <td colspan="2" align="center"><sub>Cover screen of a Galaxy Z Fold. Example posts are from public accounts.</sub></td>
+  </tr>
+</table>
+
+**Unfolded:** the list and what you open sit side by side.
+
+<img src=".github/screenshots/fold-two-pane.png" alt="Two panes on a foldable: posts and a profile" width="49%"> <img src=".github/screenshots/fold-explore.png" alt="Explore beside a profile on a foldable" width="49%">
+
+## Roadmap
+
+What's already in the app, and what's coming next. Each step ships as its own release; ticked items are out. The order may change as X changes or as feedback comes in.
+
+<details>
+<summary><b>✅ Already built</b></summary>
+
+- **Reading:** For you and Following, threads with clear reply lines and Author labels, quotes, polls, long posts, link cards, a "new posts" button, and your place in the feed kept.
+- **Media:** photo viewer with zoom, video with speed and mute, GIFs that play in the feed, and a photo carousel.
+- **Posting:** posts, replies, quotes and threads with photos, video, camera, alt text, and bold or italic for Premium.
+- **Actions:** like, repost, bookmark, share, copy embed links (FxTwitter, vxTwitter or your own), follow, mute and block.
+- **Notifications:** All, Verified and Mentions tabs, mark as unread (MaterialX only), and system notifications that show once.
+- **Search and Explore:** trends, news, sports and entertainment, plus people and media results. Paste a post link to open it.
+- **Profiles and communities,** with several accounts.
+- **Foldables:** two columns when unfolded, with a draggable divider. Bottom bar on the cover screen.
+- **Look and feel:** Material 3 Expressive motion, predictive back, wallpaper or custom colours, X and Twitter looks, pure black, the Allo typeface, and text size.
+- **Privacy and filters:** tracking stripped from links, X's telemetry blocked in web pages, promoted posts hidden, muted words.
+- **Zero Slop** labels (optional), and an anonymous **Report a problem**.
+- **Chat and Grok** through X's own web clients, themed to match.
+
+</details>
+
+### Next: fixes and accurate themes
+- [ ] X theme matched to x.com (Default, Dim and Lights out)
+- [ ] Twitter theme in two flavours: the last Twitter look (2021–23) and Classic Twitter (2015–20)
+- [ ] Photo carousel: one big photo centred between two smaller ones for posts with 3 or more photos; narrower side glimpse
+- [ ] Unread notifications remembered by what they point to, so they stay right even if X changes things
+- [ ] Search tabs: underline under the right tab
+- [ ] Unfolded: the divider handle sits between the two columns
+
+### Live updates and notifications
+- [ ] Likes, reposts and views update live through X's own push updates (lighter than checking)
+- [ ] X's own unread markers shown next to MaterialX's, and "mark all read"
+
+### Drafts, scheduling and more posting options
+- [ ] Drafts for single posts and long threads, saved as you type
+- [ ] Post templates you can reuse
+- [ ] "This will be public" check before posting, and a check before deleting a draft
+- [ ] Threads post in order with progress, and pick up where they stopped if something fails
+- [ ] Scheduled posts
+- [ ] Polls, and choosing who can reply, when you post
+
+### More to read
+- [ ] Your pinned lists as tabs on Home
+- [ ] Translate posts
+- [ ] "Not interested in this post"
+- [ ] Bookmarks with folders, in the app
+- [ ] Lists in the app: your lists, members, create and edit
+
+### Offline and more screens
+- [ ] Save posts to read offline, and search them
+- [ ] Sign out of a single account
+- [ ] Listen to Spaces
+- [ ] Grok, Premium and X's other settings themed to match the app
+
+### Your own filters
+- [ ] Your own rules: words, patterns, accounts or websites, hidden or collapsed
+- [ ] Ad and tracker blocklists for web pages, with your own list links and auto-update
+- [ ] Import and export, and a count of what was blocked
+
+### Polish, then 1.0
+- [ ] Faster start-up and smoother scrolling
+- [ ] Accessibility pass (TalkBack, contrast, touch targets)
+- [ ] Final app icon
+- [ ] Remaining x.com features that still open in a web page
+
+**Not possible right now:** reading and sending messages natively, because X encrypts them end to end. Chat stays on X's own web client.
+
 ## Install
 Download the latest `MaterialX-x.y.z.apk` from [Releases](../../releases) and open it on your phone. Android 12 or newer is required.
 

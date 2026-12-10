@@ -2,17 +2,26 @@
 
 User-facing changes only. Newest first.
 
-## Unreleased
+## 0.3.0 (2026-12-10)
 
-### Latest
-- **Explore in Search:** before you search, Search now shows X's Explore tabs (For you, Trending, News, Sports, Entertainment). Tap a trend to see its posts.
-- **New posts pill:** while you read Home, newer posts wait behind a "new posts" button at the top instead of being missed. Tap it to jump up to them.
+- **Explore in Search:** before you search, Search now shows X's Explore tabs (Explore, Trending, News, Sports, Entertainment) with today's news and ranked trends. Tap a trend to see its posts. Pasting a post link into Search opens that post.
+- **New posts button:** when you come back to Home after a while, posts X has for you wait behind a "new posts" button at the top. There's no constant checking in the background, like on x.com. Turn it off in App Settings → Reading.
+- **Photo carousel:** posts with several photos show them as a swipeable carousel, so each gets real space. Turn it off in App Settings → Reading to get the grid back.
+- **GIFs play on their own** in lists (muted) while they're on screen. Turn it off in App Settings → Reading.
+- **Text size:** make the app's text smaller or bigger in Appearance → Text size.
+- **Easier to follow threads:** replies by the post's author carry an Author label, answers to other replies say who they're replying to, and answers to the post above are joined to it. Deeper branches are indented with a coloured line.
+- **Live numbers:** an open post updates its likes, reposts, replies and views while you read it, and switching Top / Recent / Most liked no longer changes them.
+- **Who can reply:** posts where the author limited replies now say so instead of looking empty. Short threads also load their next replies.
+- **Mark notifications unread:** long-press a notification to mark it unread (a MaterialX feature: on X it stays read).
+- **Copy embed link:** a post link that shows the post's text and media in Discord, Telegram and other chat apps. Pick the service, or your own, in App Settings → Sharing.
+- **Better contrast** on the post page: buttons and quoted posts stand out from their card.
+- **Lighter:** smaller profile pictures in lists, and memory is freed when Android asks.
 - **Your place in the feed is kept** when you open a post or a profile and come back, even after a refresh.
 - **Notifications show once:** each new notification pops up a single time, even if you dismiss it, and none pop up while you're using the app.
 - **Opening a post:** the card itself grows into the post and lands in place, with its picture, text and media moving together. Closing it, also after scrolling down the replies, no longer hangs.
-- **Smoother back gesture:** leaving a post or profile with the system back gesture carries straight on instead of pausing at the end.
+- **Smoother back:** pages slide and fade away instead of vanishing, and the system back gesture carries straight on instead of pausing at the end.
 - **Composer:** **New thread** adds another post to the thread at any time; empty ones are left out when posting. The character ring now shows how many characters are left (turn the number off in App Settings → Writing). Less empty space above New thread, and the composer opens faster.
-- **Video:** play/pause sits in the middle of the video, with more room between the progress bar and the controls.
+- **Video:** play/pause sits in the centre under the progress bar, with more room between the progress bar and the controls.
 - **Navigation bar settings:** the preview now looks exactly like the real bar, and dragging a tab no longer scrolls the page.
 - **Report a problem:** clearer wording.
 
