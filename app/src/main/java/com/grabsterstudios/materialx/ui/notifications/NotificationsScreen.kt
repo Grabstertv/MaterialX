@@ -36,6 +36,17 @@ fun NotificationsScreen() {
     val vms = tabs.map { t -> rememberTimeline("notifications-${t.name}", root = true) { cursor -> repo.notifications(t, cursor) } }
     val lists = tabs.map { rememberLazyListState() }
 
+    // What's on screen here has been seen: it never pops up later as a system notification, and
+    // any that are showing go away.
+    val container = LocalAppContainer.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) { androidx.core.app.NotificationManagerCompat.from(context).cancelAll() }
+    LaunchedEffect(vms) {
+        kotlinx.coroutines.flow.merge(*vms.map { vm -> vm.state }.toTypedArray()).collect { s ->
+            com.grabsterstudios.materialx.data.NotificationTimes.newest(s.items)?.let { container.settings.advanceNotificationsWatermark(it) }
+        }
+    }
+
     val reselect = LocalTabReselect.current
     LaunchedEffect(reselect) {
         reselect.collect { if (it == NavTab.Notifications) { lists[pager.currentPage].animateScrollToItem(0); vms[pager.currentPage].refresh() } }

@@ -41,6 +41,8 @@ class SettingsRepository(private val context: Context) {
         val zeroSlop = stringPreferencesKey("zeroslop_json")
         val seenNotifications = androidx.datastore.preferences.core.stringSetPreferencesKey("notifications_seen")
         val shortenLong = booleanPreferencesKey("feed_shorten_long")
+        val countText = booleanPreferencesKey("composer_count_text")
+        val notificationsWatermark = androidx.datastore.preferences.core.longPreferencesKey("notifications_watermark")
     }
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -93,10 +95,25 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setShortenLongPosts(on: Boolean) { context.dataStore.edit { it[K.shortenLong] = on } }
 
-    /** Keys of X notifications already shown (or present before the first check), so none repeat. */
-    suspend fun seenNotifications(): Set<String>? = context.dataStore.data.first()[K.seenNotifications]
+    /** The composer's character ring also shows how many characters are left. On by default. */
+    val composerCountText: Flow<Boolean> = context.dataStore.data.map { it[K.countText] ?: true }
 
-    suspend fun setSeenNotifications(keys: Set<String>) { context.dataStore.edit { it[K.seenNotifications] = keys } }
+    suspend fun setComposerCountText(on: Boolean) { context.dataStore.edit { it[K.countText] = on } }
+
+    /**
+     * Time (ms) of the newest X notification already handled: shown, or seen in the app. Only
+     * newer ones become system notifications, so each shows once. Null until the first check.
+     */
+    suspend fun notificationsWatermark(): Long? = context.dataStore.data.first()[K.notificationsWatermark]
+
+    /** Moves the watermark forward to [ms] (never back). */
+    suspend fun advanceNotificationsWatermark(ms: Long) {
+        context.dataStore.edit { p ->
+            val old = p[K.notificationsWatermark]
+            if (old == null || ms > old) p[K.notificationsWatermark] = ms
+            p.remove(K.seenNotifications)
+        }
+    }
 
     suspend fun setTabs(tabs: List<Tab>) {
         context.dataStore.edit { p -> p[K.tabs] = tabs.joinToString(",") { it.name } }

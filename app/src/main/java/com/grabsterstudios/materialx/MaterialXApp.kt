@@ -64,6 +64,9 @@ class AppContainer(app: Application) {
     fun cleanLink(url: String): String =
         if (privacy.value.cleanLinks) com.grabsterstudios.materialx.network.LinkCleaner.clean(url) else url
 
+    /** True while any of the app's screens is visible (no system notifications then; feeds poll). */
+    val foreground = kotlinx.coroutines.flow.MutableStateFlow(false)
+
     /** Unread X notifications (the Notifications tab badge), from the badge count endpoint. */
     val unreadNotifications = kotlinx.coroutines.flow.MutableStateFlow(0)
 
@@ -125,6 +128,17 @@ class MaterialXApp : Application(), SingletonImageLoader.Factory {
         // The last crash is kept for the next problem report (the person decides whether to send it).
         container.diagnostics.installCrashHandler { "screen=" + com.grabsterstudios.materialx.ui.report.CurrentScreen.route }
         com.grabsterstudios.materialx.data.XNotifications.createChannels(this)
+        // Started activities, counted: the app is "in use" while at least one is on screen.
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            private var started = 0
+            override fun onActivityStarted(a: android.app.Activity) { started++; container.foreground.value = true }
+            override fun onActivityStopped(a: android.app.Activity) { started = (started - 1).coerceAtLeast(0); container.foreground.value = started > 0 }
+            override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
+            override fun onActivityResumed(a: android.app.Activity) {}
+            override fun onActivityPaused(a: android.app.Activity) {}
+            override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
+            override fun onActivityDestroyed(a: android.app.Activity) {}
+        })
         // The background check follows the setting (on by default).
         container.appScope.launch {
             container.settings.pushNotifications.collect { com.grabsterstudios.materialx.data.XNotifications.schedule(this@MaterialXApp, it) }
