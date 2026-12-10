@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Pin
 import androidx.compose.material.icons.outlined.SpaceDashboard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,6 +75,7 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
     val privacy by container.privacy.collectAsState()
     val push by container.settings.pushNotifications.collectAsState(true)
     val shortenLong by container.shortenLongPosts.collectAsState()
+    val countText by container.settings.composerCountText.collectAsState(true)
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     Scaffold(
@@ -124,6 +126,14 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
                     scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Single,
                     checked = shortenLong,
                 ) { v -> scope.launch { container.settings.setShortenLongPosts(v) } }
+            }
+            item { GroupLabel("Writing") }
+            item {
+                SwitchRow(
+                    Icons.Outlined.Pin, "Characters left", "Show the count next to the progress ring while writing",
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Single,
+                    checked = countText,
+                ) { v -> scope.launch { container.settings.setComposerCountText(v) } }
             }
             item { GroupLabel("Notifications") }
             item {
