@@ -50,10 +50,11 @@ import com.grabsterstudios.materialx.ui.nav.Tab as NavTab
 import com.grabsterstudios.materialx.ui.post.Avatar
 import com.grabsterstudios.materialx.ui.timeline.TimelineList
 import com.grabsterstudios.materialx.ui.timeline.rememberTimeline
+import com.grabsterstudios.materialx.ui.timeline.topPostIds
 import kotlinx.coroutines.launch
 
-/** How often the feed on screen looks for newer posts. */
-private const val NEW_POSTS_POLL_MS = 90_000L
+/** How long you must have been away before coming back to Home asks X for newer posts. */
+private const val NEW_POSTS_AWAY_MS = 5 * 60_000L
 
 private fun HomeFeed.label() = if (this == HomeFeed.ForYou) "For you" else "Following"
 
@@ -76,18 +77,19 @@ fun HomeScreen() {
     }
     val lists = HomeFeed.entries.map { rememberLazyListState() }
 
-    // While Home is on screen, the feed being read checks for newer posts every so often; they
-    // wait behind the "new posts" pill instead of pushing the list around.
+    // Like x.com, no checking on a timer: when you come back to Home after a while away, it asks
+    // X once for posts newer than the feed (telling it which ones you've seen, as the web does).
+    // Only what X returns that you don't have yet waits behind the "new posts" pill.
     val foreground by container.foreground.collectAsState()
-    LaunchedEffect(foreground, pager.currentPage) {
-        if (!foreground) return@LaunchedEffect
-        val vm = vms[pager.currentPage]
-        while (true) {
-            val since = android.os.SystemClock.elapsedRealtime() - vm.lastNewerCheck
-            kotlinx.coroutines.delay((NEW_POSTS_POLL_MS - since).coerceAtLeast(0))
-            vm.checkNewer()
-            kotlinx.coroutines.delay(1_000)
-        }
+    val newPostsOn by container.settings.newPostsButton.collectAsState(true)
+    LaunchedEffect(foreground, newPostsOn) {
+        if (!foreground || !newPostsOn) return@LaunchedEffect
+        val page = pager.currentPage
+        val vm = vms[page]
+        if (android.os.SystemClock.elapsedRealtime() - vm.lastNewerCheck < NEW_POSTS_AWAY_MS) return@LaunchedEffect
+        val feed = HomeFeed.entries[page]
+        val seen = vm.state.value.topPostIds()
+        vm.checkNewer { cursor -> container.repo.home(feed, cursor, seen) }
     }
 
     // Tapping Home again: scroll to top, and refresh if already there.
@@ -146,6 +148,7 @@ fun HomeScreen() {
             com.grabsterstudios.materialx.ui.timeline.NewPostsPill(
                 vms[pager.currentPage], lists[pager.currentPage],
                 Modifier.align(Alignment.TopCenter).padding(top = 12.dp),
+                onShow = { scroll.state.heightOffset = 0f },
             )
         }
     }

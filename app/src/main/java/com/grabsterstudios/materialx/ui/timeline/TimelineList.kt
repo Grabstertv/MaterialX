@@ -1,6 +1,10 @@
 package com.grabsterstudios.materialx.ui.timeline
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -103,8 +107,8 @@ fun TimelineList(
     LaunchedEffect(listState, vm) {
         snapshotFlow {
             val info = listState.layoutInfo
-            (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 6
-        }.distinctUntilChanged().collect { nearEnd -> if (nearEnd) vm.loadMore() }
+            ((info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 6) to info.totalItemsCount
+        }.distinctUntilChanged().collect { (nearEnd, _) -> if (nearEnd) vm.loadMore() }
     }
 
     // A refresh replaces the list: land on the newest post instead of wherever the old offset falls.
@@ -283,9 +287,30 @@ private fun TrendRow(t: TimelineItem.Trend) {
                 Spacer(Modifier.width(16.dp))
             }
             Column(Modifier.weight(1f)) {
-                t.context?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                Text(t.name, style = MaterialTheme.typography.titleMediumEmphasized)
+                // News stories: who's posting about it (a small facepile) beside the context line.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (t.faces.isNotEmpty()) {
+                        Box(Modifier.padding(end = 8.dp)) {
+                            t.faces.take(3).forEachIndexed { i, url ->
+                                coil3.compose.AsyncImage(
+                                    url, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = Modifier.padding(start = (i * 14).dp).size(22.dp).clip(CircleShape)
+                                        .border(1.5.dp, scheme.surfaceContainer, CircleShape).background(scheme.surfaceContainerHighest),
+                                )
+                            }
+                        }
+                    }
+                    t.context?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+                Text(t.name, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 t.postCount?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant) }
+            }
+            t.imageUrl?.let { url ->
+                Spacer(Modifier.width(12.dp))
+                coil3.compose.AsyncImage(
+                    url.replace("name=orig", "name=small"), null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.size(84.dp).clip(MaterialTheme.shapes.large).background(scheme.surfaceContainerHighest),
+                )
             }
         }
     }
@@ -305,12 +330,43 @@ private fun NotificationRow(n: TimelineItem.Notification) {
             Badge(Icons.Filled.Star, MaterialShapes.SoftBurst.toShape(), scheme.tertiary, scheme.onTertiary)
         else -> Badge(Icons.Filled.Notifications, MaterialShapes.Pentagon.toShape(), scheme.surfaceContainerHighest, scheme.onSurface)
     }
+    // Marked unread in the app (long-press): a dot and a tinted card until it's opened again.
+    val container = LocalAppContainer.current
+    val unread = n.key in container.localUnread.collectAsState().value
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    fun setUnread(value: Boolean) = scope.launch {
+        container.settings.setLocalUnread(n.key, value)
+        if (value && container.settings.takeUnreadHint()) {
+            nav.showMessage("Unread is a MaterialX feature: on X this notification stays read.")
+        }
+    }
+    val shape = MaterialTheme.shapes.extraLarge
     Surface(
-        onClick = { n.post?.let { nav.open(PostKey(it.id)) } ?: n.users.firstOrNull()?.let { nav.open(ProfileKey(it.handle)) } },
-        shape = MaterialTheme.shapes.extraLarge,
-        color = scheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        shape = shape,
+        color = if (unread) scheme.secondaryContainer else scheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(shape)
+            .combinedClickable(
+                onClick = {
+                    if (unread) setUnread(false)
+                    n.post?.let { nav.open(PostKey(it.id)) } ?: n.users.firstOrNull()?.let { nav.open(ProfileKey(it.handle)) }
+                },
+                onLongClick = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menu = true },
+                onLongClickLabel = if (unread) "Mark as read" else "Mark as unread",
+            ),
     ) {
+        Box {
+        androidx.compose.material3.DropdownMenu(menu, { menu = false }, shape = MaterialTheme.shapes.large) {
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text(if (unread) "Mark as read" else "Mark as unread") },
+                leadingIcon = { Icon(if (unread) Icons.Filled.Notifications else Icons.Outlined.NotificationsActive, null) },
+                onClick = { menu = false; setUnread(!unread) },
+            )
+        }
+        if (unread) {
+            Box(Modifier.align(Alignment.TopEnd).padding(14.dp).size(10.dp).clip(CircleShape).background(scheme.primary).semantics { contentDescription = "Unread" })
+        }
         Row(Modifier.padding(16.dp)) {
             Box(Modifier.size(44.dp).clip(badge.shape).background(badge.bg), contentAlignment = Alignment.Center) {
                 Icon(badge.icon, null, tint = badge.fg, modifier = Modifier.size(22.dp))
@@ -331,6 +387,7 @@ private fun NotificationRow(n: TimelineItem.Notification) {
                     )
                 }
             }
+        }
         }
     }
 }
@@ -357,7 +414,7 @@ private fun ErrorBox(message: String, onRetry: () -> Unit) {
  * scrolls up to them.
  */
 @Composable
-fun NewPostsPill(vm: TimelineViewModel, listState: LazyListState, modifier: Modifier = Modifier) {
+fun NewPostsPill(vm: TimelineViewModel, listState: LazyListState, modifier: Modifier = Modifier, onShow: () -> Unit = {}) {
     val state by vm.state.collectAsState()
     val motion = MaterialTheme.motionScheme
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -386,7 +443,7 @@ fun NewPostsPill(vm: TimelineViewModel, listState: LazyListState, modifier: Modi
         Surface(
             onClick = {
                 haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
-                vm.showPending()
+                vm.showPending(); onShow()
                 scope.launch { listState.animateScrollToItem(0) }
             },
             shape = CircleShape,

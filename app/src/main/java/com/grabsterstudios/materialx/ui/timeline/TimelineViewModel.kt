@@ -64,13 +64,13 @@ class TimelineViewModel(
      * Asks for entries newer than the list (the timeline's top cursor) without touching what's
      * shown: they wait in [State.pending] for the reader to pull them in.
      */
-    fun checkNewer() {
+    fun checkNewer(newer: (suspend (cursor: String) -> TimelinePage)? = null) {
         val s = _state.value
         val cursor = topCursor ?: return
         if (s.initialLoading || s.refreshing || newerJob?.isActive == true) return
         lastNewerCheck = android.os.SystemClock.elapsedRealtime()
         newerJob = viewModelScope.launch {
-            val page = runCatching { TimelineFilter(filters.first()).apply(loader(cursor)) }.getOrNull() ?: return@launch
+            val page = runCatching { TimelineFilter(filters.first()).apply((newer ?: loader)(cursor)) }.getOrNull() ?: return@launch
             page.topCursor?.let { topCursor = it }
             _state.update { st ->
                 val known = (st.items + st.pending).mapTo(HashSet()) { it.key }
@@ -138,3 +138,12 @@ fun Throwable.userMessage(): String = when (this) {
     is java.io.IOException -> "Can't reach X. Check your connection."
     else -> message?.take(160) ?: "Something went wrong."
 }
+
+/** Ids of the first posts in [TimelineViewModel.State.items] (what X calls seenTweetIds). */
+fun TimelineViewModel.State.topPostIds(n: Int = 10): List<String> = items.asSequence().mapNotNull {
+    when (it) {
+        is TimelineItem.PostItem -> it.post.id
+        is TimelineItem.Thread -> it.posts.lastOrNull()?.id
+        else -> null
+    }
+}.take(n).toList()
