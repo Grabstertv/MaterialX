@@ -46,6 +46,9 @@ import kotlinx.coroutines.launch
 
 private val TABS = listOf(SearchTab.Top, SearchTab.Latest, SearchTab.People, SearchTab.Media)
 
+/** A post link: https://x.com/<handle>/status/<id> (also twitter.com and the embed hosts). */
+private val POST_LINK = Regex("""^\s*(?:https?://)?(?:www\.|mobile\.)?[a-z0-9.-]+\.com/[A-Za-z0-9_]+/status(?:es)?/(\d+)""", RegexOption.IGNORE_CASE)
+
 /** Search: a pill field on top; Explore (trends, news) until something is searched, then Top / Latest / People / Media results. */
 @Composable
 fun SearchScreen(initialQuery: String?, isRoot: Boolean) {
@@ -73,7 +76,12 @@ fun SearchScreen(initialQuery: String?, isRoot: Boolean) {
             shape = CircleShape,
             colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { query = text.trim(); focus.clearFocus() }),
+            keyboardActions = KeyboardActions(onSearch = {
+                focus.clearFocus()
+                // A pasted post link (x.com, twitter.com or an embed host) opens that post.
+                val postId = POST_LINK.find(text)?.groupValues?.get(1)
+                if (postId != null) nav.open(com.grabsterstudios.materialx.ui.nav.PostKey(postId)) else query = text.trim()
+            }),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         )
         if (query.isBlank()) {

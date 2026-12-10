@@ -50,18 +50,39 @@ class ExploreParserTest {
     @Test fun findsExploreTabs() {
         val data = Json.parseToJsonElement(
             """
-            {"explore_page":{"body":{
-              "initialTimeline":{"id":"ID_FOR_YOU","labelText":"For you","timeline":{"timeline":{"instructions":[]}}},
+            {"explore_page":{"body":{"__typename":"SegmentedTimelines",
+              "initialTimeline":{"id":"for_you","labelText":"Explore","timeline":{"timeline":{"instructions":[]}}},
               "timelines":[
-                {"id":"ID_FOR_YOU","labelText":"For you"},
-                {"id":"ID_TRENDING","labelText":"Trending"},
-                {"timeline":{"id":"ID_NEWS"},"labelText":"News"}
+                {"id":"for_you","labelText":"Explore","timeline":{"id":"TL_FOR_YOU"}},
+                {"id":"trending","labelText":"Trending","timeline":{"id":"TL_TRENDING"}},
+                {"id":"news","labelText":"News"}
               ]}}}
             """.trimIndent(),
         ).jsonObject
+        // The real timeline id wins over the slug; a tab without one falls back to its slug.
         assertEquals(
-            listOf("ID_FOR_YOU" to "For you", "ID_TRENDING" to "Trending", "ID_NEWS" to "News"),
+            listOf("TL_FOR_YOU" to "Explore", "TL_TRENDING" to "Trending", "news" to "News"),
             TimelineParser.parseExploreTabs(data),
         )
+    }
+
+    @Test fun parsesNewsStory() {
+        val story = Json.parseToJsonElement(
+            """
+            {"data":{"timeline":{"timeline":{"instructions":[{"type":"TimelineAddEntries","entries":[
+              {"entryId":"stories-1","content":{"entryType":"TimelineTimelineModule","items":[
+                {"entryId":"stories-1-trend-2","item":{"itemContent":{"__typename":"TimelineTrend","itemType":"TimelineTrend",
+                  "is_ai_trend":true,"name":"A headline","images":[{"url":"https://pbs.twimg.com/media/x.jpg?name=orig"}],
+                  "social_context":{"contextImageUrls":["https://a/1.jpg","https://a/2.jpg"],"text":"Trending now · News · 393 posts"},
+                  "thumbnail_image":{"original_img_url":"https://pbs.twimg.com/media/x.jpg?name=orig"},
+                  "trend_url":{"url":"twitter://trending/2"}}}}]}}]}]}}}}
+            """.trimIndent(),
+        ).jsonObject
+        val t = TimelineParser.parse(story).items.single() as TimelineItem.Trend
+        assertEquals("A headline", t.name)
+        assertEquals("Trending now · News · 393 posts", t.context)
+        assertEquals("https://pbs.twimg.com/media/x.jpg?name=orig", t.imageUrl)
+        assertEquals(2, t.faces.size)
+        assertNull(t.query)
     }
 }
