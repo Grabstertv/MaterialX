@@ -36,13 +36,21 @@ class TimelineViewModel(
         val blocked: Int = 0,
         /** Bumped each time a refresh replaces existing items: lists jump back to the top. */
         val generation: Int = 0,
+        /** Newer entries found by [checkNewer], waiting above the list until [showPending]. */
+        val pending: List<TimelineItem> = emptyList(),
     )
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
 
     private var bottomCursor: String? = null
+    private var topCursor: String? = null
     private var job: Job? = null
+    private var newerJob: Job? = null
+
+    /** When [checkNewer] last ran (elapsed ms), so polling resumes on schedule after a pause. */
+    var lastNewerCheck: Long = android.os.SystemClock.elapsedRealtime()
+        private set
 
     init { load(refresh = true) }
 
@@ -50,6 +58,34 @@ class TimelineViewModel(
         if (_state.value.refreshing) return
         _state.update { it.copy(refreshing = !it.initialLoading, error = null) }
         load(refresh = true)
+    }
+
+    /**
+     * Asks for entries newer than the list (the timeline's top cursor) without touching what's
+     * shown: they wait in [State.pending] for the reader to pull them in.
+     */
+    fun checkNewer() {
+        val s = _state.value
+        val cursor = topCursor ?: return
+        if (s.initialLoading || s.refreshing || newerJob?.isActive == true) return
+        lastNewerCheck = android.os.SystemClock.elapsedRealtime()
+        newerJob = viewModelScope.launch {
+            val page = runCatching { TimelineFilter(filters.first()).apply(loader(cursor)) }.getOrNull() ?: return@launch
+            page.topCursor?.let { topCursor = it }
+            _state.update { st ->
+                val known = (st.items + st.pending).mapTo(HashSet()) { it.key }
+                val fresh = page.items.filter { (it is TimelineItem.PostItem || it is TimelineItem.Thread) && known.add(it.key) }
+                if (fresh.isEmpty()) st else st.copy(pending = fresh + st.pending)
+            }
+        }
+    }
+
+    /** Puts the [State.pending] entries on top of the list (the list itself scrolls up to them). */
+    fun showPending() {
+        _state.update { st ->
+            if (st.pending.isEmpty()) st
+            else st.copy(items = st.pending + st.items.filter { item -> st.pending.none { it.key == item.key } }, pending = emptyList())
+        }
     }
 
     fun loadMore() {
@@ -72,6 +108,7 @@ class TimelineViewModel(
                 val newCursor = page.bottomCursor
                 val stalled = !refresh && (newCursor == null || newCursor == bottomCursor)
                 bottomCursor = newCursor
+                if (refresh) { topCursor = page.topCursor; newerJob?.cancel(); lastNewerCheck = android.os.SystemClock.elapsedRealtime() }
                 _state.update { s ->
                     val base = if (refresh) emptyList() else s.items
                     val seen = base.mapTo(HashSet()) { it.key }
@@ -82,6 +119,7 @@ class TimelineViewModel(
                         endReached = stalled || (fresh.isEmpty() && !refresh) || newCursor == null,
                         blocked = (if (refresh) 0 else s.blocked) + page.blockedCount,
                         generation = if (refresh && s.items.isNotEmpty()) s.generation + 1 else s.generation,
+                        pending = if (refresh) emptyList() else s.pending,
                     )
                 }
             }.onFailure { e ->
