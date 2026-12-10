@@ -36,25 +36,39 @@ class XRepository(private val api: XApiClient) {
         return TimelineParser.parse(api.postQuery(op, vars))
     }
 
-    suspend fun tweetDetail(id: String, sort: ReplySort = ReplySort.Relevant, cursor: String? = null): TimelinePage =
-        TimelineParser.parse(
-            api.query(
-                "TweetDetail",
-                buildJsonObject {
-                    put("focalTweetId", id)
-                    cursor?.let { put("cursor", it) }
-                    put("referrer", "tweet")
-                    put("with_rux_injections", false)
-                    put("rankingMode", sort.wire)
-                    put("includePromotedContent", true)
-                    put("withCommunity", true)
-                    put("withQuickPromoteEligibilityTweetFields", true)
-                    put("withBirdwatchNotes", true)
-                    put("withVoice", true)
-                },
-                fieldToggles = mapOf("withArticleRichContentState" to true, "withArticlePlainText" to false),
-            ),
+    /** One post on its own (no thread): a small request, used to keep a post's numbers current. */
+    suspend fun post(id: String): Post? {
+        val data = api.query(
+            "TweetResultByRestId",
+            buildJsonObject {
+                put("tweetId", id)
+                put("withCommunity", true)
+                put("includePromotedContent", false)
+                put("withVoice", false)
+            },
         )
+        return TimelineParser.parsePost(data["tweetResult"]?.jsonObject?.get("result")?.jsonObject)
+    }
+
+    suspend fun tweetDetail(id: String, sort: ReplySort = ReplySort.Relevant, cursor: String? = null): TimelinePage {
+        val data = api.query(
+            "TweetDetail",
+            buildJsonObject {
+                put("focalTweetId", id)
+                cursor?.let { put("cursor", it) }
+                put("referrer", "tweet")
+                put("with_rux_injections", false)
+                put("rankingMode", sort.wire)
+                put("includePromotedContent", true)
+                put("withCommunity", true)
+                put("withQuickPromoteEligibilityTweetFields", true)
+                put("withBirdwatchNotes", true)
+                put("withVoice", true)
+            },
+            fieldToggles = mapOf("withArticleRichContentState" to true, "withArticlePlainText" to false),
+        )
+        return TimelineParser.parse(data)
+    }
 
     suspend fun userByHandle(handle: String): User? {
         val data = api.query(
@@ -123,35 +137,36 @@ class XRepository(private val api: XApiClient) {
     data class ExploreTab(val id: String, val label: String)
 
     /** Explore's tabs as x.com shows them (For you, Trending, News, Sports, Entertainment). */
-    suspend fun exploreTabs(): List<ExploreTab> =
-        TimelineParser.parseExploreTabs(api.query("ExplorePage", buildJsonObject {}))
-            .map { (id, label) -> ExploreTab(id, label) }
+    suspend fun exploreTabs(): List<ExploreTab> {
+        val data = api.query("ExplorePage", buildJsonObject {})
+        return TimelineParser.parseExploreTabs(data).map { (id, label) -> ExploreTab(id, label) }
+    }
 
     /** One Explore tab's trends, stories and posts. */
-    suspend fun exploreTimeline(timelineId: String, cursor: String? = null): TimelinePage =
-        TimelineParser.parse(
-            api.query(
-                "GenericTimelineById",
-                buildJsonObject {
-                    put("timelineId", timelineId)
-                    put("count", 20)
-                    cursor?.let { put("cursor", it) }
-                    put("withQuickPromoteEligibilityTweetFields", true)
-                },
-            ),
+    suspend fun exploreTimeline(timelineId: String, cursor: String? = null): TimelinePage {
+        val data = api.query(
+            "GenericTimelineById",
+            buildJsonObject {
+                put("timelineId", timelineId)
+                put("count", 20)
+                cursor?.let { put("cursor", it) }
+                put("withQuickPromoteEligibilityTweetFields", true)
+            },
         )
+        return TimelineParser.parse(data)
+    }
 
-    suspend fun notifications(tab: NotificationTab = NotificationTab.All, cursor: String? = null): TimelinePage =
-        TimelineParser.parse(
-            api.query(
-                "NotificationsTimeline",
-                buildJsonObject {
-                    put("timeline_type", tab.wire)
-                    put("count", 20)
-                    cursor?.let { put("cursor", it) }
-                },
-            ),
+    suspend fun notifications(tab: NotificationTab = NotificationTab.All, cursor: String? = null): TimelinePage {
+        val data = api.query(
+            "NotificationsTimeline",
+            buildJsonObject {
+                put("timeline_type", tab.wire)
+                put("count", 20)
+                cursor?.let { put("cursor", it) }
+            },
         )
+        return TimelineParser.parse(data)
+    }
 
     /** Unread counts the web client shows as badges (notifications tab and messages). */
     data class BadgeCounts(val notifications: Int, val messages: Int)
