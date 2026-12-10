@@ -2,6 +2,20 @@
 
 User-facing changes only. Newest first.
 
+## Unreleased
+
+### Latest
+- **Explore in Search:** before you search, Search now shows X's Explore tabs (For you, Trending, News, Sports, Entertainment). Tap a trend to see its posts.
+- **New posts pill:** while you read Home, newer posts wait behind a "new posts" button at the top instead of being missed. Tap it to jump up to them.
+- **Your place in the feed is kept** when you open a post or a profile and come back, even after a refresh.
+- **Notifications show once:** each new notification pops up a single time, even if you dismiss it, and none pop up while you're using the app.
+- **Opening a post:** the card itself grows into the post and lands in place, with its picture, text and media moving together. Closing it, also after scrolling down the replies, no longer hangs.
+- **Smoother back gesture:** leaving a post or profile with the system back gesture carries straight on instead of pausing at the end.
+- **Composer:** **New thread** adds another post to the thread at any time; empty ones are left out when posting. The character ring now shows how many characters are left (turn the number off in App Settings → Writing). Less empty space above New thread, and the composer opens faster.
+- **Video:** play/pause sits in the middle of the video, with more room between the progress bar and the controls.
+- **Navigation bar settings:** the preview now looks exactly like the real bar, and dragging a tab no longer scrolls the page.
+- **Report a problem:** clearer wording.
+
 ## 0.2.1 (2026-12-09)
 
 ### Latest

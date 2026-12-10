@@ -1,10 +1,18 @@
 # MaterialX
 
+> [!WARNING]
+> **MaterialX is in active development.** Expect rough edges: some screens are unfinished, things may break between versions, and X can change its web endpoints at any time.
+>
+> **You can help make it better:**
+> - Found a bug or something that looks wrong? In the app, open the menu → **Report a problem**. It builds an anonymous report you can check before sending, then [open a problem report](../../issues/new?template=problem-report.yml) with it.
+> - Missing a feature from x.com? [Open an issue](../../issues) and describe it.
+> - Want to fix something yourself? Pull requests are welcome; see [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
 A native **Material 3 Expressive** client for X (Twitter) on Android.
 
 MaterialX draws every main screen natively in Jetpack Compose and talks to the same web endpoints x.com uses, with your own signed-in session. No API keys, no paid API: you sign in once in a web view and the app uses that session.
 
-> Status: early development. See [`CHANGELOG.md`](CHANGELOG.md) for what's new.
+See [`CHANGELOG.md`](CHANGELOG.md) for what's new.
 
 ## Highlights
 - **Material 3 Expressive throughout:** spring motion, shape morphs, predictive back, and the Allo typeface (Round or Sharp).
