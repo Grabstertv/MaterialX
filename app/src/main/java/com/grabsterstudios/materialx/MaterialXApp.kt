@@ -53,6 +53,14 @@ class AppContainer(app: Application) {
     val shortenLongPosts: kotlinx.coroutines.flow.StateFlow<Boolean> =
         settings.shortenLongPosts.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, true)
 
+    /** Feed display switches, kept hot for list rendering. */
+    val autoplayGifs: kotlinx.coroutines.flow.StateFlow<Boolean> =
+        settings.autoplayGifs.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, true)
+    val mediaCarousel: kotlinx.coroutines.flow.StateFlow<Boolean> =
+        settings.mediaCarousel.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, true)
+    val embedHost: kotlinx.coroutines.flow.StateFlow<String> =
+        settings.embedHost.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, com.grabsterstudios.materialx.network.EmbedLinks.DEFAULT_HOST)
+
     /** Zero Slop settings, kept hot for list rendering. */
     val zeroSlopSettings: kotlinx.coroutines.flow.StateFlow<com.grabsterstudios.materialx.data.ZeroSlopSettings> =
         settings.zeroSlop.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, com.grabsterstudios.materialx.data.ZeroSlopSettings())
@@ -66,6 +74,10 @@ class AppContainer(app: Application) {
 
     /** True while any of the app's screens is visible (no system notifications then; feeds poll). */
     val foreground = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    /** Notifications marked unread in the app (MaterialX only), kept hot for the list and the badge. */
+    val localUnread: kotlinx.coroutines.flow.StateFlow<Set<String>> =
+        settings.localUnread.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptySet())
 
     /** Unread X notifications (the Notifications tab badge), from the badge count endpoint. */
     val unreadNotifications = kotlinx.coroutines.flow.MutableStateFlow(0)
@@ -142,6 +154,17 @@ class MaterialXApp : Application(), SingletonImageLoader.Factory {
         // The background check follows the setting (on by default).
         container.appScope.launch {
             container.settings.pushNotifications.collect { com.grabsterstudios.materialx.data.XNotifications.schedule(this@MaterialXApp, it) }
+        }
+    }
+
+    /** Gives memory back when Android asks: decoded images first (they reload from disk cache). */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        @Suppress("DEPRECATION")
+        when {
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> SingletonImageLoader.get(this).memoryCache?.clear()
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ->
+                SingletonImageLoader.get(this).memoryCache?.let { it.trimToSize(it.maxSize / 2) }
         }
     }
 

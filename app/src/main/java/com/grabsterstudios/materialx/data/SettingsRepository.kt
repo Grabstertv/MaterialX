@@ -32,6 +32,7 @@ class SettingsRepository(private val context: Context) {
         val contrast = doublePreferencesKey("theme_contrast")
         val expressive = booleanPreferencesKey("theme_expressive")
         val fontShape = stringPreferencesKey("theme_font_shape")
+        val textScale = androidx.datastore.preferences.core.floatPreferencesKey("theme_text_scale")
         val filters = stringPreferencesKey("filters_json")
         val tabs = stringPreferencesKey("nav_items")
         val cleanLinks = booleanPreferencesKey("privacy_clean_links")
@@ -42,6 +43,12 @@ class SettingsRepository(private val context: Context) {
         val seenNotifications = androidx.datastore.preferences.core.stringSetPreferencesKey("notifications_seen")
         val shortenLong = booleanPreferencesKey("feed_shorten_long")
         val countText = booleanPreferencesKey("composer_count_text")
+        val localUnread = androidx.datastore.preferences.core.stringSetPreferencesKey("notifications_local_unread")
+        val unreadHint = booleanPreferencesKey("notifications_unread_hint")
+        val embedHost = stringPreferencesKey("share_embed_host")
+        val autoplayGifs = booleanPreferencesKey("feed_autoplay_gifs")
+        val mediaCarousel = booleanPreferencesKey("feed_media_carousel")
+        val newPosts = booleanPreferencesKey("feed_new_posts_button")
         val notificationsWatermark = androidx.datastore.preferences.core.longPreferencesKey("notifications_watermark")
     }
 
@@ -95,6 +102,46 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setShortenLongPosts(on: Boolean) { context.dataStore.edit { it[K.shortenLong] = on } }
 
+    /**
+     * Notifications the user marked unread in the app (keys). A MaterialX feature only: X itself
+     * keeps them read. Capped so it can't grow without end.
+     */
+    val localUnread: Flow<Set<String>> = context.dataStore.data.map { it[K.localUnread] ?: emptySet() }
+
+    suspend fun setLocalUnread(key: String, unread: Boolean) {
+        context.dataStore.edit { p ->
+            val now = p[K.localUnread] ?: emptySet()
+            p[K.localUnread] = if (unread) (now + key).toList().takeLast(200).toSet() else now - key
+        }
+    }
+
+    /** Whether the "unread is a MaterialX feature" note was shown once already. */
+    suspend fun takeUnreadHint(): Boolean {
+        var first = false
+        context.dataStore.edit { p -> if (p[K.unreadHint] != true) { first = true; p[K.unreadHint] = true } }
+        return first
+    }
+
+    /** Host for "Copy embed link" (fixupx.com by default, or one the user typed). */
+    val embedHost: Flow<String> = context.dataStore.data.map { it[K.embedHost] ?: com.grabsterstudios.materialx.network.EmbedLinks.DEFAULT_HOST }
+
+    suspend fun setEmbedHost(host: String) { context.dataStore.edit { it[K.embedHost] = host } }
+
+    /** GIFs in lists play on their own (muted, looping) while on screen. On by default. */
+    val autoplayGifs: Flow<Boolean> = context.dataStore.data.map { it[K.autoplayGifs] ?: true }
+
+    suspend fun setAutoplayGifs(on: Boolean) { context.dataStore.edit { it[K.autoplayGifs] = on } }
+
+    /** Posts with several photos show them as a carousel instead of a grid. On by default. */
+    val mediaCarousel: Flow<Boolean> = context.dataStore.data.map { it[K.mediaCarousel] ?: true }
+
+    suspend fun setMediaCarousel(on: Boolean) { context.dataStore.edit { it[K.mediaCarousel] = on } }
+
+    /** Home looks for new posts and offers them behind the "new posts" button. On by default. */
+    val newPostsButton: Flow<Boolean> = context.dataStore.data.map { it[K.newPosts] ?: true }
+
+    suspend fun setNewPostsButton(on: Boolean) { context.dataStore.edit { it[K.newPosts] = on } }
+
     /** The composer's character ring also shows how many characters are left. On by default. */
     val composerCountText: Flow<Boolean> = context.dataStore.data.map { it[K.countText] ?: true }
 
@@ -130,6 +177,7 @@ class SettingsRepository(private val context: Context) {
             p[K.contrast] = t.contrast
             p[K.expressive] = t.expressiveMotion
             p[K.fontShape] = t.fontShape.name
+            p[K.textScale] = t.textScale
         }
     }
 
@@ -159,6 +207,7 @@ class SettingsRepository(private val context: Context) {
             contrast = this[K.contrast] ?: d.contrast,
             expressiveMotion = this[K.expressive] ?: d.expressiveMotion,
             fontShape = this[K.fontShape]?.let { runCatching { com.grabsterstudios.materialx.designsystem.FontShape.valueOf(it) }.getOrNull() } ?: d.fontShape,
+            textScale = this[K.textScale] ?: d.textScale,
         )
     }
 }
