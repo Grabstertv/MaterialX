@@ -75,6 +75,11 @@ class AppContainer(app: Application) {
     /** True while any of the app's screens is visible (no system notifications then; feeds poll). */
     val foreground = kotlinx.coroutines.flow.MutableStateFlow(false)
 
+    /** Live numbers for the posts on screen, pushed by X while the app is in use (D48). */
+    val liveCounts by lazy {
+        com.grabsterstudios.materialx.data.LiveCounts(com.grabsterstudios.materialx.network.LivePipeline(api), interactions, foreground, appScope)
+    }
+
     /** Notifications marked unread in the app (MaterialX only), kept hot for the list and the badge. */
     val localUnread: kotlinx.coroutines.flow.StateFlow<Set<String>> =
         settings.localUnread.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptySet())
@@ -101,6 +106,7 @@ class AppContainer(app: Application) {
     suspend fun switchAccount(id: String) {
         val target = accounts.state.value.accounts.firstOrNull { it.id == id } ?: return
         interactions.reset()
+        liveCounts.reset()
         viewer.value = null
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { com.grabsterstudios.materialx.ui.web.WebViewCache.clear() }
         api.setSession(target.session)
@@ -110,6 +116,7 @@ class AppContainer(app: Application) {
     /** Signs the active account out. Returns true if another account took its place. */
     suspend fun signOutActive(): Boolean {
         interactions.reset()
+        liveCounts.reset()
         viewer.value = null
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { com.grabsterstudios.materialx.ui.web.WebViewCache.clear() }
         api.setSession(null)

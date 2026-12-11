@@ -44,6 +44,16 @@ class PostInteractions(private val repo: XRepository, private val scope: Corouti
         it + (post.id to PostState(post.liked, post.likeCount, post.reposted, post.repostCount, post.bookmarked, post.bookmarkCount))
     }
 
+    /** Numbers X pushed live: updates counts already held here (your own like/repost state stays). */
+    fun applyLive(id: String, likes: Long?, reposts: Long?, bookmarks: Long?) = _posts.update { m ->
+        val cur = m[id] ?: return@update m
+        m + (id to cur.copy(
+            likeCount = likes ?: cur.likeCount,
+            repostCount = reposts ?: cur.repostCount,
+            bookmarkCount = bookmarks ?: cur.bookmarkCount,
+        ))
+    }
+
     fun toggleLike(post: Post) = mutate(post, "like", { it.copy(liked = !it.liked, likeCount = it.likeCount + if (it.liked) -1 else 1) }) {
         repo.setLiked(post, it.liked)
     }
