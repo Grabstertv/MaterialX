@@ -70,17 +70,28 @@ What's already in the app, and what's coming next. Each step ships as its own re
 
 </details>
 
-### Next: fixes and accurate themes
-- [ ] X theme matched to x.com (Default, Dim and Lights out)
-- [ ] Twitter theme in two flavours: the last Twitter look (2021–23) and Classic Twitter (2015–20)
-- [ ] Photo carousel: one big photo centred between two smaller ones for posts with 3 or more photos; narrower side glimpse
-- [ ] Unread notifications remembered by what they point to, so they stay right even if X changes things
-- [ ] Search tabs: underline under the right tab
-- [ ] Unfolded: the divider handle sits between the two columns
+### ✅ 0.4.0: live updates, notifications and accurate themes
+- [x] Likes, reposts and views update live through X's own push updates (lighter than checking)
+- [x] X's own unread markers shown next to MaterialX's, and "mark all read"
+- [x] X theme matched to x.com (Default and Lights out; x.com has dropped Dim)
+- [x] Twitter theme in two flavours: the last Twitter look (2021–23) and Classic Twitter (2015–20)
+- [x] Photo carousel: one big photo centred between two smaller ones for posts with 3 or more photos; narrower side glimpse
+- [x] Unread notifications remembered by what they point to, so they stay right even if X changes things
+- [x] Search tabs: underline under the right tab
+- [x] Unfolded: the divider handle sits between the two columns
 
-### Live updates and notifications
-- [ ] Likes, reposts and views update live through X's own push updates (lighter than checking)
-- [ ] X's own unread markers shown next to MaterialX's, and "mark all read"
+### Next: media, video and links
+- [ ] Videos load reliably and adapt to your connection, with a loading indicator while they buffer
+- [ ] Video downloads that work for everyone, with a real progress bar
+- [ ] The screen stays on while a video plays full screen
+- [ ] Photo carousel: equal glimpses on both sides, turning like a cylinder; videos close back into it cleanly
+- [ ] Option to show photos and videos in their real shape, uncropped
+- [ ] Open x.com and twitter.com links in MaterialX
+- [ ] The new posts button scrolls up quickly, with a touch of motion blur
+
+### Smoother motion
+- [ ] Every animation reviewed: smooth starts and landings, Material 3 Expressive springs
+- [ ] Faster first launch and first animations
 
 ### Drafts, scheduling and more posting options
 - [ ] Drafts for single posts and long threads, saved as you type
@@ -92,7 +103,8 @@ What's already in the app, and what's coming next. Each step ships as its own re
 
 ### More to read
 - [ ] Your pinned lists as tabs on Home
-- [ ] Translate posts
+- [ ] Posts in other languages translated automatically into yours (X's translator or on-device), with English one tap away
+- [ ] See who quoted and reposted a post, and its hidden replies
 - [ ] "Not interested in this post"
 - [ ] Bookmarks with folders, in the app
 - [ ] Lists in the app: your lists, members, create and edit
@@ -109,7 +121,7 @@ What's already in the app, and what's coming next. Each step ships as its own re
 - [ ] Import and export, and a count of what was blocked
 
 ### Polish, then 1.0
-- [ ] Faster start-up and smoother scrolling
+- [ ] Smaller and lighter: image sizes, preloading the next page
 - [ ] Accessibility pass (TalkBack, contrast, touch targets)
 - [ ] Final app icon
 - [ ] Remaining x.com features that still open in a web page

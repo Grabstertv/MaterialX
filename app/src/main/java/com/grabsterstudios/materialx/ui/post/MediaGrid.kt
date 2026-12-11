@@ -49,10 +49,18 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.graphics.graphicsLayer
 
+/** Posts with this many photos or more use the centred hero carousel. */
+internal const val CENTERED_HERO_MIN = 3
+private val CAROUSEL_HEIGHT = 240.dp
+/** The side glimpses stay narrow so the photo in focus gets most of the width. */
+private val GLIMPSE_MIN = 32.dp
+private val GLIMPSE_MAX = 48.dp
+
 /**
- * X's media layouts: 1 item at its own aspect ratio (clamped). Several: a multi-browse carousel
- * (the "Photo carousel" setting, on by default), or X's grids: 2 side by side, 3 as one large
- * plus two stacked, 4 as a 2×2 grid. Thumbnails grow into the full-screen viewer and back (D18).
+ * X's media layouts: 1 item at its own aspect ratio (clamped). Several, with the "Photo carousel"
+ * setting (on by default): a carousel, the hero for 2 and the centred hero for 3 or more. Without
+ * it, X's grids: 2 side by side, 3 as one large plus two stacked, 4 as a 2×2 grid. Thumbnails grow
+ * into the full-screen viewer and back (D18).
  */
 @Composable
 fun MediaGrid(media: List<Media>, sensitive: Boolean, modifier: Modifier = Modifier, corner: Dp = 20.dp) {
@@ -66,17 +74,32 @@ fun MediaGrid(media: List<Media>, sensitive: Boolean, modifier: Modifier = Modif
         val cells = Modifier.then(if (revealed) Modifier else Modifier.blur(40.dp))
         val carousel = media.size > 1 && com.grabsterstudios.materialx.LocalAppContainer.current.mediaCarousel.collectAsState().value
         if (carousel) {
-            // Several photos: an M3 multi-browse carousel. The one in focus is large, the next ones
-            // peek in smaller and grow as they're swiped in, so each gets real space.
+            // Several photos: an M3 carousel, so the one in focus gets real space and the others
+            // grow as they're swiped in. Two: the hero with a narrow glimpse of the other. Three or
+            // more: the centred hero, one large item between two narrow ones.
             val state = androidx.compose.material3.carousel.rememberCarouselState { media.size }
-            androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel(
-                state = state,
-                preferredItemWidth = 260.dp,
-                itemSpacing = 6.dp,
-                minSmallItemWidth = 48.dp,
-                modifier = cells.fillMaxWidth().height(240.dp),
-            ) { i ->
+            val item: @Composable androidx.compose.material3.carousel.CarouselItemScope.(Int) -> Unit = { i ->
                 MediaCell(media, i, Modifier.fillMaxSize().maskClip(RoundedCornerShape(corner)))
+            }
+            if (media.size >= CENTERED_HERO_MIN) {
+                androidx.compose.material3.carousel.HorizontalCenteredHeroCarousel(
+                    state = state,
+                    itemSpacing = 6.dp,
+                    minSmallItemWidth = GLIMPSE_MIN,
+                    maxSmallItemWidth = GLIMPSE_MAX,
+                    modifier = cells.fillMaxWidth().height(CAROUSEL_HEIGHT),
+                    content = item,
+                )
+            } else {
+                androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel(
+                    state = state,
+                    preferredItemWidth = 300.dp,
+                    itemSpacing = 6.dp,
+                    minSmallItemWidth = GLIMPSE_MIN,
+                    maxSmallItemWidth = GLIMPSE_MAX,
+                    modifier = cells.fillMaxWidth().height(CAROUSEL_HEIGHT),
+                    content = item,
+                )
             }
         } else when (media.size) {
             1 -> {

@@ -249,10 +249,11 @@ fun FollowButton(user: User, modifier: Modifier = Modifier) {
     androidx.compose.material3.ToggleButton(
         checked = following,
         onCheckedChange = { interactions.toggleFollow(user) },
-        // "Follow" is the call to action (filled primary); "Following" settles into a tonal, squarer chip.
+        // "Follow" is the call to action (filled primary, or X's ink on the X palette); "Following"
+        // settles into a tonal, squarer chip.
         colors = androidx.compose.material3.ToggleButtonDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor = com.grabsterstudios.materialx.designsystem.LocalBrandInk.current?.container ?: MaterialTheme.colorScheme.primary,
+            contentColor = com.grabsterstudios.materialx.designsystem.LocalBrandInk.current?.onContainer ?: MaterialTheme.colorScheme.onPrimary,
             checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
             checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
         ),
@@ -332,12 +333,15 @@ private fun NotificationRow(n: TimelineItem.Notification) {
     }
     // Marked unread in the app (long-press): a dot and a tinted card until it's opened again.
     val container = LocalAppContainer.current
-    val unread = n.key in container.localUnread.collectAsState().value
+    val unread = n.unreadKey in container.localUnread.collectAsState().value
+    // New on X (unread there): a small "New" chip and a lighter tint, until you open it.
+    var opened by androidx.compose.runtime.saveable.rememberSaveable(n.unreadKey) { androidx.compose.runtime.mutableStateOf(false) }
+    val xNew = n.xUnread && !opened
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     fun setUnread(value: Boolean) = scope.launch {
-        container.settings.setLocalUnread(n.key, value)
+        container.settings.setLocalUnread(n.unreadKey, value)
         if (value && container.settings.takeUnreadHint()) {
             nav.showMessage("Unread is a MaterialX feature: on X this notification stays read.")
         }
@@ -345,11 +349,12 @@ private fun NotificationRow(n: TimelineItem.Notification) {
     val shape = MaterialTheme.shapes.extraLarge
     Surface(
         shape = shape,
-        color = if (unread) scheme.secondaryContainer else scheme.surfaceContainer,
+        color = when { unread -> scheme.secondaryContainer; xNew -> scheme.surfaceContainerHighest; else -> scheme.surfaceContainer },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(shape)
             .combinedClickable(
                 onClick = {
                     if (unread) setUnread(false)
+                    opened = true
                     n.post?.let { nav.open(PostKey(it.id)) } ?: n.users.firstOrNull()?.let { nav.open(ProfileKey(it.handle)) }
                 },
                 onLongClick = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menu = true },
@@ -363,6 +368,12 @@ private fun NotificationRow(n: TimelineItem.Notification) {
                 leadingIcon = { Icon(if (unread) Icons.Filled.Notifications else Icons.Outlined.NotificationsActive, null) },
                 onClick = { menu = false; setUnread(!unread) },
             )
+        }
+        if (xNew && !unread) {
+            Surface(
+                shape = CircleShape, color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer,
+                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
+            ) { Text("New", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)) }
         }
         if (unread) {
             Box(Modifier.align(Alignment.TopEnd).padding(14.dp).size(10.dp).clip(CircleShape).background(scheme.primary).semantics { contentDescription = "Unread" })

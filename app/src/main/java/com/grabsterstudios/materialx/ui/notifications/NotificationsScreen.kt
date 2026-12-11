@@ -14,6 +14,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -53,7 +56,29 @@ fun NotificationsScreen() {
     }
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text("Notifications", style = androidx.compose.material3.MaterialTheme.typography.headlineMediumEmphasized) })
+        // Mark all read: clears MaterialX's own unread marks and tells X you've seen everything
+        // (its "New" markers and badge clear everywhere), then reloads.
+        val localUnread by container.localUnread.collectAsState()
+        val all = vms[NotificationTab.All.ordinal]
+        val allState by all.state.collectAsState()
+        val anyUnread = localUnread.isNotEmpty() || allState.items.any { (it as? com.grabsterstudios.materialx.model.TimelineItem.Notification)?.xUnread == true }
+        val nav = com.grabsterstudios.materialx.ui.nav.LocalNavigator.current
+        TopAppBar(
+            title = { Text("Notifications", style = androidx.compose.material3.MaterialTheme.typography.headlineMediumEmphasized) },
+            actions = {
+                if (anyUnread) {
+                    androidx.compose.material3.IconButton(onClick = {
+                        scope.launch {
+                            container.settings.clearLocalUnread()
+                            val seen = all.topCursor?.let { c -> runCatching { repo.markNotificationsSeen(c) }.isSuccess } ?: true
+                            if (!seen) nav.showMessage("Couldn't mark them read on X. Try again later.")
+                            all.refresh()
+                            runCatching { repo.badgeCounts() }.onSuccess { container.unreadNotifications.value = it.notifications }
+                        }
+                    }) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.DoneAll, "Mark all as read") }
+                }
+            },
+        )
         com.grabsterstudios.materialx.designsystem.ContentTabs(
             options = tabs, selected = tabs[pager.targetPage],
             onSelect = { t -> scope.launch { pager.animateScrollToPage(t.ordinal) } },

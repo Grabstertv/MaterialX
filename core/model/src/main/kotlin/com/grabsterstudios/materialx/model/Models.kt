@@ -170,7 +170,18 @@ sealed interface TimelineItem {
         val users: List<User>,
         val post: Post? = null,
         val timestamp: String? = null,
-    ) : TimelineItem
+        /** New on X: X marks it unread (newer than what you last saw there, on any device). */
+        val xUnread: Boolean = false,
+        /** Where the notification leads on x.com (its own link, else the post or the account). */
+        val link: String? = null,
+    ) : TimelineItem {
+        /**
+         * MaterialX's own unread key: what the notification is about plus where it leads, not X's
+         * entry id. If X renumbers its entries the same notification keeps its state, and a new
+         * one is never mistaken for an old one.
+         */
+        val unreadKey: String get() = "${icon ?: "note"}|${NotificationLinks.normalize(link) ?: key}"
+    }
 }
 
 /** A page of timeline items plus the cursors to page further. */

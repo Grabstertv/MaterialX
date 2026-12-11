@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.VerticalDragHandle
@@ -107,7 +107,8 @@ private class TwoPaneScene<T : Any>(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val full = maxWidth
             val open = detail != null
-            val target = if (open) full * split.fraction else full
+            // The columns leave a gutter between them; the drag handle sits in its middle.
+            val target = if (open) full * split.fraction - PANE_GUTTER / 2 else full
             // The list column eases from full width to its share; the detail column slides in.
             val drag = remember { MutableInteractionSource() }
             val dragging by drag.collectIsDraggedAsState()
@@ -136,7 +137,7 @@ private class TwoPaneScene<T : Any>(
                 visible = open,
                 enter = slideInHorizontally(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
                 exit = slideOutHorizontally(motion.defaultSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()),
-                modifier = Modifier.align(Alignment.TopEnd).width(full - full * split.fraction).fillMaxHeight()
+                modifier = Modifier.align(Alignment.TopEnd).width(full - full * split.fraction - PANE_GUTTER / 2).fillMaxHeight()
                     .graphicsLayer {
                         val b = back.value
                         // Closing the column: it slides toward the edge. Back to an earlier detail:
@@ -168,7 +169,11 @@ private class TwoPaneScene<T : Any>(
                     interactionSource = drag,
                     modifier = Modifier
                         .align(Alignment.CenterStart)
-                        .offset(x = listWidth - 12.dp)
+                        // Centred on the gutter by its measured width (the handle is wider than it looks).
+                        .layout { measurable, constraints ->
+                            val p = measurable.measure(constraints.copy(minWidth = 0))
+                            layout(p.width, p.height) { p.place((listWidth + PANE_GUTTER / 2).roundToPx() - p.width / 2, 0) }
+                        }
                         .draggable(
                             rememberDraggableState { dx ->
                                 val px = with(density) { full.toPx() }
@@ -183,3 +188,6 @@ private class TwoPaneScene<T : Any>(
         }
     }
 }
+
+/** Space between the list and detail columns, holding the drag handle. */
+private val PANE_GUTTER = 16.dp

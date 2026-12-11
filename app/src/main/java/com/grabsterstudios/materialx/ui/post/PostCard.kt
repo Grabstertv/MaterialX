@@ -82,7 +82,8 @@ fun PostCard(
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
 ) {
     val nav = LocalNavigator.current
-    val shown = post.repostOf ?: post
+    // Live numbers while it's on screen (pushed by X as they change).
+    val shown = livePost(post.repostOf ?: post)
     remember(shown.id) { PostCache.put(shown) }
     val role = com.grabsterstudios.materialx.ui.nav.LocalPaneRole.current
     val selected = role == com.grabsterstudios.materialx.ui.nav.PaneRole.List && com.grabsterstudios.materialx.ui.nav.LocalSelectedPostId.current == shown.id

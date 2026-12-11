@@ -76,7 +76,10 @@ private val ROW_TOP = 12.dp
 private val DEPTH_INDENT = 20.dp
 
 /** How often an open post refreshes its numbers. */
+/** How often an open post asks for its numbers when X's live stream is down. */
 private const val LIVE_COUNTS_MS = 30_000L
+/** With the stream up (likes, reposts, views pushed), only replies and quotes need asking for. */
+private const val LIVE_SLOW_MS = 120_000L
 
 /**
  * A post and its conversation (D21). Earlier posts in the thread fold into a chip above a large
@@ -141,7 +144,9 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
     // going back to an earlier sort never shows older numbers.
     LaunchedEffect(loaded) { if (loaded != null) kept = newestCounts(kept, loaded) }
 
-    // Live numbers while the page is open and the app is in use: one small request every 30 s
+    // Live numbers: X pushes likes, reposts and views while the post is on screen (livePost). As a
+    // fallback, and for replies and quotes, one small request every 30 s if the stream is down,
+    // every 2 min if it's up
     // (stops in the background and when the page closes). Likes, reposts and bookmarks go through
     // the shared interaction state, so every screen shows them; replies, quotes and views here.
     var live by remember(id) { mutableStateOf<Post?>(null) }
@@ -149,7 +154,7 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
     LaunchedEffect(id, foreground) {
         if (!foreground) return@LaunchedEffect
         while (true) {
-            kotlinx.coroutines.delay(LIVE_COUNTS_MS)
+            kotlinx.coroutines.delay(if (container.liveCounts.connected.value) LIVE_SLOW_MS else LIVE_COUNTS_MS)
             runCatching { repo.post(id) }.getOrNull()?.let { fresh ->
                 live = fresh
                 container.interactions.refresh(fresh)
@@ -321,6 +326,7 @@ private fun Sheet(
  */
 @Composable
 private fun ReplyRow(post: Post, lineTop: Boolean, lineBottom: Boolean, placement: ReplyPlacement? = null) {
+    @Suppress("NAME_SHADOWING") val post = livePost(post)
     val nav = LocalNavigator.current
     val scheme = MaterialTheme.colorScheme
     val line = scheme.outlineVariant
@@ -394,6 +400,7 @@ private fun ReplyRow(post: Post, lineTop: Boolean, lineBottom: Boolean, placemen
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HeroPost(post: Post, connected: Boolean) {
+    @Suppress("NAME_SHADOWING") val post = livePost(post)
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,

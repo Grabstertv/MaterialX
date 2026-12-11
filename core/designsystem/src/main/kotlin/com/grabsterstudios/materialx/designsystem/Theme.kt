@@ -16,8 +16,11 @@ import androidx.compose.ui.platform.LocalContext
 import com.materialkolor.PaletteStyle
 import com.materialkolor.rememberDynamicColorScheme
 
-/** Dynamic and Seed are the MaterialX palettes; X and Twitter are the brands' own looks. */
-enum class ColorSource { Dynamic, Seed, X, Twitter }
+/**
+ * Dynamic and Seed are the MaterialX palettes; X and the two Twitters are the brands' own looks.
+ * New values go at the end: the name is what's saved.
+ */
+enum class ColorSource { Dynamic, Seed, X, Twitter, ClassicTwitter }
 enum class DarkMode { System, Light, Dark }
 
 /** User-chosen theme. Persisted by :app (DataStore). */
@@ -67,8 +70,9 @@ fun MaterialXTheme(settings: ThemeSettings = ThemeSettings(), content: @Composab
             val base = if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
             if (dark && settings.amoled) base.amoled() else base
         }
-        ColorSource.X -> BrandSchemes.x(dark, settings.amoled)
+        ColorSource.X -> BrandSchemes.x(dark)
         ColorSource.Twitter -> BrandSchemes.twitter(dark, settings.amoled)
+        ColorSource.ClassicTwitter -> BrandSchemes.classicTwitter(dark, settings.amoled)
         ColorSource.Seed -> rememberDynamicColorScheme(
             seedColor = Color(settings.seed),
             isDark = dark,
@@ -86,7 +90,11 @@ fun MaterialXTheme(settings: ThemeSettings = ThemeSettings(), content: @Composab
         // Text size: scales on top of the system font scale, everywhere in the app.
         val density = androidx.compose.ui.platform.LocalDensity.current
         val scaled = androidx.compose.ui.unit.Density(density.density, density.fontScale * settings.textScale.coerceIn(0.8f, 1.2f))
-        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides scaled, content = content)
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalDensity provides scaled,
+            LocalBrandInk provides (if (settings.source == ColorSource.X) BrandSchemes.xInk(dark) else null),
+            content = content,
+        )
     }
 }
 

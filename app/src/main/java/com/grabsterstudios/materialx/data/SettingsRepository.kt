@@ -104,13 +104,16 @@ class SettingsRepository(private val context: Context) {
 
     /**
      * Notifications the user marked unread in the app (keys). A MaterialX feature only: X itself
-     * keeps them read. Capped so it can't grow without end.
+     * keeps them read. Keyed by type + destination (`Notification.unreadKey`); keys from before
+     * that (X entry ids, no "|") are dropped. Capped so it can't grow without end.
      */
-    val localUnread: Flow<Set<String>> = context.dataStore.data.map { it[K.localUnread] ?: emptySet() }
+    val localUnread: Flow<Set<String>> = context.dataStore.data.map { p -> (p[K.localUnread] ?: emptySet()).filterTo(HashSet()) { '|' in it } }
+
+    suspend fun clearLocalUnread() { context.dataStore.edit { it.remove(K.localUnread) } }
 
     suspend fun setLocalUnread(key: String, unread: Boolean) {
         context.dataStore.edit { p ->
-            val now = p[K.localUnread] ?: emptySet()
+            val now = (p[K.localUnread] ?: emptySet()).filter { '|' in it }.toSet()
             p[K.localUnread] = if (unread) (now + key).toList().takeLast(200).toSet() else now - key
         }
     }

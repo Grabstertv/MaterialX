@@ -181,6 +181,9 @@ class XApiClient(
 
     private fun log(msg: String) = logger(msg)
 
+    /** A line in the API log (debug builds show it), for work outside the request helpers. */
+    fun note(msg: String) = logger(msg)
+
     /** Legacy REST v1.1 form POST (follow, mute, block…). */
     suspend fun restPost(path: String, form: Map<String, String>): JsonElement {
         val cfg = ensureConfig()
@@ -220,6 +223,42 @@ class XApiClient(
         val text = execute(req)
         return if (text.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(text).jsonObject
     }
+
+    /**
+     * Opens X's live event stream on `api.x.com` with [topic] (see [LivePipeline]). Like x.com's
+     * EventSource it carries only the session cookies. The caller reads and closes the response.
+     */
+    suspend fun openLiveStream(topic: String): Response = withContext(Dispatchers.IO) {
+        val s = session() ?: throw NotLoggedInException()
+        if (!s.isValid) throw NotLoggedInException()
+        val url = "$LIVE_BASE/live_pipeline/events".toHttpUrl().newBuilder().addQueryParameter("topic", topic).build()
+        val req = Request.Builder().url(url)
+            .header("User-Agent", WebConfigDiscovery.USER_AGENT)
+            .header("Cookie", s.cookies)
+            .header("Accept", "text/event-stream")
+            .header("Referer", "${WebConfigDiscovery.WEB_BASE}/")
+            .header("Origin", WebConfigDiscovery.WEB_BASE)
+            .get().build()
+        // The stream stays open; X sends a heartbeat every ~25 s, so a long silence means it's gone.
+        liveHttp.newCall(req).execute().also { log("live stream ${it.code}") }
+    }
+
+    /** Adds and drops live topics for the stream session [sessionId] (x.com renews them every ~100 s). */
+    suspend fun liveSubscribe(sessionId: String, subscribe: List<String>, unsubscribe: List<String>) {
+        val cfg = ensureConfig()
+        val path = "/1.1/live_pipeline/update_subscriptions"
+        val body = FormBody.Builder()
+            .add("sub_topics", subscribe.joinToString(","))
+            .add("unsub_topics", unsubscribe.joinToString(","))
+            .build()
+        val req = baseRequest(path, "POST", cfg).url("$LIVE_BASE$path")
+            .header("LivePipeline-Session", sessionId)
+            .post(body).build()
+        execute(req)
+        log("live subscribe +${subscribe.size} -${unsubscribe.size}")
+    }
+
+    private val liveHttp by lazy { http.newBuilder().readTimeout(75, java.util.concurrent.TimeUnit.SECONDS).build() }
 
     suspend fun restGet(path: String, params: Map<String, String> = emptyMap()): JsonElement {
         val cfg = ensureConfig()
@@ -289,6 +328,8 @@ class XApiClient(
 
     companion object {
         private val JSON_TYPE = "application/json".toMediaType()
+        /** Host of the live event stream and its subscriptions. */
+        private const val LIVE_BASE = "https://api.x.com"
         private const val MAX_RETRIES = 2
         private val BACKOFF_MS = longArrayOf(500, 1500)
     }

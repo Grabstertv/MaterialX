@@ -80,6 +80,7 @@ fun ThemeSettingsScreen(
         ) {
             Section("Palette") {
                 val materialX = settings.source == ColorSource.Dynamic || settings.source == ColorSource.Seed
+                val twitter = settings.source == ColorSource.Twitter || settings.source == ColorSource.ClassicTwitter
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PaletteCard(
                         "MaterialX", listOf(Color(0xFF6750A4), Color(0xFFE8DEF8), Color(0xFF7D5260)),
@@ -90,9 +91,19 @@ fun ThemeSettingsScreen(
                         selected = settings.source == ColorSource.X, modifier = Modifier.weight(1f),
                     ) { onChange { it.copy(source = ColorSource.X) } }
                     PaletteCard(
-                        "Twitter", listOf(Color(0xFF1DA1F2), Color(0xFF15202B), Color(0xFF17BF63)),
-                        selected = settings.source == ColorSource.Twitter, modifier = Modifier.weight(1f),
-                    ) { onChange { it.copy(source = ColorSource.Twitter) } }
+                        "Twitter", listOf(Color(0xFF1D9BF0), Color(0xFF15202B), Color(0xFF00BA7C)),
+                        selected = twitter, modifier = Modifier.weight(1f),
+                    ) { if (!twitter) onChange { it.copy(source = ColorSource.Twitter) } }
+                }
+                if (twitter) {
+                    // The last Twitter look before the rebrand, or the classic one before that.
+                    Spacer(Modifier.height(16.dp))
+                    ConnectedChoiceGroup(
+                        options = listOf(ColorSource.Twitter, ColorSource.ClassicTwitter),
+                        selected = settings.source,
+                        onSelect = { s -> onChange { it.copy(source = s) } },
+                        label = { if (it == ColorSource.Twitter) "2021–23" else "Classic" },
+                    )
                 }
                 if (materialX) {
                     Spacer(Modifier.height(16.dp))
@@ -137,7 +148,8 @@ fun ThemeSettingsScreen(
                     onSelect = { m -> onChange { it.copy(darkMode = m) } },
                     label = { it.name },
                 )
-                ListItem(
+                // X's dark is always Lights out (x.com dropped Dim), so it has no switch.
+                if (settings.source != ColorSource.X) ListItem(
                     headlineContent = { Text(if (settings.source == ColorSource.Dynamic || settings.source == ColorSource.Seed) "Pure black" else "Lights out") },
                     supportingContent = {
                         Text(

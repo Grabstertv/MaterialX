@@ -44,7 +44,9 @@ class TimelineViewModel(
     val state: StateFlow<State> = _state
 
     private var bottomCursor: String? = null
-    private var topCursor: String? = null
+    /** The newest position X gave this timeline (for "seen up to here" on notifications). */
+    var topCursor: String? = null
+        private set
     private var job: Job? = null
     private var newerJob: Job? = null
 

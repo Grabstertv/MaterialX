@@ -117,7 +117,9 @@ fun <T> ContentTabs(
     val color = MaterialTheme.colorScheme.primary
     val indicator: @Composable androidx.compose.material3.TabIndicatorScope.() -> Unit = {
         val shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)
-        val base = if (pager == null) Modifier.tabIndicatorOffset(index, matchContentSize = true)
+        // Scrollable rows: Material places it (its tab positions there don't match our own maths,
+        // which put the line right of the label); it glides to the new tab once a swipe settles.
+        val base = if (pager == null || scrollable) Modifier.tabIndicatorOffset(index, matchContentSize = true)
         else Modifier.tabIndicatorLayout { measurable, constraints, positions ->
             // Between two pages the indicator sits between their tabs, sized like both.
             val p = (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, positions.lastIndex.toFloat())
@@ -144,7 +146,8 @@ fun <T> ContentTabs(
                     onSelect(option)
                 },
                 text = { Text(label(option), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall) },
-                selectedContentColor = MaterialTheme.colorScheme.primary,
+                // x.com labels the selected tab in its ink; the underline stays the accent.
+                selectedContentColor = LocalBrandInk.current?.selectedTab ?: MaterialTheme.colorScheme.primary,
                 unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.heightIn(min = 48.dp),
             )

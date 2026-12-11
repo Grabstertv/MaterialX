@@ -43,7 +43,9 @@ fun GestureBackHandler(
             override fun onBackCompleted() = complete()
         }
     }
-    LaunchedEffect(enabled) { handler.isBackEnabled = enabled }
+    // An open drawer sits above every page: its Back closes it first, so page handlers step aside.
+    val drawerOpen = LocalDrawerOpen.current
+    LaunchedEffect(enabled, drawerOpen) { handler.isBackEnabled = enabled && !drawerOpen }
     DisposableEffect(owner, overlay) {
         owner.navigationEventDispatcher.addHandler(
             handler, if (overlay) NavigationEventDispatcher.PRIORITY_OVERLAY else NavigationEventDispatcher.PRIORITY_DEFAULT,
@@ -111,3 +113,6 @@ val LocalBackGestureCommitted = androidx.compose.runtime.compositionLocalOf { fa
 
 /** How long a released back gesture takes to finish (page shrinking the rest of the way, fading). */
 const val BACK_EXIT_MS = 160
+
+/** True while the app drawer is open (or opening); page back handlers then leave Back to it. */
+val LocalDrawerOpen = androidx.compose.runtime.compositionLocalOf { false }
