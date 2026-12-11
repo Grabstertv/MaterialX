@@ -17,10 +17,30 @@
             android:name=".MainActivity"
             android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- X links from other apps (D53). Android 12+ only sends them here once the user allows
+                 it under Open by default; Settings links there. Keep in step with XLinks.HOSTS. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="x.com" />
+                <data android:host="www.x.com" />
+                <data android:host="mobile.x.com" />
+                <data android:host="twitter.com" />
+                <data android:host="www.twitter.com" />
+                <data android:host="mobile.twitter.com" />
+                <data android:host="fixupx.com" />
+                <data android:host="fxtwitter.com" />
+                <data android:host="vxtwitter.com" />
+                <data android:host="fixvx.com" />
             </intent-filter>
         </activity>
         <!-- Camera captures (composer) and problem reports, shared with other apps by content URI. -->

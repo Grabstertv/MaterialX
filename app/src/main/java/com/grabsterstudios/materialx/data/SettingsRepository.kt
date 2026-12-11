@@ -48,6 +48,7 @@ class SettingsRepository(private val context: Context) {
         val embedHost = stringPreferencesKey("share_embed_host")
         val autoplayGifs = booleanPreferencesKey("feed_autoplay_gifs")
         val mediaCarousel = booleanPreferencesKey("feed_media_carousel")
+        val mediaActual = booleanPreferencesKey("feed_media_actual")
         val newPosts = booleanPreferencesKey("feed_new_posts_button")
         val notificationsWatermark = androidx.datastore.preferences.core.longPreferencesKey("notifications_watermark")
     }
@@ -139,6 +140,11 @@ class SettingsRepository(private val context: Context) {
     val mediaCarousel: Flow<Boolean> = context.dataStore.data.map { it[K.mediaCarousel] ?: true }
 
     suspend fun setMediaCarousel(on: Boolean) { context.dataStore.edit { it[K.mediaCarousel] = on } }
+
+    /** Photos and videos keep their real shape in lists instead of X's crops. Off by default. */
+    val mediaActual: Flow<Boolean> = context.dataStore.data.map { it[K.mediaActual] ?: false }
+
+    suspend fun setMediaActual(on: Boolean) { context.dataStore.edit { it[K.mediaActual] = on } }
 
     /** Home looks for new posts and offers them behind the "new posts" button. On by default. */
     val newPostsButton: Flow<Boolean> = context.dataStore.data.map { it[K.newPosts] ?: true }

@@ -73,10 +73,10 @@ fun InlineGif(videoUrl: String, modifier: Modifier = Modifier) {
 @OptIn(UnstableApi::class)
 @Composable
 private fun GifPlayer(url: String) {
-    val context = LocalContext.current
+    val videos = LocalAppContainer.current.videos
     var firstFrame by remember(url) { mutableStateOf(false) }
     val player = remember(url) {
-        ExoPlayer.Builder(context).build().apply {
+        videos.player().apply {
             setMediaItem(MediaItem.fromUri(url))
             repeatMode = Player.REPEAT_MODE_ALL
             volume = 0f

@@ -80,16 +80,16 @@ What's already in the app, and what's coming next. Each step ships as its own re
 - [x] Search tabs: underline under the right tab
 - [x] Unfolded: the divider handle sits between the two columns
 
-### Next: media, video and links
-- [ ] Videos load reliably and adapt to your connection, with a loading indicator while they buffer
-- [ ] Video downloads that work for everyone, with a real progress bar
-- [ ] The screen stays on while a video plays full screen
-- [ ] Photo carousel: equal glimpses on both sides, turning like a cylinder; videos close back into it cleanly
-- [ ] Option to show photos and videos in their real shape, uncropped
-- [ ] Open x.com and twitter.com links in MaterialX
-- [ ] The new posts button scrolls up quickly, with a touch of motion blur
+### ✅ 0.5.0: media, video and links
+- [x] Videos load reliably at a size that fits your screen, with a loading indicator while they buffer
+- [x] Video downloads that work for everyone, with a real progress bar
+- [x] The screen stays on while a video plays full screen
+- [x] Photo carousel: starts at the first photo, equal glimpses on both sides; photos and videos close back into it cleanly
+- [x] Option to show photos and videos in their real shape, uncropped
+- [x] Open x.com and twitter.com links in MaterialX
+- [x] The new posts button scrolls up quickly, with a touch of motion blur
 
-### Smoother motion
+### Next: smoother motion
 - [ ] Every animation reviewed: smooth starts and landings, Material 3 Expressive springs
 - [ ] Faster first launch and first animations
 
