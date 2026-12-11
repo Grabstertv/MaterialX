@@ -43,6 +43,13 @@ class MainActivity : ComponentActivity() {
         handleDeepLink(intent)
     }
 
+    private fun applySystemBars(dark: Boolean) {
+        val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        window.isNavigationBarContrastEnforced = false
+        window.isStatusBarContrastEnforced = false
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         enableEdgeToEdge()
@@ -53,11 +60,14 @@ class MainActivity : ComponentActivity() {
             val theme by container.settings.theme.collectAsStateWithLifecycle(ThemeSettings())
             val dark = theme.isDark()
             // Bars stay transparent; icon contrast follows the app's own dark mode, not the system's.
-            LaunchedEffect(dark) {
-                val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
-                window.isNavigationBarContrastEnforced = false
-                window.isStatusBarContrastEnforced = false
+            // Folding or unfolding moves the window to the other screen, and the system then resets
+            // the icon colours to the phone's own mode: apply them again on every configuration
+            // change, and once more a moment later in case the reset lands after it.
+            val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+            LaunchedEffect(dark, configuration) {
+                applySystemBars(dark)
+                kotlinx.coroutines.delay(BAR_REAPPLY_MS)
+                applySystemBars(dark)
             }
             MaterialXTheme(theme) {
                 Surface(color = MaterialTheme.colorScheme.background) {
@@ -141,3 +151,6 @@ private fun AppRoot(container: AppContainer) {
         }
     }
 }
+
+/** Second pass after a configuration change: the system can reset the bar colours just after it. */
+private const val BAR_REAPPLY_MS = 400L

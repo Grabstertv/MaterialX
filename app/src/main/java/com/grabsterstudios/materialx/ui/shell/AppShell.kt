@@ -337,7 +337,14 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
     }
     BackHandler(!drawer.isOpen && stack.size == 1 && tab != tabs.first()) { selected = tabs.first() }
     BackHandler(!drawer.isOpen && stack.size > 1) { stack.removeAt(stack.lastIndex) }
-    BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
+    // The open drawer closes first, even over a page with its own Back handling (NavDisplay's pop,
+    // the two-column detail): overlay priority wins over those whatever the registration order.
+    com.grabsterstudios.materialx.ui.common.GestureBackHandler(
+        enabled = drawer.isOpen,
+        onProgress = {}, onCancel = {},
+        onBack = { scope.launch { drawer.close() } },
+        overlay = true,
+    )
 
     val hideOnScroll = remember {
         object : NestedScrollConnection {
@@ -396,7 +403,10 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
             ) {
                 BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
                     val wide = maxWidth >= 600.dp
-                    CompositionLocalProvider(LocalWideShell provides wide) {
+                    CompositionLocalProvider(
+                        LocalWideShell provides wide,
+                        com.grabsterstudios.materialx.ui.common.LocalDrawerOpen provides (drawer.isOpen || drawer.targetValue == DrawerValue.Open),
+                    ) {
                         if (wide) WideLayout(tab, tabs, stacks, ::selectTab, onCompose, onAvatar = navigator::openDrawer)
                         else CompactLayout(tab, tabs, stacks, barVisible, hideOnScroll, ::selectTab, onCompose)
                     }
@@ -457,8 +467,8 @@ private fun WideLayout(
                     ExtendedFloatingActionButton(
                         onClick = { scope.launch { rail.collapse() }; onCompose() }, expanded = expanded,
                         modifier = Modifier.onGloballyPositioned { compose.fabBounds = it.boundsInWindow() },
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        containerColor = com.grabsterstudios.materialx.designsystem.LocalBrandInk.current?.fab ?: MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = com.grabsterstudios.materialx.designsystem.LocalBrandInk.current?.onFab ?: MaterialTheme.colorScheme.onPrimaryContainer,
                         icon = { Icon(Icons.Filled.Edit, "Post") }, text = { Text("Post") },
                     )
                     Spacer(Modifier.size(8.dp))
@@ -518,8 +528,8 @@ private fun CompactLayout(
                     onClick = onCompose,
                     modifier = Modifier.padding(end = 16.dp, bottom = 16.dp)
                         .onGloballyPositioned { compose.fabBounds = it.boundsInWindow() },
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    containerColor = com.grabsterstudios.materialx.designsystem.LocalBrandInk.current?.fab ?: MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = com.grabsterstudios.materialx.designsystem.LocalBrandInk.current?.onFab ?: MaterialTheme.colorScheme.onPrimaryContainer,
                 ) { Icon(Icons.Filled.Edit, "Post") }
             }
             androidx.compose.animation.AnimatedVisibility(
