@@ -58,62 +58,6 @@ fun GestureBackHandler(
 /** Back-gesture progress, eased out (cubic). */
 private fun ease(p: Float): Float { val q = 1f - p; return 1f - q * q * q }
 
-/**
- * A page that follows the back gesture itself (M3 predictive back): it shrinks a little, drifts
- * toward the edge and rounds its corners while the finger moves, then [onBack] runs the page's
- * normal exit (for posts and profiles, the container transform back into their card). Used where
- * NavDisplay's seeked transition would blend two pages half-way.
- */
-@androidx.compose.runtime.Composable
-fun PredictiveBackPage(
-    enabled: Boolean,
-    onBack: () -> Unit,
-    content: @androidx.compose.runtime.Composable () -> Unit,
-) {
-    val progress = rememberGestureProgress()
-    val motion = androidx.compose.material3.MaterialTheme.motionScheme
-    val committed = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    GestureBackHandler(
-        enabled = enabled,
-        overlay = false,
-        onProgress = progress::follow,
-        onCancel = { progress.animateTo(0f, motion.fastSpatialSpec()) },
-        // Released: the page carries straight on from where the finger left it, shrinking the
-        // rest of the way while it fades off the list (it never grows back first, and its shared
-        // parts don't fly from their unshrunk spots: see LocalBackGestureCommitted).
-        onBack = {
-            committed.value = true
-            onBack()
-            progress.animateTo(1f, androidx.compose.animation.core.tween(BACK_EXIT_MS, easing = com.grabsterstudios.materialx.designsystem.Motion.EmphasizedDecelerate))
-        },
-    )
-    androidx.compose.runtime.CompositionLocalProvider(LocalBackGestureCommitted provides committed.value) {
-    androidx.compose.foundation.layout.Box(
-        androidx.compose.ui.Modifier.graphicsLayer {
-            val p = progress.value
-            if (p > 0f) {
-                val s = 1f - 0.1f * p
-                scaleX = s; scaleY = s
-                translationX = p * 16.dp.toPx()
-                shape = androidx.compose.foundation.shape.RoundedCornerShape((32 * p).dp)
-                clip = true
-            }
-        },
-    ) { content() }
-    }
-}
-
-/**
- * True inside a [PredictiveBackPage] once its back gesture has been released. Shared elements
- * (the post hero, the profile avatar) skip their flight then: their bounds would start from the
- * page's unshrunk layout and jump; the shrinking page fades out instead, over the card waiting
- * in place underneath.
- */
-val LocalBackGestureCommitted = androidx.compose.runtime.compositionLocalOf { false }
-
-/** How long a released back gesture takes to finish (page shrinking the rest of the way, fading). */
-const val BACK_EXIT_MS = com.grabsterstudios.materialx.designsystem.Motion.BACK_EXIT_MS
-
 /** True while the app drawer is open (or opening); page back handlers then leave Back to it. */
 val LocalDrawerOpen = androidx.compose.runtime.compositionLocalOf { false }
 

@@ -149,7 +149,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setMediaActual(on: Boolean) { context.dataStore.edit { it[K.mediaActual] = on } }
 
     /** Lists blur a little along the scroll while they move fast (fling, jump to top). On by default. */
-    val motionBlur: Flow<Boolean> = context.dataStore.data.map { it[K.motionBlur] ?: true }
+    val motionBlur: Flow<Boolean> = context.dataStore.data.map { it[K.motionBlur] ?: false }
 
     suspend fun setMotionBlur(on: Boolean) { context.dataStore.edit { it[K.motionBlur] = on } }
 

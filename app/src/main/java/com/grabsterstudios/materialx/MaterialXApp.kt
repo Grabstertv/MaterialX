@@ -64,7 +64,7 @@ class AppContainer(app: Application) {
 
     /** Motion blur on fast scrolls (D57). */
     val motionBlur: kotlinx.coroutines.flow.StateFlow<Boolean> =
-        settings.motionBlur.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, true)
+        settings.motionBlur.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, false)
 
     /** Picture-in-picture for a playing video when leaving the app (D57). */
     val videoPip: kotlinx.coroutines.flow.StateFlow<Boolean> =

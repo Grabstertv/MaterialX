@@ -25,7 +25,7 @@ android {
         targetSdk = 37
         // CI passes the tag: -PversionName=0.1.0 -PversionCode=<run number>.
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
-        versionName = (project.findProperty("versionName") as String?) ?: "0.7.0"
+        versionName = (project.findProperty("versionName") as String?) ?: "0.7.1"
     }
 
     signingConfigs {

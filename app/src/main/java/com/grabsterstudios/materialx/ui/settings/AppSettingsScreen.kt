@@ -44,6 +44,8 @@ import androidx.compose.runtime.getValue
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.DynamicFeed
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Pin
 import androidx.compose.material.icons.outlined.SpaceDashboard
 import androidx.compose.material3.Icon
@@ -87,18 +89,10 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
     val container = com.grabsterstudios.materialx.LocalAppContainer.current
     val privacy by container.privacy.collectAsState()
     val push by container.settings.pushNotifications.collectAsState(true)
-    val shortenLong by container.shortenLongPosts.collectAsState()
-    val countText by container.settings.composerCountText.collectAsState(true)
-    val autoplayGifs by container.autoplayGifs.collectAsState()
-    val carousel by container.mediaCarousel.collectAsState()
-    val actual by container.mediaActual.collectAsState()
-    val pip by container.videoPip.collectAsState()
-    val blur by container.motionBlur.collectAsState()
     var linksOn by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     // Re-read when coming back from the system screen.
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { linksOn = opensXLinks(ctx); onPauseOrDispose {} }
-    val newPosts by container.settings.newPostsButton.collectAsState(true)
     val embedHost by container.embedHost.collectAsState()
     var embedPicker by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -140,7 +134,19 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
             }
             item {
                 SettingsRow(
-                    Icons.Outlined.Block, "Ad blocking", "Promoted posts, muted words and accounts",
+                    Icons.Outlined.DynamicFeed, "Feed", "Posts, GIFs, photos and video",
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Middle,
+                ) { onOpen(com.grabsterstudios.materialx.ui.nav.FeedSettingsKey) }
+            }
+            item {
+                SettingsRow(
+                    Icons.Outlined.EditNote, "Composer", "Writing posts and replies",
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Middle,
+                ) { onOpen(com.grabsterstudios.materialx.ui.nav.ComposerSettingsKey) }
+            }
+            item {
+                SettingsRow(
+                    Icons.Outlined.Block, "Content & Ad Blocking", "Promoted posts, muted words and accounts",
                     scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Middle,
                 ) { onOpen(AdBlockKey) }
             }
@@ -149,56 +155,6 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
                     Icons.Outlined.SmartToy, "Zero Slop", "Community labels for AI slop and bait",
                     scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Last,
                 ) { onOpen(com.grabsterstudios.materialx.ui.nav.ZeroSlopKey) }
-            }
-            item { GroupLabel("Reading") }
-            item {
-                SwitchRow(
-                    Icons.AutoMirrored.Outlined.ShortText, "Shorten long posts", "Show the first lines in lists, with Show more",
-                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.First,
-                    checked = shortenLong,
-                ) { v -> scope.launch { container.settings.setShortenLongPosts(v) } }
-            }
-            item {
-                SwitchRow(
-                    Icons.Outlined.Gif, "Autoplay GIFs", "Play the GIF in the middle of the screen, muted",
-                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Middle,
-                    checked = autoplayGifs,
-                ) { v -> scope.launch { container.settings.setAutoplayGifs(v) } }
-            }
-            item {
-                SwitchRow(
-                    Icons.Outlined.ViewCarousel, "Photo carousel", "Posts with several photos show them as a swipeable carousel",
-                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Middle,
-                    checked = carousel,
-                ) { v -> scope.launch { container.settings.setMediaCarousel(v) } }
-            }
-            item {
-                SwitchRow(
-                    Icons.Outlined.AspectRatio, "Uncropped media", "Photos and videos keep their real shape, so you see all of them. The grid (carousel off) still crops",
-                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Middle,
-                    checked = actual,
-                ) { v -> scope.launch { container.settings.setMediaActual(v) } }
-            }
-            item {
-                SwitchRow(
-                    Icons.Outlined.PictureInPictureAlt, "Picture-in-picture", "Keep a playing video going in a small window when you leave the app",
-                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Middle,
-                    checked = pip,
-                ) { v -> scope.launch { container.settings.setVideoPip(v) } }
-            }
-            item {
-                SwitchRow(
-                    Icons.Outlined.BlurOn, "Motion blur", "Blur the feed a little while it moves fast",
-                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Middle,
-                    checked = blur,
-                ) { v -> scope.launch { container.settings.setMotionBlur(v) } }
-            }
-            item {
-                SwitchRow(
-                    Icons.Outlined.ArrowUpward, "New posts button", "Home offers new posts at the top when X has some for you",
-                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Last,
-                    checked = newPosts,
-                ) { v -> scope.launch { container.settings.setNewPostsButton(v) } }
             }
             item { GroupLabel("Links and sharing") }
             item {
@@ -210,17 +166,9 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
             }
             item {
                 SettingsRow(
-                    Icons.Outlined.Link, "Embed links", "Copy embed link uses $embedHost: posts unfurl in Discord, Telegram…",
+                    Icons.Outlined.Link, "Embed links", "Quickly copy embed links that work in chat apps like Discord or Telegram",
                     scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Last,
                 ) { embedPicker = true }
-            }
-            item { GroupLabel("Writing") }
-            item {
-                SwitchRow(
-                    Icons.Outlined.Pin, "Characters left", "Show the count next to the progress ring while writing",
-                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Single,
-                    checked = countText,
-                ) { v -> scope.launch { container.settings.setComposerCountText(v) } }
             }
             item { GroupLabel("Notifications") }
             item {
@@ -301,7 +249,7 @@ internal fun GroupLabel(text: String) {
 /** A [SettingsRow]-style card with a switch; tapping anywhere on it toggles. */
 @Composable
 internal fun SwitchRow(
-    icon: ImageVector, title: String, subtitle: String,
+    icon: ImageVector, title: String, subtitle: String?,
     badge: Color, onBadge: Color, badgeShape: Shape, position: CardPosition,
     checked: Boolean, onChecked: (Boolean) -> Unit,
 ) {
@@ -318,7 +266,7 @@ internal fun SwitchRow(
             }
             Column(Modifier.weight(1f).padding(start = 16.dp, end = 12.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             androidx.compose.material3.Switch(checked = checked, onCheckedChange = null)
         }
@@ -371,7 +319,7 @@ private fun EmbedHostDialog(current: String, onDismiss: () -> Unit, onPick: (Str
         text = {
             androidx.compose.foundation.layout.Column {
                 Text(
-                    "Copy embed link gives a link that shows the post's text and media when pasted in chat apps.",
+                    "Choose an embed service of your liking or add your own",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )

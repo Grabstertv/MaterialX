@@ -50,7 +50,7 @@ See [`CHANGELOG.md`](CHANGELOG.md) for what's new.
 
 ## Roadmap
 
-What's already in the app, and what's coming next. Each step ships as its own release; ticked items are out. The order may change as X changes or as feedback comes in.
+What's in the app and what's coming. Each step ships as its own release; tap a heading to open it. The order may change as X changes or as feedback comes in.
 
 <details>
 <summary><b>✅ Already built</b></summary>
@@ -70,7 +70,39 @@ What's already in the app, and what's coming next. Each step ships as its own re
 
 </details>
 
-### ✅ 0.4.0: live updates, notifications and accurate themes
+<details>
+<summary><b>✅ Released: 0.4.0 – 0.7.1</b></summary>
+
+#### 0.7.1: settings tidy-up and fixes
+- [x] New Feed and Composer pages in App Settings, with shorter descriptions
+- [x] Motion blur moves to Appearance → Motion, off by default
+- [x] "Ad blocking" is now "Content & Ad Blocking"
+- [x] Fix: the new posts button scrolls up to the new posts again
+- [x] Fix: the hue slider is smooth and stays where you leave it (rainbow track, colour dot)
+- [x] Back rebuilt to Android's guidelines: posts collapse back into their card as you swipe, other pages fade through
+
+#### 0.7.0: media and scrolling
+- [x] Motion blur when you fling, tap a tab again or jump to the top (can be turned off)
+- [x] Only the GIF in the middle of the screen plays, to save battery
+- [x] Videos pause when you leave the app; optional picture-in-picture (off by default)
+- [x] Cancel a download; its progress stays faintly visible in full screen, with a tick when it's done
+- [x] The status bar stays readable over photos and videos
+
+#### 0.6.0: smoother motion
+- [x] Every animation reviewed: smooth starts and landings, Material 3 Expressive springs
+- [x] Posts, pages, tabs and the composer morph and fade through cleanly
+- [x] Faster first launch and first animations (Baseline Profile)
+
+#### 0.5.0: media, video and links
+- [x] Videos load reliably at a size that fits your screen, with a loading indicator while they buffer
+- [x] Video downloads that work for everyone, with a real progress bar
+- [x] The screen stays on while a video plays full screen
+- [x] Photo carousel: starts at the first photo, equal glimpses on both sides; photos and videos close back into it cleanly
+- [x] Option to show photos and videos in their real shape, uncropped
+- [x] Open x.com and twitter.com links in MaterialX
+- [x] The new posts button scrolls up quickly, with a touch of motion blur
+
+#### 0.4.0: live updates, notifications and accurate themes
 - [x] Likes, reposts and views update live through X's own push updates (lighter than checking)
 - [x] X's own unread markers shown next to MaterialX's, and "mark all read"
 - [x] X theme matched to x.com (Default and Lights out; x.com has dropped Dim)
@@ -80,28 +112,26 @@ What's already in the app, and what's coming next. Each step ships as its own re
 - [x] Search tabs: underline under the right tab
 - [x] Unfolded: the divider handle sits between the two columns
 
-### ✅ 0.5.0: media, video and links
-- [x] Videos load reliably at a size that fits your screen, with a loading indicator while they buffer
-- [x] Video downloads that work for everyone, with a real progress bar
-- [x] The screen stays on while a video plays full screen
-- [x] Photo carousel: starts at the first photo, equal glimpses on both sides; photos and videos close back into it cleanly
-- [x] Option to show photos and videos in their real shape, uncropped
-- [x] Open x.com and twitter.com links in MaterialX
-- [x] The new posts button scrolls up quickly, with a touch of motion blur
+</details>
 
-### ✅ 0.6.0: smoother motion
-- [x] Every animation reviewed: smooth starts and landings, Material 3 Expressive springs
-- [x] Posts, pages, tabs and the composer morph and fade through cleanly
-- [x] Faster first launch and first animations (Baseline Profile)
+<details>
+<summary><b>🔜 Next: 0.8.0, a better composer</b></summary>
 
-### ✅ 0.7.0: media and scrolling
-- [x] Motion blur when you fling, tap a tab again or jump to the top (can be turned off)
-- [x] Only the GIF in the middle of the screen plays, to save battery
-- [x] Videos pause when you leave the app; optional picture-in-picture (off by default)
-- [x] Cancel a download; its progress stays faintly visible in full screen, with a tick when it's done
-- [x] The status bar stays readable over photos and videos
+For new posts, replies, quotes and threads:
+- [ ] Paste or drop photos, videos and GIFs from other apps
+- [ ] Hold and drag to reorder attachments; they post in that order
+- [ ] Type @ to mention people, with suggestions
+- [ ] Hashtags highlighted as you type, with suggestions
+- [ ] Adding and removing posts in a thread animates
 
-### Next: drafts, scheduling and more posting options
+</details>
+
+<details>
+<summary><b>0.9.0: sending, drafts and scheduling</b></summary>
+
+- [ ] A "Sending…" indicator with upload progress until the post is live
+- [ ] Undo send: the post waits for a delay you pick, shown greyed out with a progress bar on your timeline or profile, with **Send now** and **Edit**
+- [ ] Posts that fail to send are saved as drafts marked "Failed" (posts, replies, quotes and threads); a failed repost offers Retry
 - [ ] Drafts for single posts and long threads, saved as you type
 - [ ] Post templates you can reuse
 - [ ] "This will be public" check before posting, and a check before deleting a draft
@@ -109,7 +139,11 @@ What's already in the app, and what's coming next. Each step ships as its own re
 - [ ] Scheduled posts
 - [ ] Polls, and choosing who can reply, when you post
 
-### More to read
+</details>
+
+<details>
+<summary><b>0.10.0: more to read</b></summary>
+
 - [ ] Your pinned lists as tabs on Home
 - [ ] Posts in other languages translated automatically into yours (X's translator or on-device), with English one tap away
 - [ ] See who quoted and reposted a post, and its hidden replies
@@ -117,22 +151,43 @@ What's already in the app, and what's coming next. Each step ships as its own re
 - [ ] Bookmarks with folders, in the app
 - [ ] Lists in the app: your lists, members, create and edit
 
-### Offline and more screens
+</details>
+
+<details>
+<summary><b>0.11.0: offline and more screens</b></summary>
+
 - [ ] Save posts to read offline, and search them
 - [ ] Sign out of a single account
 - [ ] Listen to Spaces
 - [ ] Grok, Premium and X's other settings themed to match the app
 
-### Your own filters
+</details>
+
+<details>
+<summary><b>0.12.0: your own filters</b></summary>
+
 - [ ] Your own rules: words, patterns, accounts or websites, hidden or collapsed
 - [ ] Ad and tracker blocklists for web pages, with your own list links and auto-update
 - [ ] Import and export, and a count of what was blocked
 
-### Polish, then 1.0
+</details>
+
+<details>
+<summary><b>0.13.0: polish, then 1.0</b></summary>
+
 - [ ] Smaller and lighter: image sizes, preloading the next page
 - [ ] Accessibility pass (TalkBack, contrast, touch targets)
 - [ ] Final app icon
 - [ ] Remaining x.com features that still open in a web page
+
+</details>
+
+<details>
+<summary><b>Later</b></summary>
+
+- [ ] Post preview: see how a post or thread will look on x.com and in MaterialX before you post it
+
+</details>
 
 **Not possible right now:** reading and sending messages natively, because X encrypts them end to end. Chat stays on X's own web client.
 

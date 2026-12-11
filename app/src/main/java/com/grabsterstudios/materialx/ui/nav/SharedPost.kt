@@ -19,7 +19,7 @@ import com.grabsterstudios.materialx.designsystem.Motion
 /**
  * Opening a post on compact screens (D41, D54): the card in the list *is* the post at the top of
  * the page. Card and page hero share bounds keyed by the post id, so the post moves and grows as
- * one piece from where it was to where it lands on the spatial spring. Back runs it in reverse.
+ * one piece from where it was to where it lands on the spatial spring (back runs it in reverse, following the back gesture).
  * Off in the two-pane layout, where the post stays in the list and its thread opens beside it.
  *
  * Both sides keep their own layout and are scaled to the moving bounds (re-measuring them every
@@ -37,6 +37,18 @@ fun Modifier.sharedPost(id: String): Modifier {
     val shared = LocalSharedTransition.current ?: return this
     val scope = LocalNavAnimatedContentScope.current
     val bounds = MaterialTheme.motionScheme.defaultSpatialSpec<Rect>()
+    // The morph is drawn above every page (the shared-transition overlay), so on its own it would
+    // pass over the list's header on its way into a card that sits partly under it. A card in a
+    // list clips the morph to that list's visible area; the page's post, going back into its card,
+    // uses the card's list area too (remembered per post).
+    val viewport = LocalListViewport.current
+    if (viewport != null) ListViewports.byPost[id] = viewport
+    val leaving = scope.transition.targetState == EnterExitState.PostExit
+    val area: (() -> Rect?)? = when {
+        viewport != null -> { { viewport.value } }
+        leaving -> { { ListViewports.byPost[id]?.value } }
+        else -> null
+    }
     return with(shared) {
         this@sharedPost.sharedBounds(
             rememberSharedContentState("post:$id"),
@@ -47,6 +59,8 @@ fun Modifier.sharedPost(id: String): Modifier {
             exit = fadeOut(Motion.fadeInSpec()),
             boundsTransform = { _, _ -> bounds },
             resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.FillWidth, Alignment.TopCenter),
+            // No area: no clip (what the default does for a post that isn't inside another shared element).
+            clipInOverlayDuringTransition = ViewportClip(area ?: { null }),
         )
     }
 }
@@ -69,10 +83,30 @@ fun Modifier.sharedPostContent(id: String): Modifier {
 @Composable
 private fun morphs(id: String): Boolean =
     LocalPaneRole.current == PaneRole.Single &&
-        // A released back gesture: the shrinking page fades out over the card instead (no jump).
-        !com.grabsterstudios.materialx.ui.common.LocalBackGestureCommitted.current &&
         // Only the post being opened or closed morphs; the same post elsewhere (Home and a profile) stays put.
         LocalMorphingPost.current == id
 
 /** Id of the post whose page is opening or closing in this tab (null otherwise); see [sharedPost]. */
 val LocalMorphingPost = androidx.compose.runtime.compositionLocalOf<String?> { null }
+
+/** The visible area (in window coordinates) of the list a post card sits in; see [sharedPost]. */
+val LocalListViewport = androidx.compose.runtime.compositionLocalOf<androidx.compose.runtime.State<Rect>?> { null }
+
+/** Which list each morphing post's card was in, so its page's post can go back into that area. */
+private object ListViewports {
+    val byPost = java.util.WeakHashMap<String, androidx.compose.runtime.State<Rect>>()
+}
+
+/** Clips the overlaid morph to a list's top and bottom edges (full width). */
+@OptIn(ExperimentalSharedTransitionApi::class)
+private class ViewportClip(private val area: () -> Rect?) : SharedTransitionScope.OverlayClip {
+    override fun getClipPath(
+        sharedContentState: SharedTransitionScope.SharedContentState,
+        bounds: Rect,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density,
+    ): androidx.compose.ui.graphics.Path? {
+        val r = area()?.takeIf { it.height > 0f } ?: return null
+        return androidx.compose.ui.graphics.Path().apply { addRect(Rect(-100_000f, r.top, 100_000f, r.bottom)) }
+    }
+}

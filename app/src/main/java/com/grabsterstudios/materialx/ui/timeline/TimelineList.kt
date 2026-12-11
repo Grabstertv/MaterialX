@@ -73,8 +73,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.remember
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 
 /**
  * Renders a [TimelineViewModel] state: pull-to-refresh with the expressive indicator, infinite
@@ -143,8 +146,13 @@ fun TimelineList(
         scope.launch { listState.scrollToItem(index, -offset) }
     }
 
+    // Where this list shows on screen: a post morphing out of or back into one of its cards is
+    // clipped to it, so it never passes over the header above the list (see sharedPost).
+    val viewport = remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     val list = @Composable {
-        LazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().then(keepAnchor).scrollMotionBlur(listState), verticalArrangement = Arrangement.Top) {
+        androidx.compose.runtime.CompositionLocalProvider(com.grabsterstudios.materialx.ui.nav.LocalListViewport provides viewport) {
+        LazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().then(keepAnchor).scrollMotionBlur(listState)
+            .onGloballyPositioned { viewport.value = it.boundsInWindow() }, verticalArrangement = Arrangement.Top) {
             header?.invoke(this)
             when {
                 s.initialLoading -> item("loading") { CenterBox { LoadingIndicator() } }
@@ -172,6 +180,7 @@ fun TimelineList(
                     }
                 }
             }
+        }
         }
     }
 
@@ -420,6 +429,20 @@ private fun ErrorBox(message: String, onRetry: () -> Unit) {
 }
 
 /**
+ * Puts the waiting new posts on top and jumps up to them. The jump waits until the list has laid
+ * the new posts out: a jump measured on the old items leaves the old top post as the list's anchor,
+ * so the new posts would land above it, out of view (D58).
+ */
+suspend fun showPendingAndJump(vm: TimelineViewModel, list: LazyListState) {
+    val before = list.layoutInfo.totalItemsCount
+    vm.showPending()
+    kotlinx.coroutines.withTimeoutOrNull(1_000) {
+        snapshotFlow { list.layoutInfo.totalItemsCount }.first { it != before }
+    }
+    list.fastScrollToTop()
+}
+
+/**
  * "N new posts" over the top of a feed, with the faces of who posted. Springs in when
  * [TimelineViewModel.checkNewer] finds something; tapping it puts the new posts on top and
  * scrolls up to them.
@@ -454,8 +477,8 @@ fun NewPostsPill(vm: TimelineViewModel, listState: LazyListState, modifier: Modi
         Surface(
             onClick = {
                 haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
-                vm.showPending(); onShow()
-                scope.launch { listState.fastScrollToTop() }
+                onShow()
+                scope.launch { showPendingAndJump(vm, listState) }
             },
             shape = CircleShape,
             color = MaterialTheme.colorScheme.primary,

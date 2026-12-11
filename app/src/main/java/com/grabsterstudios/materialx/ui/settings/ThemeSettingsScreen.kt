@@ -39,10 +39,23 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import kotlin.math.roundToInt
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
@@ -66,7 +79,6 @@ fun ThemeSettingsScreen(
         topBar = {
             LargeFlexibleTopAppBar(
                 title = { Text("Appearance") },
-                subtitle = { Text("Material You, your way") },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },
@@ -237,6 +249,16 @@ fun ThemeSettingsScreen(
                     trailingContent = { Switch(settings.expressiveMotion, { v -> onChange { it.copy(expressiveMotion = v) } }) },
                     colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
+                // Stored apart from the theme (it only affects scrolling lists), so it reads the container.
+                val container = com.grabsterstudios.materialx.LocalAppContainer.current
+                val blur by container.motionBlur.collectAsState()
+                val scope = rememberCoroutineScope()
+                ListItem(
+                    headlineContent = { Text("Motion blur") },
+                    supportingContent = { Text("Adds motion blur when you fast scroll. May cost small amounts of performance") },
+                    trailingContent = { Switch(blur, { v -> scope.launch { container.settings.setMotionBlur(v) } }) },
+                    colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
             }
             Spacer(Modifier.height(32.dp))
         }
@@ -304,21 +326,71 @@ private fun SeedSwatch(color: Color, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Free hue picker: any color via a hue slider at fixed saturation/value. */
+/**
+ * Free hue picker: any colour round the colour wheel, at a fixed saturation and brightness. The
+ * thumb follows the finger only; the theme takes the colour when the slider is let go. Rebuilding
+ * every colour of the app on each step of a drag lagged, and those late theme updates pulled the
+ * thumb back to where it had been (D58).
+ */
 @Composable
 private fun HueSlider(seed: Long, onSeed: (Long) -> Unit) {
-    val hsv = FloatArray(3)
-    android.graphics.Color.colorToHSV(seed.toInt(), hsv)
+    val seedHsv = androidx.compose.runtime.remember(seed) { FloatArray(3).also { android.graphics.Color.colorToHSV(seed.toInt(), it) } }
+    val saturation = 0.75f.coerceAtLeast(seedHsv[1])
+    fun colorAt(h: Float) = Color(android.graphics.Color.HSVToColor(floatArrayOf(h, saturation, 0.85f)))
+    var hue by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(seedHsv[0]) }
+    var dragging by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val commitTo by androidx.compose.runtime.rememberUpdatedState(onSeed)
+    fun commit() = commitTo(colorAt(hue).toArgb().toLong() and 0xFFFFFFFFL)
+    // A seed from elsewhere (a preset tapped) moves the thumb. Our own colour comes back as the same
+    // hue, measured round the circle: 360° reads back as 0°, so the thumb stays at the far end.
+    androidx.compose.runtime.LaunchedEffect(seed) {
+        val apart = kotlin.math.abs(seedHsv[0] - hue) % 360f
+        if (!dragging && minOf(apart, 360f - apart) > 1f) hue = seedHsv[0]
+    }
+    val rainbow = androidx.compose.runtime.remember(saturation) { (0..6).map { colorAt(it * 60f) } }
+    val ring = MaterialTheme.colorScheme.surfaceContainerHighest
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Hue", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 12.dp))
-        Slider(
-            value = hsv[0],
-            onValueChange = { h ->
-                val argb = android.graphics.Color.HSVToColor(floatArrayOf(h, 0.75f.coerceAtLeast(hsv[1]), 0.85f))
-                onSeed(argb.toLong() and 0xFFFFFFFFL)
-            },
-            valueRange = 0f..360f,
-            modifier = Modifier.weight(1f),
-        )
+        val thumbRadius = 16.dp
+        androidx.compose.foundation.Canvas(
+            Modifier.weight(1f).height(48.dp)
+                // The thumb's centre runs from one track end to the other, inset by its radius.
+                .pointerInput(Unit) {
+                    val inset = thumbRadius.toPx()
+                    fun hueAt(x: Float) = ((x - inset) / (size.width - 2 * inset)).coerceIn(0f, 1f) * 360f
+                    detectTapGestures { hue = hueAt(it.x); commit() }
+                }
+                .pointerInput(Unit) {
+                    val inset = thumbRadius.toPx()
+                    fun hueAt(x: Float) = ((x - inset) / (size.width - 2 * inset)).coerceIn(0f, 1f) * 360f
+                    // Horizontal only, after touch slop: a vertical swipe still scrolls the page.
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragging = true; hue = hueAt(it.x) },
+                        onDragEnd = { dragging = false; commit(); haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick) },
+                        onDragCancel = { dragging = false; commit() },
+                    ) { change, _ -> change.consume(); hue = hueAt(change.position.x) }
+                }
+                .semantics {
+                    contentDescription = "Hue"
+                    stateDescription = "${hue.roundToInt()} degrees"
+                    progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(hue, 0f..360f)
+                    setProgress { v -> hue = v.coerceIn(0f, 360f); commit(); true }
+                },
+        ) {
+            val inset = thumbRadius.toPx()
+            val trackHeight = 16.dp.toPx()
+            drawRoundRect(
+                brush = androidx.compose.ui.graphics.Brush.horizontalGradient(rainbow, startX = inset, endX = size.width - inset),
+                topLeft = androidx.compose.ui.geometry.Offset(0f, (size.height - trackHeight) / 2),
+                size = androidx.compose.ui.geometry.Size(size.width, trackHeight),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(trackHeight / 2),
+            )
+            // The colour you'll get, on a ring that keeps it visible over the rainbow.
+            val centre = androidx.compose.ui.geometry.Offset(inset + hue / 360f * (size.width - 2 * inset), size.height / 2)
+            drawCircle(Color.Black.copy(alpha = 0.25f), inset + 1.dp.toPx(), centre + androidx.compose.ui.geometry.Offset(0f, 1.dp.toPx()))
+            drawCircle(ring, inset, centre)
+            drawCircle(colorAt(hue), inset - 4.dp.toPx(), centre)
+        }
     }
 }

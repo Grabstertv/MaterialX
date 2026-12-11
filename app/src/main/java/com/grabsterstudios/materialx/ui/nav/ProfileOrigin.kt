@@ -45,7 +45,6 @@ object ProfileOrigin {
 @Composable
 fun Modifier.sharedProfileAvatar(handle: String, active: Boolean): Modifier {
     if (!active || LocalPaneRole.current != PaneRole.Single) return this
-    if (com.grabsterstudios.materialx.ui.common.LocalBackGestureCommitted.current) return this
     val shared = LocalSharedTransition.current ?: return this
     val scope = LocalNavAnimatedContentScope.current
     // Opening only: on the way back the profile shrinks toward the avatar and fades as a whole

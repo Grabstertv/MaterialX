@@ -61,7 +61,7 @@ fun AdBlockSettingsScreen(onBack: () -> Unit) {
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             LargeFlexibleTopAppBar(
-                title = { Text("Ad blocking") },
+                title = { Text("Content & Ad Blocking") },
                 subtitle = { Text("Promoted content and mutes") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 scrollBehavior = scroll,

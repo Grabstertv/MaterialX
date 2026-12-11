@@ -100,7 +100,7 @@ fun HomeScreen() {
             if (tab != NavTab.Home) return@collect
             val list = lists[pager.currentPage]
             val vm = vms[pager.currentPage]
-            if (vm.state.value.pending.isNotEmpty()) { vm.showPending(); list.fastScrollToTop() }
+            if (vm.state.value.pending.isNotEmpty()) com.grabsterstudios.materialx.ui.timeline.showPendingAndJump(vm, list)
             else if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) vm.refresh()
             else list.fastScrollToTop()
             scroll.state.heightOffset = 0f

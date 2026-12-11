@@ -66,6 +66,8 @@ enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: Image
 @Serializable data object ReportKey : NavKey
 @Serializable data object LicensesKey : NavKey
 @Serializable data object NavBarSettingsKey : NavKey
+@Serializable data object FeedSettingsKey : NavKey
+@Serializable data object ComposerSettingsKey : NavKey
 /** The signed-in user's own profile (resolved to their handle once the viewer loads). */
 @Serializable data object SelfProfileKey : NavKey
 @Serializable data object ListsKey : NavKey

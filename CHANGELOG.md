@@ -2,6 +2,15 @@
 
 User-facing changes only. Newest first.
 
+## 0.7.1 (2026-12-11)
+
+- **Tidier App Settings:** new **Feed** and **Composer** pages, and shorter descriptions where the name says it all.
+- **Motion blur** now lives in Appearance → Motion, and is off by default.
+- **"Ad blocking" is now "Content & Ad Blocking".**
+- **The new posts button scrolls up to the new posts again.**
+- **Smoother hue slider:** a rainbow track with a dot showing your colour. It follows your finger without lag or jumping, and the app takes the colour when you let go.
+- **Back, rebuilt to Android's guidelines:** a post or a profile opened from its avatar collapses back into where it came from, following your swipe. Other pages fade through to the one before, also following your swipe. Swipe, button and arrow all look the same.
+
 ## 0.7.0 (2026-12-11)
 
 - **Motion blur on fast scrolls:** a hard flick, tapping Home or a feed tab again, and jumping to the top blur the feed slightly along the motion, sharp again as it slows. Normal scrolling never blurs. Turn it off under App Settings → Motion blur.
