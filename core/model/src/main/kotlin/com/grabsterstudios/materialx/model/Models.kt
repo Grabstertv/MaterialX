@@ -56,10 +56,41 @@ data class Media(
     val width: Int,
     val height: Int,
     val altText: String? = null,
-    /** Best playable variant (mp4 or HLS) for video and GIF. */
+    /** Best (largest) MP4 for video and GIF: what downloads save. Playback picks from [variants]. */
     val videoUrl: String? = null,
     val durationMs: Long? = null,
+    /** X's adaptive HLS playlist, when the video has one. */
+    val hlsUrl: String? = null,
+    /** Every progressive MP4 X offers, smallest bitrate first. */
+    val variants: List<VideoVariant> = emptyList(),
 )
+
+@Serializable
+data class VideoVariant(val url: String, val bitrate: Long, val width: Int = 0, val height: Int = 0) {
+    companion object {
+        private val SIZE = Regex("""/(\d{2,5})x(\d{2,5})/""")
+
+        /** X puts the size in the path: `/vid/avc1/1280x720/abc.mp4`. */
+        fun of(url: String, bitrate: Long): VideoVariant {
+            val m = SIZE.find(url.substringBefore('?'))
+            return VideoVariant(url, bitrate, m?.groupValues?.get(1)?.toInt() ?: 0, m?.groupValues?.get(2)?.toInt() ?: 0)
+        }
+
+        /**
+         * The smallest MP4 that still fills a [screenW] x [screenH] screen when fitted (10% slack),
+         * else the largest. Streaming the 1080p file on a phone wastes the first seconds loading
+         * pixels nobody sees.
+         */
+        fun forScreen(variants: List<VideoVariant>, screenW: Int, screenH: Int): VideoVariant? {
+            if (variants.isEmpty()) return null
+            val sized = variants.filter { it.width > 0 && it.height > 0 }
+            if (sized.isEmpty()) return variants.maxByOrNull { it.bitrate }
+            return sized.sortedBy { it.width.toLong() * it.height }
+                .firstOrNull { it.width >= screenW * 0.9 || it.height >= screenH * 0.9 }
+                ?: sized.maxByOrNull { it.width.toLong() * it.height }
+        }
+    }
+}
 
 enum class MediaType { Photo, Video, Gif }
 

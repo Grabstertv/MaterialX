@@ -25,7 +25,7 @@ android {
         targetSdk = 37
         // CI passes the tag: -PversionName=0.1.0 -PversionCode=<run number>.
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
-        versionName = (project.findProperty("versionName") as String?) ?: "0.4.0"
+        versionName = (project.findProperty("versionName") as String?) ?: "0.5.0"
     }
 
     signingConfigs {
@@ -96,6 +96,8 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.hls)
+    implementation(libs.media3.datasource.okhttp)
+    implementation(libs.media3.transformer)
     implementation(libs.media3.ui)
     implementation(libs.coil.network.okhttp)
     implementation(libs.coil.video)

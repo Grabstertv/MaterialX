@@ -1,37 +1,201 @@
 package com.grabsterstudios.materialx.data
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
+import android.os.SystemClock
 import android.provider.MediaStore
+import androidx.annotation.OptIn
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
+import androidx.media3.transformer.Transformer
+import com.grabsterstudios.materialx.R
 import com.grabsterstudios.materialx.model.Media
 import com.grabsterstudios.materialx.model.MediaType
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
- * Saves a photo (original size) or a video / GIF (best mp4) into the shared gallery through
- * MediaStore: Pictures/MaterialX and Movies/MaterialX. No storage permission is needed for our
- * own inserts on API 29+ (minSdk is 31). HLS-only videos can't be saved as a single file.
+ * Saves a photo (original size) or a video / GIF into the shared gallery through MediaStore:
+ * Pictures/MaterialX and Movies/MaterialX. No storage permission is needed for our own inserts
+ * (minSdk 31), and no X Premium: the files are the ones the app already plays.
+ *
+ * Downloads run in the app's scope, one at a time, so closing the viewer doesn't stop them
+ * (D50). Videos take X's largest MP4, streamed to a temp file with real progress and resumed
+ * with a Range request if the connection drops. Videos X only offers as HLS are copied into an
+ * MP4 by media3 Transformer without re-encoding. Long downloads also show a progress
+ * notification.
  */
-class MediaDownloader(private val context: Context, private val http: OkHttpClient) {
-
+class MediaDownloader(
+    private val context: Context,
+    http: OkHttpClient,
+    private val scope: CoroutineScope,
+) {
     data class Saved(val uri: Uri, val folder: String, val mime: String)
+
+    sealed interface State {
+        /** [fraction] is null until the size is known. */
+        data class Running(val fraction: Float?) : State
+        data class Done(val saved: Saved) : State
+        data class Failed(val message: String) : State
+    }
+
+    /** Downloads by media url. Finished ones stay until [clear]. */
+    val jobs: StateFlow<Map<String, State>> get() = _jobs
+    private val _jobs = MutableStateFlow<Map<String, State>>(emptyMap())
+    private val queue = Mutex()
+
+    /** No HTTP cache and a long read timeout: big files shouldn't fill the cache or time out. */
+    private val http = http.newBuilder().cache(null).readTimeout(java.time.Duration.ofSeconds(60)).build()
 
     fun canSave(m: Media): Boolean = when (m.type) {
         MediaType.Photo -> true
-        else -> m.videoUrl?.contains(".m3u8") == false
+        else -> m.videoUrl != null || m.hlsUrl != null
     }
 
-    suspend fun save(m: Media): Saved = withContext(Dispatchers.IO) {
+    fun clear(url: String) = _jobs.update { it - url }
+
+    /** Starts saving [m] unless it's already going. Watch [jobs] for progress. */
+    fun start(m: Media) {
+        if (_jobs.value[m.url] is State.Running) return
+        set(m.url, State.Running(null))
+        scope.launch {
+            val result = queue.withLock { runCatching { save(m) { f -> set(m.url, State.Running(f)) } } }
+            set(m.url, result.fold({ State.Done(it) }, { State.Failed(it.message ?: "Couldn't save") }))
+        }
+    }
+
+    private fun set(url: String, s: State) = _jobs.update { it + (url to s) }
+
+    private suspend fun save(m: Media, progress: (Float?) -> Unit): Saved {
         require(canSave(m)) { "This video can't be saved" }
         val video = m.type != MediaType.Photo
-        val url = if (video) m.videoUrl!! else originalPhotoUrl(m.url)
+        val mp4 = m.videoUrl?.takeUnless { it.contains(".m3u8") }
         val ext = if (video) "mp4" else photoExt(m.url)
         val mime = if (video) "video/mp4" else "image/" + (if (ext == "jpg") "jpeg" else ext)
+        val temp = File(context.cacheDir, "download-${System.nanoTime()}.$ext")
+        val notice = ProgressNotice(context, if (video) "Saving video" else "Saving photo")
+        try {
+            val report: (Float?) -> Unit = { f -> progress(f); notice.update(f) }
+            when {
+                !video -> fetch(originalPhotoUrl(m.url), temp, report)
+                mp4 != null -> fetch(mp4, temp, report)
+                else -> transmux(m.hlsUrl!!, temp, report)
+            }
+            return publish(temp, video, ext, mime).also { notice.finish(it) }
+        } catch (e: Throwable) {
+            notice.cancel()
+            throw e
+        } finally {
+            temp.delete()
+        }
+    }
+
+    /** Streams [url] into [out], resuming with a Range request after a dropped connection. */
+    private suspend fun fetch(url: String, out: File, progress: (Float?) -> Unit) = withContext(Dispatchers.IO) {
+        var total = -1L
+        var attempt = 0
+        while (true) {
+            val have = out.length()
+            val req = Request.Builder().url(url)
+                .header("Referer", "https://x.com/")
+                .apply { if (have > 0) header("Range", "bytes=$have-") }
+                .build()
+            try {
+                http.newCall(req).execute().use { res ->
+                    if (res.code == 416 && total > 0 && have >= total) return@withContext
+                    if (!res.isSuccessful) throw HttpFail(res.code)
+                    val resumed = res.code == 206
+                    if (!resumed && have > 0) RandomAccessFile(out, "rw").use { it.setLength(0) }
+                    val length = res.body.contentLength()
+                    if (length > 0) total = (if (resumed) have else 0L) + length
+                    var written = if (resumed) have else 0L
+                    var lastReport = 0L
+                    java.io.FileOutputStream(out, resumed).use { sink ->
+                        res.body.byteStream().use { src ->
+                            val buf = ByteArray(64 * 1024)
+                            while (isActive) {
+                                val n = src.read(buf)
+                                if (n < 0) break
+                                sink.write(buf, 0, n)
+                                written += n
+                                val now = SystemClock.elapsedRealtime()
+                                if (now - lastReport > 100) { lastReport = now; progress(fraction(written, total)) }
+                            }
+                        }
+                    }
+                    if (total > 0 && written < total) throw IOException("Connection closed early")
+                    progress(1f)
+                    return@withContext
+                }
+            } catch (e: IOException) {
+                if (e is HttpFail && e.code in 400..499) throw IOException("Download failed (${e.code})")
+                if (++attempt > RETRIES) throw IOException("Download failed: check your connection")
+                delay(1000L * attempt)
+            }
+        }
+    }
+
+    private class HttpFail(val code: Int) : IOException("HTTP $code")
+
+    /** HLS-only video: Transformer copies the best stream into an MP4 without re-encoding. */
+    @OptIn(UnstableApi::class)
+    private suspend fun transmux(hls: String, out: File, progress: (Float?) -> Unit) = withContext(Dispatchers.Main) {
+        val holder = ProgressHolder()
+        lateinit var transformer: Transformer
+        val poller = launch {
+            while (isActive) {
+                if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) progress(holder.progress / 100f)
+                delay(200)
+            }
+        }
+        try {
+            suspendCancellableCoroutine { cont ->
+                transformer = Transformer.Builder(context)
+                    .addListener(object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, result: ExportResult) { cont.resume(Unit) }
+                        override fun onError(composition: Composition, result: ExportResult, e: ExportException) {
+                            cont.resumeWithException(IOException("Couldn't save this video", e))
+                        }
+                    })
+                    .build()
+                cont.invokeOnCancellation { transformer.cancel() }
+                transformer.start(MediaItem.Builder().setUri(hls).setMimeType(MimeTypes.APPLICATION_M3U8).build(), out.absolutePath)
+            }
+            progress(1f)
+        } finally {
+            poller.cancel()
+        }
+    }
+
+    private suspend fun publish(file: File, video: Boolean, ext: String, mime: String): Saved = withContext(Dispatchers.IO) {
         val folder = (if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES) + "/MaterialX"
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "MaterialX_${System.currentTimeMillis()}.$ext")
@@ -44,10 +208,7 @@ class MediaDownloader(private val context: Context, private val http: OkHttpClie
         val resolver = context.contentResolver
         val uri = resolver.insert(collection, values) ?: error("Couldn't create the file")
         try {
-            http.newCall(Request.Builder().url(url).build()).execute().use { res ->
-                check(res.isSuccessful) { "Download failed (${res.code})" }
-                resolver.openOutputStream(uri)!!.use { out -> res.body.byteStream().copyTo(out) }
-            }
+            resolver.openOutputStream(uri)!!.use { o -> file.inputStream().use { it.copyTo(o) } }
             resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
             Saved(uri, folder, mime)
         } catch (e: Exception) {
@@ -56,7 +217,58 @@ class MediaDownloader(private val context: Context, private val http: OkHttpClie
         }
     }
 
+    /** A system progress notification, shown only once a download has run for a while. */
+    private class ProgressNotice(private val context: Context, private val title: String) {
+        private val started = SystemClock.elapsedRealtime()
+        private var shown = false
+        private var last = -1
+
+        fun update(f: Float?) {
+            if (SystemClock.elapsedRealtime() - started < NOTICE_AFTER_MS || !XNotifications.canPost(context)) return
+            val pct = f?.let { (it * 100).toInt() } ?: -1
+            if (shown && pct == last) return
+            last = pct
+            if (!shown) {
+                context.getSystemService(NotificationManager::class.java)
+                    .createNotificationChannel(NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW))
+                shown = true
+            }
+            val n = NotificationCompat.Builder(context, CHANNEL)
+                .setSmallIcon(R.drawable.ic_launcher_monochrome)
+                .setContentTitle(title)
+                .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
+                .setProgress(100, pct.coerceAtLeast(0), pct < 0)
+                .build()
+            runCatching { NotificationManagerCompat.from(context).notify(NOTICE_ID, n) }
+        }
+
+        fun cancel() { if (shown) NotificationManagerCompat.from(context).cancel(NOTICE_ID) }
+
+        /** After a long download the viewer may be gone, so the notification says it's saved. */
+        fun finish(saved: Saved) {
+            if (!shown) return
+            val open = android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(saved.uri, saved.mime)
+                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val pi = android.app.PendingIntent.getActivity(context, NOTICE_ID, open, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+            val n = NotificationCompat.Builder(context, CHANNEL)
+                .setSmallIcon(R.drawable.ic_launcher_monochrome)
+                .setContentTitle("Saved to ${saved.folder}")
+                .setContentIntent(pi).setAutoCancel(true).setSilent(true)
+                .build()
+            runCatching { NotificationManagerCompat.from(context).notify(NOTICE_ID, n) }
+        }
+    }
+
     companion object {
+        private const val RETRIES = 3
+        private const val NOTICE_AFTER_MS = 5_000L
+        private const val NOTICE_ID = 7_301
+        private const val CHANNEL = "downloads"
+
+        /** 0..1, or null while the total size isn't known. */
+        fun fraction(written: Long, total: Long): Float? =
+            if (total <= 0) null else (written.toDouble() / total).toFloat().coerceIn(0f, 1f)
+
         /** pbs.twimg.com serves the original at name=orig. */
         fun originalPhotoUrl(url: String): String {
             val base = url.substringBefore('?')

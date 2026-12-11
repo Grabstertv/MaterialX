@@ -321,8 +321,11 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
     LaunchedEffect(tabs) {
         container.deepLinks.collect { key ->
             container.deepLinks.resetReplayCache()
-            if (key is NotificationsKey) { if (Tab.Notifications in tabs) selectTab(Tab.Notifications) }
-            else navigator.open(key)
+            when {
+                key is NotificationsKey -> if (Tab.Notifications in tabs) selectTab(Tab.Notifications)
+                key is com.grabsterstudios.materialx.ui.nav.HomeKey -> if (Tab.Home in tabs) selectTab(Tab.Home)
+                else -> navigator.open(key)
+            }
         }
     }
 

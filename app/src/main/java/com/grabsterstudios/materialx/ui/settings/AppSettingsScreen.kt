@@ -22,8 +22,12 @@ import androidx.compose.material.icons.outlined.Block
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+
+
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.ViewCarousel
+import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.outlined.Gif
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.outlined.BugReport
@@ -85,6 +89,11 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
     val countText by container.settings.composerCountText.collectAsState(true)
     val autoplayGifs by container.autoplayGifs.collectAsState()
     val carousel by container.mediaCarousel.collectAsState()
+    val actual by container.mediaActual.collectAsState()
+    var linksOn by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // Re-read when coming back from the system screen.
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { linksOn = opensXLinks(ctx); onPauseOrDispose {} }
     val newPosts by container.settings.newPostsButton.collectAsState(true)
     val embedHost by container.embedHost.collectAsState()
     var embedPicker by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -161,16 +170,30 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
             }
             item {
                 SwitchRow(
+                    Icons.Outlined.AspectRatio, "Uncropped media", "Photos and videos keep their real shape, so you see all of them. The grid (carousel off) still crops",
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Middle,
+                    checked = actual,
+                ) { v -> scope.launch { container.settings.setMediaActual(v) } }
+            }
+            item {
+                SwitchRow(
                     Icons.Outlined.ArrowUpward, "New posts button", "Home offers new posts at the top when X has some for you",
                     scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Last,
                     checked = newPosts,
                 ) { v -> scope.launch { container.settings.setNewPostsButton(v) } }
             }
-            item { GroupLabel("Sharing") }
+            item { GroupLabel("Links and sharing") }
+            item {
+                SettingsRow(
+                    Icons.AutoMirrored.Outlined.OpenInNew, "Open X links in MaterialX",
+                    if (linksOn) "On: x.com and twitter.com links from other apps open here" else "Off: tap, then Add link and tick x.com and twitter.com",
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.First,
+                ) { openLinkSettings(context) }
+            }
             item {
                 SettingsRow(
                     Icons.Outlined.Link, "Embed links", "Copy embed link uses $embedHost: posts unfurl in Discord, Telegram…",
-                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Single,
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Last,
                 ) { embedPicker = true }
             }
             item { GroupLabel("Writing") }
@@ -358,4 +381,27 @@ private fun EmbedHostDialog(current: String, onDismiss: () -> Unit, onPick: (Str
         confirmButton = { androidx.compose.material3.TextButton(onClick = { picked?.let(onPick) }, enabled = picked != null) { Text("Save") } },
         dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** Whether Android sends x.com links to this app (the user allowed it under Open by default). */
+internal fun opensXLinks(context: android.content.Context): Boolean = runCatching {
+    val dvm = context.getSystemService(android.content.pm.verify.domain.DomainVerificationManager::class.java)
+    val state = dvm.getDomainVerificationUserState(context.packageName) ?: return false
+    state.isLinkHandlingAllowed && state.hostToStateMap["x.com"].let {
+        it == android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_SELECTED ||
+            it == android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_VERIFIED
+    }
+}.getOrDefault(false)
+
+/** The system's Open by default page for MaterialX, where links are allowed. */
+internal fun openLinkSettings(context: android.content.Context) {
+    runCatching {
+        context.startActivity(
+            android.content.Intent(android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, android.net.Uri.parse("package:${context.packageName}")),
+        )
+    }.onFailure {
+        context.startActivity(
+            android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}")),
+        )
+    }
 }

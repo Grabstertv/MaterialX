@@ -49,6 +49,7 @@ import com.grabsterstudios.materialx.ui.nav.LocalTabReselect
 import com.grabsterstudios.materialx.ui.nav.Tab as NavTab
 import com.grabsterstudios.materialx.ui.post.Avatar
 import com.grabsterstudios.materialx.ui.timeline.TimelineList
+import com.grabsterstudios.materialx.ui.timeline.fastScrollToTop
 import com.grabsterstudios.materialx.ui.timeline.rememberTimeline
 import com.grabsterstudios.materialx.ui.timeline.topPostIds
 import kotlinx.coroutines.launch
@@ -99,9 +100,9 @@ fun HomeScreen() {
             if (tab != NavTab.Home) return@collect
             val list = lists[pager.currentPage]
             val vm = vms[pager.currentPage]
-            if (vm.state.value.pending.isNotEmpty()) { vm.showPending(); list.animateScrollToItem(0) }
+            if (vm.state.value.pending.isNotEmpty()) { vm.showPending(); list.fastScrollToTop() }
             else if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) vm.refresh()
-            else list.animateScrollToItem(0)
+            else list.fastScrollToTop()
             scroll.state.heightOffset = 0f
         }
     }

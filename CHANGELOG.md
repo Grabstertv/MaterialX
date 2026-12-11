@@ -2,6 +2,16 @@
 
 User-facing changes only. Newest first.
 
+## 0.5.0 (2026-12-11)
+
+- **Videos load more reliably:** they play the size that fits your screen instead of X's largest file, ride out a dropped connection instead of failing, and switch to X's other stream if one breaks. Played videos are kept for a while, so replaying and seeking back are instant. A loading indicator shows while a video buffers.
+- **Video downloads for everyone:** no X Premium needed. The download button fills up with real progress, keeps going if you close the video, picks up again after a dropped connection, and also works for videos X only streams. Long downloads show a progress notification.
+- **The screen stays on** while a video plays full screen.
+- **Photo carousel:** posts with 3 or more photos start with the first photo at the left and scroll right; photos in the middle get an equal narrow glimpse on each side. Tap a glimpse to bring that photo in. Closing a photo or video lands back exactly where it came from.
+- **Uncropped media:** turn on App Settings → Reading → Uncropped media to see photos and videos in their real shape in your feed.
+- **Open X links in MaterialX:** x.com and twitter.com links from other apps (and fixupx, fxtwitter, vxtwitter) open posts, profiles and searches here. Turn it on in App Settings → Links and sharing.
+- **New posts button:** jumps to the top much faster, with a touch of motion blur on the way up.
+
 ## 0.4.0 (2026-12-11)
 
 - **Live numbers:** likes, reposts and views of the posts on screen update as they happen, pushed by X the same way x.com does it, instead of the app asking again and again. It stops as soon as you leave the app.

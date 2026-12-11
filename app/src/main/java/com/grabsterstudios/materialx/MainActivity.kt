@@ -88,9 +88,25 @@ private fun ComponentActivity.handleDeepLink(intent: android.content.Intent?) {
     val i = intent ?: return
     val n = com.grabsterstudios.materialx.data.XNotifications
     val key = deepLinkTarget(i.flags, i.getStringExtra(n.EXTRA_POST), i.getStringExtra(n.EXTRA_PROFILE), i.getStringExtra(n.EXTRA_TAB))
+        ?: i.data?.takeIf { i.action == android.content.Intent.ACTION_VIEW && i.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 }
+            ?.let { linkTarget(it.toString()) }
     i.removeExtra(n.EXTRA_POST); i.removeExtra(n.EXTRA_PROFILE); i.removeExtra(n.EXTRA_TAB)
+    i.data = null
     setIntent(i)
     if (key != null) container.deepLinks.tryEmit(key)
+}
+
+/** The screen for an X link opened from another app (D53). */
+internal fun linkTarget(url: String): androidx.navigation3.runtime.NavKey? {
+    return when (val link = com.grabsterstudios.materialx.model.XLinks.parse(url) ?: return null) {
+        is com.grabsterstudios.materialx.model.XLink.Post -> com.grabsterstudios.materialx.ui.nav.PostKey(link.id)
+        is com.grabsterstudios.materialx.model.XLink.Profile -> com.grabsterstudios.materialx.ui.nav.ProfileKey(link.handle)
+        is com.grabsterstudios.materialx.model.XLink.Search -> com.grabsterstudios.materialx.ui.nav.SearchKey(link.query)
+        is com.grabsterstudios.materialx.model.XLink.Community -> com.grabsterstudios.materialx.ui.nav.CommunityKey(link.id)
+        com.grabsterstudios.materialx.model.XLink.Notifications -> com.grabsterstudios.materialx.ui.nav.NotificationsKey
+        com.grabsterstudios.materialx.model.XLink.Home -> com.grabsterstudios.materialx.ui.nav.HomeKey
+        is com.grabsterstudios.materialx.model.XLink.Web -> com.grabsterstudios.materialx.ui.nav.WebKey(link.url, "X")
+    }
 }
 
 /** Where a launch intent points, or null (none, or a replay from Recents). */

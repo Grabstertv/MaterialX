@@ -39,7 +39,8 @@ class AppContainer(app: Application) {
         onCall = { diagnostics.record(it) },
     )
     val repo = XRepository(api)
-    val downloads = com.grabsterstudios.materialx.data.MediaDownloader(app, http)
+    val downloads by lazy { com.grabsterstudios.materialx.data.MediaDownloader(app, http, appScope) }
+    val videos by lazy { com.grabsterstudios.materialx.data.VideoPlayers(app, http) }
 
     /** Lives as long as the process: optimistic writes must finish even if the screen closes. */
     val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
@@ -58,6 +59,8 @@ class AppContainer(app: Application) {
         settings.autoplayGifs.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, true)
     val mediaCarousel: kotlinx.coroutines.flow.StateFlow<Boolean> =
         settings.mediaCarousel.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, true)
+    val mediaActual: kotlinx.coroutines.flow.StateFlow<Boolean> =
+        settings.mediaActual.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, false)
     val embedHost: kotlinx.coroutines.flow.StateFlow<String> =
         settings.embedHost.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, com.grabsterstudios.materialx.network.EmbedLinks.DEFAULT_HOST)
 

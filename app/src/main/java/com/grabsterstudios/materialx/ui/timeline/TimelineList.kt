@@ -144,7 +144,7 @@ fun TimelineList(
     }
 
     val list = @Composable {
-        LazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().then(keepAnchor), verticalArrangement = Arrangement.Top) {
+        LazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().then(keepAnchor).scrollMotionBlur(listState), verticalArrangement = Arrangement.Top) {
             header?.invoke(this)
             when {
                 s.initialLoading -> item("loading") { CenterBox { LoadingIndicator() } }
@@ -455,7 +455,7 @@ fun NewPostsPill(vm: TimelineViewModel, listState: LazyListState, modifier: Modi
             onClick = {
                 haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
                 vm.showPending(); onShow()
-                scope.launch { listState.animateScrollToItem(0) }
+                scope.launch { listState.fastScrollToTop() }
             },
             shape = CircleShape,
             color = MaterialTheme.colorScheme.primary,

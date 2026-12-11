@@ -13,6 +13,7 @@ import com.grabsterstudios.materialx.model.TimelineItem
 import com.grabsterstudios.materialx.model.TimelinePage
 import com.grabsterstudios.materialx.model.User
 import com.grabsterstudios.materialx.model.Verification
+import com.grabsterstudios.materialx.model.VideoVariant
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -264,15 +265,17 @@ object TimelineParser {
         return text.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").trim()
     }
 
-    private fun parseMedia(m: JsonObject): Media {
+    internal fun parseMedia(m: JsonObject): Media {
         val type = when (m.s("type")) { "video" -> MediaType.Video; "animated_gif" -> MediaType.Gif; else -> MediaType.Photo }
         val base = m.s("media_url_https") ?: ""
         val info = m.obj("original_info")
         val video = m.obj("video_info")
-        val best = video?.arr("variants").objects()
-            .filter { it.s("content_type") == "video/mp4" }
-            .maxByOrNull { it.l("bitrate") }?.s("url")
-            ?: video?.arr("variants").objects().firstOrNull()?.s("url")
+        val all = video?.arr("variants").objects()
+        val mp4s = all.filter { it.s("content_type") == "video/mp4" }
+            .mapNotNull { v -> v.s("url")?.let { VideoVariant.of(it, v.l("bitrate")) } }
+            .sortedBy { it.bitrate }
+        val hls = all.firstOrNull { it.s("content_type")?.contains("mpegurl", ignoreCase = true) == true }?.s("url")
+        val best = mp4s.lastOrNull()?.url ?: all.firstOrNull()?.s("url")
         return Media(
             type = type,
             url = if (type == MediaType.Photo) "$base?name=orig" else base,
@@ -282,6 +285,8 @@ object TimelineParser {
             altText = m.s("ext_alt_text"),
             videoUrl = best,
             durationMs = video?.l("duration_millis")?.takeIf { it > 0 },
+            hlsUrl = hls,
+            variants = mp4s,
         )
     }
 
