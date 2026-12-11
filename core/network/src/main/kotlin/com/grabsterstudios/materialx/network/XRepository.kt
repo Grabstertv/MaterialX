@@ -168,6 +168,14 @@ class XRepository(private val api: XApiClient) {
         return TimelineParser.parse(data)
     }
 
+    /**
+     * Tells X you've seen notifications up to [cursor] (the timeline's top cursor), as x.com
+     * does when you view them: X's unread markers and badge clear on every device.
+     */
+    suspend fun markNotificationsSeen(cursor: String) {
+        api.restPost("/i/api/2/notifications/all/last_seen_cursor.json", mapOf("cursor" to cursor))
+    }
+
     /** Unread counts the web client shows as badges (notifications tab and messages). */
     data class BadgeCounts(val notifications: Int, val messages: Int)
 
