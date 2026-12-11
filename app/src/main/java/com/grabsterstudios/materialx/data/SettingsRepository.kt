@@ -49,6 +49,8 @@ class SettingsRepository(private val context: Context) {
         val autoplayGifs = booleanPreferencesKey("feed_autoplay_gifs")
         val mediaCarousel = booleanPreferencesKey("feed_media_carousel")
         val mediaActual = booleanPreferencesKey("feed_media_actual")
+        val motionBlur = booleanPreferencesKey("feed_motion_blur")
+        val videoPip = booleanPreferencesKey("video_pip")
         val newPosts = booleanPreferencesKey("feed_new_posts_button")
         val notificationsWatermark = androidx.datastore.preferences.core.longPreferencesKey("notifications_watermark")
     }
@@ -145,6 +147,16 @@ class SettingsRepository(private val context: Context) {
     val mediaActual: Flow<Boolean> = context.dataStore.data.map { it[K.mediaActual] ?: false }
 
     suspend fun setMediaActual(on: Boolean) { context.dataStore.edit { it[K.mediaActual] = on } }
+
+    /** Lists blur a little along the scroll while they move fast (fling, jump to top). On by default. */
+    val motionBlur: Flow<Boolean> = context.dataStore.data.map { it[K.motionBlur] ?: true }
+
+    suspend fun setMotionBlur(on: Boolean) { context.dataStore.edit { it[K.motionBlur] = on } }
+
+    /** A playing video carries on in picture-in-picture when you leave the app. Off by default. */
+    val videoPip: Flow<Boolean> = context.dataStore.data.map { it[K.videoPip] ?: false }
+
+    suspend fun setVideoPip(on: Boolean) { context.dataStore.edit { it[K.videoPip] = on } }
 
     /** Home looks for new posts and offers them behind the "new posts" button. On by default. */
     val newPostsButton: Flow<Boolean> = context.dataStore.data.map { it[K.newPosts] ?: true }

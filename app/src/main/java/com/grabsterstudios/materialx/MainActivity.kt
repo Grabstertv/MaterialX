@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.grabsterstudios.materialx.designsystem.MaterialXTheme
 import com.grabsterstudios.materialx.designsystem.ThemeSettings
 import com.grabsterstudios.materialx.ui.shell.AppShell
+import com.grabsterstudios.materialx.ui.media.MediaWindow
 import androidx.compose.runtime.CompositionLocalProvider
 import com.grabsterstudios.materialx.ui.login.LoginScreen
 import com.grabsterstudios.materialx.ui.login.syncWebCookies
@@ -50,15 +51,30 @@ class MainActivity : ComponentActivity() {
         window.isStatusBarContrastEnforced = false
     }
 
+    /** The play / pause button of the picture-in-picture window (D57). */
+    private val pipToggle = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: android.content.Intent) { MediaWindow.toggle?.invoke() }
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(pipToggle)
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = (application as MaterialXApp).container
         if (savedInstanceState == null) handleDeepLink(intent)
+        addOnPictureInPictureModeChangedListener { MediaWindow.inPip = it.isInPictureInPictureMode }
+        androidx.core.content.ContextCompat.registerReceiver(
+            this, pipToggle, android.content.IntentFilter(MediaWindow.ACTION_TOGGLE), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         setContent {
             val theme by container.settings.theme.collectAsStateWithLifecycle(ThemeSettings())
-            val dark = theme.isDark()
+            // A full-screen photo or video wants light icons over its black backdrop (D57).
+            val dark = theme.isDark() || MediaWindow.lightIcons
             // Bars stay transparent; icon contrast follows the app's own dark mode, not the system's.
             // Folding or unfolding moves the window to the other screen, and the system then resets
             // the icon colours to the phone's own mode: apply them again on every configuration

@@ -11,6 +11,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -39,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -90,6 +92,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -165,6 +169,12 @@ fun MediaViewer(state: MediaViewerState) {
             dragY.snapTo(0f); backGesture.snap(0f)
         }
     }
+
+    // Light status and navigation bar icons while the black backdrop is mostly up (D57); the
+    // app's own icon colours come back as it closes.
+    val lightIcons by remember(state) { derivedStateOf { state.showing && progress.value > 0.5f } }
+    LaunchedEffect(lightIcons) { MediaWindow.lightIcons = lightIcons }
+    DisposableEffect(Unit) { onDispose { MediaWindow.lightIcons = false } }
 
     ViewerBackHandler(
         enabled = state.isOpen,
@@ -260,17 +270,26 @@ fun MediaViewer(state: MediaViewerState) {
             }
         }
 
-        // Controls: a top bar (close, position, download) and the alt text, faded with the backdrop.
+        // Controls: a top bar (close, position) with the download button over it, and the alt text,
+        // faded with the backdrop. A picture-in-picture window shows the picture only.
+        val pip = MediaWindow.inPip
+        val chromeShown = chrome.value && open && !pip
         AnimatedVisibility(
-            chrome.value && open,
+            chromeShown,
             enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) + slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { -it / 2 },
             exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { -it / 2 },
         ) {
-            TopBar(state, current, pager.currentPage, snackbar)
+            TopBar(state, pager.currentPage)
+        }
+        if (!pip && state.isOpen) {
+            DownloadButton(
+                current, chromeShown, snackbar,
+                Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 12.dp, top = 8.dp),
+            )
         }
         current.altText?.takeIf { it.isNotBlank() && current.type == MediaType.Photo }?.let { alt ->
             AnimatedVisibility(
-                chrome.value && open,
+                chromeShown,
                 enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()), exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
@@ -287,7 +306,18 @@ fun MediaViewer(state: MediaViewerState) {
                 if (sheet) AltTextSheet(alt) { sheet = false }
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp)) { Snackbar(it) }
+        if (!pip) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp)) { Snackbar(it) }
+    }
+}
+
+/** The video's shape for its PiP window, within what Android allows (2.39:1 either way). */
+private fun pipRatio(m: Media): android.util.Rational {
+    if (m.width <= 0 || m.height <= 0) return android.util.Rational(16, 9)
+    val r = m.width.toFloat() / m.height
+    return when {
+        r > 2.39f -> android.util.Rational(239, 100)
+        r < 1 / 2.39f -> android.util.Rational(100, 239)
+        else -> android.util.Rational(m.width, m.height)
     }
 }
 
@@ -299,11 +329,7 @@ private fun fitSize(m: Media, w: Float, h: Float): Size {
 }
 
 @Composable
-private fun TopBar(state: MediaViewerState, current: Media, page: Int, snackbar: SnackbarHostState) {
-    val container = LocalAppContainer.current
-    val context = LocalContext.current
-    val haptics = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
+private fun TopBar(state: MediaViewerState, page: Int) {
     val glass = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Black.copy(alpha = 0.45f), contentColor = Color.White)
     Row(
         Modifier.fillMaxWidth()
@@ -319,59 +345,125 @@ private fun TopBar(state: MediaViewerState, current: Media, page: Int, snackbar:
                 Text("${page + 1} / ${state.media.size}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
             }
         }
-        Spacer(Modifier.weight(1f))
-        if (container.downloads.canSave(current)) {
-            val jobs by container.downloads.jobs.collectAsState()
-            val job = jobs[current.url]
-            // Finished while this item is showing: say so here and let the job go.
-            LaunchedEffect(job) {
-                when (job) {
-                    is MediaDownloader.State.Done -> {
-                        container.downloads.clear(current.url)
-                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                        val r = snackbar.showSnackbar("Saved to ${job.saved.folder}", actionLabel = "Open", withDismissAction = true)
-                        if (r == SnackbarResult.ActionPerformed) {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW).setDataAndType(job.saved.uri, job.saved.mime)
-                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
-                            }
+    }
+}
+
+private enum class SaveStep { Idle, Running, Saved }
+
+/** How long the ✓ shows after a download lands. */
+private const val SAVED_TICK_MS = 1500L
+/** A download's ring while the controls are hidden: still there, but faint (D57). */
+private const val FAINT_ALPHA = 0.35f
+
+/**
+ * Download (D50, D57): tap to save; while saving, a progress ring with a ✕ in the middle, and a tap
+ * cancels. When it lands, a ✓ for a moment. With the controls hidden (full screen) the ring and the
+ * ✓ stay up faintly instead of hiding, and don't take touches; otherwise it goes with the controls.
+ */
+@Composable
+private fun DownloadButton(current: Media, chromeShown: Boolean, snackbar: SnackbarHostState, modifier: Modifier) {
+    val container = LocalAppContainer.current
+    if (!container.downloads.canSave(current)) return
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    // Not tied to the job: clearing it must not cut the snackbar or the tick short.
+    val scope = rememberCoroutineScope()
+    val motion = MaterialTheme.motionScheme
+    val jobs by container.downloads.jobs.collectAsState()
+    val job = jobs[current.url]
+    var saved by remember(current.url) { mutableStateOf(false) }
+    // Finished while this item is showing: say so here and let the job go.
+    LaunchedEffect(job) {
+        when (job) {
+            is MediaDownloader.State.Done -> {
+                container.downloads.clear(current.url)
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                saved = true
+                scope.launch { delay(SAVED_TICK_MS); saved = false }
+                scope.launch {
+                    val r = snackbar.showSnackbar("Saved to ${job.saved.folder}", actionLabel = "Open", withDismissAction = true)
+                    if (r == SnackbarResult.ActionPerformed) {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW).setDataAndType(job.saved.uri, job.saved.mime)
+                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
                         }
                     }
-                    is MediaDownloader.State.Failed -> {
-                        container.downloads.clear(current.url)
-                        snackbar.showSnackbar(job.message)
-                    }
-                    else -> Unit
                 }
             }
-            val running = job as? MediaDownloader.State.Running
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
-                FilledIconButton(
-                    onClick = { if (running == null) container.downloads.start(current) },
-                    shapes = IconButtonDefaults.shapes(), colors = glass, modifier = Modifier.size(48.dp),
-                ) {
-                    if (running == null) Icon(Icons.Outlined.Download, "Download")
-                    else {
-                        val pct = running.fraction?.let { (it * 100).toInt() }
-                        Text(
-                            pct?.toString() ?: "",
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.semantics { contentDescription = if (pct == null) "Downloading" else "Downloading, $pct percent" },
-                        )
+            is MediaDownloader.State.Failed -> {
+                container.downloads.clear(current.url)
+                scope.launch { snackbar.showSnackbar(job.message) }
+            }
+            else -> Unit
+        }
+    }
+    val running = job as? MediaDownloader.State.Running
+    val step = when {
+        saved -> SaveStep.Saved
+        running != null -> SaveStep.Running
+        else -> SaveStep.Idle
+    }
+    val shown = chromeShown || step != SaveStep.Idle
+    val alpha by androidx.compose.animation.core.animateFloatAsState(
+        when { !shown -> 0f; chromeShown -> 1f; else -> FAINT_ALPHA }, motion.defaultEffectsSpec(), label = "downloadAlpha",
+    )
+    if (alpha == 0f && !shown) return
+    val glass = Color.Black.copy(alpha = 0.45f)
+    val colors = IconButtonDefaults.filledIconButtonColors(
+        containerColor = glass, contentColor = Color.White, disabledContainerColor = glass, disabledContentColor = Color.White,
+    )
+    val pct = running?.fraction?.let { (it * 100).toInt() }
+    Box(contentAlignment = Alignment.Center, modifier = modifier.size(48.dp).graphicsLayer { this.alpha = alpha }) {
+        FilledIconButton(
+            onClick = {
+                when (step) {
+                    SaveStep.Idle -> container.downloads.start(current)
+                    SaveStep.Running -> {
+                        container.downloads.cancel(current.url)
+                        haptics.performHapticFeedback(HapticFeedbackType.Reject)
+                        scope.launch { snackbar.showSnackbar("Download cancelled") }
                     }
+                    SaveStep.Saved -> Unit
                 }
-                // A real progress ring around the button once the size is known; a wavy spinner
-                // only for the moment before that.
-                if (running != null) {
-                    val f = running.fraction
-                    if (f == null) CircularWavyProgressIndicator(Modifier.size(48.dp), color = Color.White, trackColor = Color.White.copy(alpha = 0.2f))
-                    else {
-                        val shown by androidx.compose.animation.core.animateFloatAsState(f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "download")
-                        CircularWavyProgressIndicator(progress = { shown }, modifier = Modifier.size(48.dp), color = Color.White, trackColor = Color.White.copy(alpha = 0.2f))
-                    }
+            },
+            enabled = chromeShown,
+            shapes = IconButtonDefaults.shapes(), colors = colors,
+            modifier = Modifier.size(48.dp).semantics {
+                contentDescription = when (step) {
+                    SaveStep.Idle -> "Download"
+                    SaveStep.Running -> if (pct == null) "Cancel download" else "Cancel download, $pct percent"
+                    SaveStep.Saved -> "Saved"
                 }
+            },
+        ) {
+            androidx.compose.animation.AnimatedContent(
+                step,
+                transitionSpec = {
+                    (fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.6f)) togetherWith
+                        (fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.6f))
+                },
+                label = "downloadIcon",
+            ) { s ->
+                Icon(
+                    when (s) {
+                        SaveStep.Idle -> Icons.Outlined.Download
+                        SaveStep.Running -> Icons.Filled.Close
+                        SaveStep.Saved -> Icons.Filled.Check
+                    },
+                    null,
+                )
+            }
+        }
+        // A real progress ring around the button once the size is known; a wavy spinner only for
+        // the moment before that; full when saved.
+        if (step != SaveStep.Idle) {
+            val f = if (step == SaveStep.Saved) 1f else running?.fraction
+            if (f == null) CircularWavyProgressIndicator(Modifier.size(48.dp), color = Color.White, trackColor = Color.White.copy(alpha = 0.2f))
+            else {
+                val ring by androidx.compose.animation.core.animateFloatAsState(f, motion.defaultEffectsSpec(), label = "download")
+                CircularWavyProgressIndicator(progress = { ring }, modifier = Modifier.size(48.dp), color = Color.White, trackColor = Color.White.copy(alpha = 0.2f))
             }
         }
     }
@@ -454,6 +546,52 @@ private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) 
     var seekPill by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(active) { player.playWhenReady = active }
+
+    // Leaving the app pauses the video (D57), unless it carries on in picture-in-picture; coming
+    // back resumes it only if it was playing when you left.
+    val foreground by container.foreground.collectAsState()
+    val inPip = MediaWindow.inPip
+    var resume by remember(player) { mutableStateOf(false) }
+    LaunchedEffect(foreground, inPip) {
+        if (!foreground && !inPip) {
+            resume = resume || player.playWhenReady
+            player.playWhenReady = false
+        } else if (resume) {
+            resume = false
+            if (active) player.playWhenReady = true
+        }
+    }
+
+    // Picture-in-picture (setting, off by default): a playing video goes into a small window when
+    // you leave the app, with a play / pause button there.
+    val pipOn by container.videoPip.collectAsState()
+    val activity = androidx.activity.compose.LocalActivity.current
+    val bounds = remember { android.graphics.Rect() }
+    DisposableEffect(player, active) {
+        if (active) MediaWindow.toggle = { player.playWhenReady = !player.playWhenReady }
+        onDispose { if (active) MediaWindow.toggle = null }
+    }
+    DisposableEffect(activity, pipOn, active, playing, inPip, gif) {
+        val a = activity
+        if (a == null || !pipOn || !active || gif) return@DisposableEffect onDispose {}
+        val pi = android.app.PendingIntent.getBroadcast(
+            a, 0, Intent(MediaWindow.ACTION_TOGGLE).setPackage(a.packageName),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val label = if (playing) "Pause" else "Play"
+        val action = android.app.RemoteAction(
+            android.graphics.drawable.Icon.createWithResource(a, if (playing) com.grabsterstudios.materialx.R.drawable.ic_pip_pause else com.grabsterstudios.materialx.R.drawable.ic_pip_play),
+            label, label, pi,
+        )
+        val params = android.app.PictureInPictureParams.Builder()
+            .setAutoEnterEnabled(playing || inPip)
+            .setAspectRatio(pipRatio(m))
+            .setActions(listOf(action))
+            .apply { if (!bounds.isEmpty) setSourceRectHint(bounds) }
+            .build()
+        runCatching { a.setPictureInPictureParams(params) }
+        onDispose { runCatching { a.setPictureInPictureParams(android.app.PictureInPictureParams.Builder().setAutoEnterEnabled(false).build()) } }
+    }
     DisposableEffect(player) {
         val l = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
@@ -514,7 +652,14 @@ private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) 
                     this.player = player
                 }
             },
-            modifier = Modifier.fillMaxSize(),
+            // Where the picture sits on screen: the PiP window grows out of exactly that.
+            modifier = Modifier.fillMaxSize().onGloballyPositioned { c ->
+                val b = c.boundsInWindow()
+                val f = fitSize(m, b.width, b.height)
+                val l = b.left + (b.width - f.width) / 2
+                val t = b.top + (b.height - f.height) / 2
+                bounds.set(l.toInt(), t.toInt(), (l + f.width).toInt(), (t + f.height).toInt())
+            },
         )
         // Gestures sit above the video surface (a View would swallow them).
         Box(
@@ -548,7 +693,7 @@ private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) 
         }
         if (!gif) {
             AnimatedVisibility(
-                chrome.value && active,
+                chrome.value && active && !inPip,
                 enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) + slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it / 2 },
                 exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it / 2 },
                 modifier = Modifier.align(Alignment.BottomCenter),

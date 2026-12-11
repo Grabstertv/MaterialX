@@ -2,6 +2,15 @@
 
 User-facing changes only. Newest first.
 
+## 0.7.0 (2026-12-11)
+
+- **Motion blur on fast scrolls:** a hard flick, tapping Home or a feed tab again, and jumping to the top blur the feed slightly along the motion, sharp again as it slows. Normal scrolling never blurs. Turn it off under App Settings → Motion blur.
+- **Only one GIF plays:** the one in the middle of the screen. Flinging past GIFs doesn't start them, which saves battery.
+- **Videos pause when you leave the app,** and carry on when you come back.
+- **Picture-in-picture (optional, off by default):** a playing video keeps going in a small window when you leave the app, with a play/pause button. Turn it on under App Settings.
+- **Downloads can be cancelled:** tap the ✕ in the progress ring. With the controls hidden, the ring stays faintly visible, and a ✓ shows when the file is saved.
+- **Readable status bar over photos and videos,** in light themes too.
+
 ## 0.6.0 (2026-12-11)
 
 - **Opening a post is one clean motion:** the card grows into the post page without the doubled text or the see-through page in between, and closes back into the card the same way. The page starts moving as soon as you tap.

@@ -29,6 +29,8 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.ViewCarousel
 import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.outlined.Gif
+import androidx.compose.material.icons.outlined.BlurOn
+import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.SmartToy
@@ -90,6 +92,8 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
     val autoplayGifs by container.autoplayGifs.collectAsState()
     val carousel by container.mediaCarousel.collectAsState()
     val actual by container.mediaActual.collectAsState()
+    val pip by container.videoPip.collectAsState()
+    val blur by container.motionBlur.collectAsState()
     var linksOn by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     // Re-read when coming back from the system screen.
@@ -156,7 +160,7 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
             }
             item {
                 SwitchRow(
-                    Icons.Outlined.Gif, "Autoplay GIFs", "Play GIFs in lists while they're on screen, muted",
+                    Icons.Outlined.Gif, "Autoplay GIFs", "Play the GIF in the middle of the screen, muted",
                     scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Middle,
                     checked = autoplayGifs,
                 ) { v -> scope.launch { container.settings.setAutoplayGifs(v) } }
@@ -174,6 +178,20 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
                     scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Middle,
                     checked = actual,
                 ) { v -> scope.launch { container.settings.setMediaActual(v) } }
+            }
+            item {
+                SwitchRow(
+                    Icons.Outlined.PictureInPictureAlt, "Picture-in-picture", "Keep a playing video going in a small window when you leave the app",
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Middle,
+                    checked = pip,
+                ) { v -> scope.launch { container.settings.setVideoPip(v) } }
+            }
+            item {
+                SwitchRow(
+                    Icons.Outlined.BlurOn, "Motion blur", "Blur the feed a little while it moves fast",
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Middle,
+                    checked = blur,
+                ) { v -> scope.launch { container.settings.setMotionBlur(v) } }
             }
             item {
                 SwitchRow(

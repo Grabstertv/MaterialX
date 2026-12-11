@@ -61,6 +61,14 @@ class AppContainer(app: Application) {
         settings.mediaCarousel.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, true)
     val mediaActual: kotlinx.coroutines.flow.StateFlow<Boolean> =
         settings.mediaActual.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, false)
+
+    /** Motion blur on fast scrolls (D57). */
+    val motionBlur: kotlinx.coroutines.flow.StateFlow<Boolean> =
+        settings.motionBlur.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, true)
+
+    /** Picture-in-picture for a playing video when leaving the app (D57). */
+    val videoPip: kotlinx.coroutines.flow.StateFlow<Boolean> =
+        settings.videoPip.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, false)
     val embedHost: kotlinx.coroutines.flow.StateFlow<String> =
         settings.embedHost.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, com.grabsterstudios.materialx.network.EmbedLinks.DEFAULT_HOST)
 

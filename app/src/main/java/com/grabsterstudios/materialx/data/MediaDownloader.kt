@@ -24,6 +24,9 @@ import com.grabsterstudios.materialx.model.Media
 import com.grabsterstudios.materialx.model.MediaType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -82,17 +85,32 @@ class MediaDownloader(
 
     fun clear(url: String) = _jobs.update { it - url }
 
+    private val running = java.util.concurrent.ConcurrentHashMap<String, Job>()
+
     /** Starts saving [m] unless it's already going. Watch [jobs] for progress. */
     fun start(m: Media) {
         if (_jobs.value[m.url] is State.Running) return
-        set(m.url, State.Running(null))
-        scope.launch {
+        _jobs.update { it + (m.url to State.Running(null)) }
+        val job = scope.launch {
             val result = queue.withLock { runCatching { save(m) { f -> set(m.url, State.Running(f)) } } }
+            ensureActive() // cancelled: cancel() already cleared it, report nothing
             set(m.url, result.fold({ State.Done(it) }, { State.Failed(it.message ?: "Couldn't save") }))
         }
+        running[m.url] = job
+        job.invokeOnCompletion { running.remove(m.url, job) }
     }
 
-    private fun set(url: String, s: State) = _jobs.update { it + (url to s) }
+    /**
+     * Stops saving [url] (D57): the request is dropped, the half-written temp file deleted and the
+     * notification taken away; nothing reaches the gallery, and no failure is reported.
+     */
+    fun cancel(url: String) {
+        running.remove(url)?.cancel()
+        clear(url)
+    }
+
+    /** Updates a download still listed; one cancelled meanwhile stays gone (late progress is dropped). */
+    private fun set(url: String, s: State) = _jobs.update { if (url in it) it + (url to s) else it }
 
     private suspend fun save(m: Media, progress: (Float?) -> Unit): Saved {
         require(canSave(m)) { "This video can't be saved" }
@@ -128,8 +146,11 @@ class MediaDownloader(
                 .header("Referer", "https://x.com/")
                 .apply { if (have > 0) header("Range", "bytes=$have-") }
                 .build()
+            // A blocked read doesn't see cancellation: drop the request itself when cancelled.
+            val call = http.newCall(req)
+            val watch = launch { try { awaitCancellation() } finally { call.cancel() } }
             try {
-                http.newCall(req).execute().use { res ->
+                call.execute().use { res ->
                     if (res.code == 416 && total > 0 && have >= total) return@withContext
                     if (!res.isSuccessful) throw HttpFail(res.code)
                     val resumed = res.code == 206
@@ -156,9 +177,12 @@ class MediaDownloader(
                     return@withContext
                 }
             } catch (e: IOException) {
+                ensureActive()
                 if (e is HttpFail && e.code in 400..499) throw IOException("Download failed (${e.code})")
                 if (++attempt > RETRIES) throw IOException("Download failed: check your connection")
                 delay(1000L * attempt)
+            } finally {
+                watch.cancel()
             }
         }
     }

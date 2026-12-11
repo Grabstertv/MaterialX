@@ -94,6 +94,13 @@ What's already in the app, and what's coming next. Each step ships as its own re
 - [x] Posts, pages, tabs and the composer morph and fade through cleanly
 - [x] Faster first launch and first animations (Baseline Profile)
 
+### ✅ 0.7.0: media and scrolling
+- [x] Motion blur when you fling, tap a tab again or jump to the top (can be turned off)
+- [x] Only the GIF in the middle of the screen plays, to save battery
+- [x] Videos pause when you leave the app; optional picture-in-picture (off by default)
+- [x] Cancel a download; its progress stays faintly visible in full screen, with a tick when it's done
+- [x] The status bar stays readable over photos and videos
+
 ### Next: drafts, scheduling and more posting options
 - [ ] Drafts for single posts and long threads, saved as you type
 - [ ] Post templates you can reuse

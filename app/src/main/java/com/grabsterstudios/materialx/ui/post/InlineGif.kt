@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +18,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -25,22 +27,16 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.grabsterstudios.materialx.LocalAppContainer
+import kotlin.math.abs
+
+/** How long a GIF must hold focus before it starts, so a fling past GIFs starts none of them. */
+private const val SETTLE_MS = 150L
 
 /**
- * How many GIFs may play in lists at once: each one is a decoder, so only the few on screen run.
- * Claims go first come, first served and are given back as soon as a GIF stops.
- */
-private object GifSlots {
-    private const val MAX = 2
-    private val holders = mutableSetOf<Any>()
-    fun claim(owner: Any): Boolean = synchronized(holders) { owner in holders || (holders.size < MAX && holders.add(owner)) }
-    fun release(owner: Any) = synchronized(holders) { holders.remove(owner) }
-}
-
-/**
- * A GIF playing in place in a list (muted, looping) over its poster. It plays only while the
- * "Autoplay GIFs" setting is on, the app is in the foreground and most of it (60 %) is on
- * screen; its player is released the moment any of that stops, so scrolling past costs nothing.
+ * A GIF playing in place in a list (muted, looping) over its poster. Only one plays (D57): the
+ * one nearest the middle of the screen with most of it (60 %) showing, while the "Autoplay GIFs"
+ * setting is on, the app is in the foreground and no full-screen photo or video covers it. Its
+ * player is released the moment any of that stops, so scrolling past costs nothing.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -48,22 +44,26 @@ fun InlineGif(videoUrl: String, modifier: Modifier = Modifier) {
     val container = LocalAppContainer.current
     val enabled by container.autoplayGifs.collectAsState()
     val foreground by container.foreground.collectAsState()
+    val viewer = com.grabsterstudios.materialx.ui.nav.LocalMediaViewer.current
     val window = LocalWindowInfo.current.containerSize
-    var visible by remember { mutableStateOf(false) }
+    val hysteresis = with(androidx.compose.ui.platform.LocalDensity.current) { 48.dp.toPx() }
     val owner = remember { Any() }
-    val wants = enabled && foreground && visible
+    DisposableEffect(owner) { onDispose { GifFocus.leave(owner, hysteresis) } }
+    val wants = enabled && foreground && !viewer.showing && GifFocus.focused === owner
     var playing by remember { mutableStateOf(false) }
-    DisposableEffect(wants) {
-        playing = wants && GifSlots.claim(owner)
-        onDispose { GifSlots.release(owner); playing = false }
+    LaunchedEffect(wants) {
+        if (wants) { kotlinx.coroutines.delay(SETTLE_MS); playing = true } else playing = false
     }
 
     Box(
         modifier.fillMaxSize().onGloballyPositioned { c ->
             val b = c.boundsInWindow()
             val h = c.size.height.toFloat()
-            val shown = (minOf(b.bottom, window.height.toFloat()) - maxOf(b.top, 0f)).coerceAtLeast(0f)
-            visible = h > 0 && shown / h >= 0.6f
+            val w = c.size.width.toFloat()
+            val shownH = (minOf(b.bottom, window.height.toFloat()) - maxOf(b.top, 0f)).coerceAtLeast(0f)
+            val shownW = (minOf(b.right, window.width.toFloat()) - maxOf(b.left, 0f)).coerceAtLeast(0f)
+            val visible = h > 0 && w > 0 && shownH / h >= 0.6f && shownW / w >= 0.6f
+            GifFocus.report(owner, if (visible) abs((b.top + h / 2) - window.height / 2f) else null, hysteresis)
         },
     ) {
         if (playing) GifPlayer(videoUrl)

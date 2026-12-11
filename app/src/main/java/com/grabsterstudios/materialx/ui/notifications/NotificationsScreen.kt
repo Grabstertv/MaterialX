@@ -26,6 +26,7 @@ import com.grabsterstudios.materialx.ui.nav.LocalBottomInset
 import com.grabsterstudios.materialx.ui.nav.LocalTabReselect
 import com.grabsterstudios.materialx.ui.nav.Tab as NavTab
 import com.grabsterstudios.materialx.ui.timeline.TimelineList
+import com.grabsterstudios.materialx.ui.timeline.fastScrollToTop
 import com.grabsterstudios.materialx.ui.timeline.rememberTimeline
 import kotlinx.coroutines.launch
 
@@ -52,7 +53,7 @@ fun NotificationsScreen() {
 
     val reselect = LocalTabReselect.current
     LaunchedEffect(reselect) {
-        reselect.collect { if (it == NavTab.Notifications) { lists[pager.currentPage].animateScrollToItem(0); vms[pager.currentPage].refresh() } }
+        reselect.collect { if (it == NavTab.Notifications) { lists[pager.currentPage].fastScrollToTop(); vms[pager.currentPage].refresh() } }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -81,7 +82,7 @@ fun NotificationsScreen() {
         )
         com.grabsterstudios.materialx.designsystem.ContentTabs(
             options = tabs, selected = tabs[pager.targetPage],
-            onSelect = { t -> scope.launch { pager.animateScrollToPage(t.ordinal) } },
+            onSelect = { t -> scope.launch { if (pager.currentPage == t.ordinal) lists[t.ordinal].fastScrollToTop() else pager.animateScrollToPage(t.ordinal) } },
             label = { if (it == NotificationTab.Priority) "Verified" else it.name },
             pager = pager,
         )

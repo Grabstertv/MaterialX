@@ -129,7 +129,7 @@ fun HomeScreen() {
                 selected = HomeFeed.entries[pager.targetPage],
                 onSelect = { f ->
                     val i = f.ordinal
-                    if (pager.currentPage == i) scope.launch { lists[i].animateScrollToItem(0) }
+                    if (pager.currentPage == i) scope.launch { lists[i].fastScrollToTop() }
                     else scope.launch { pager.animateScrollToPage(i) }
                 },
                 label = { it.label() },
