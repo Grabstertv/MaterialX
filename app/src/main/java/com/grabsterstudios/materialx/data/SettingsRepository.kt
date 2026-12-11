@@ -43,6 +43,9 @@ class SettingsRepository(private val context: Context) {
         val seenNotifications = androidx.datastore.preferences.core.stringSetPreferencesKey("notifications_seen")
         val shortenLong = booleanPreferencesKey("feed_shorten_long")
         val countText = booleanPreferencesKey("composer_count_text")
+        val undoSend = androidx.datastore.preferences.core.intPreferencesKey("composer_undo_send_seconds")
+        val confirmPublic = booleanPreferencesKey("composer_confirm_public")
+        val draftsNotice = booleanPreferencesKey("composer_drafts_notice_shown")
         val localUnread = androidx.datastore.preferences.core.stringSetPreferencesKey("notifications_local_unread")
         val unreadHint = booleanPreferencesKey("notifications_unread_hint")
         val embedHost = stringPreferencesKey("share_embed_host")
@@ -167,6 +170,18 @@ class SettingsRepository(private val context: Context) {
     val composerCountText: Flow<Boolean> = context.dataStore.data.map { it[K.countText] ?: true }
 
     suspend fun setComposerCountText(on: Boolean) { context.dataStore.edit { it[K.countText] = on } }
+
+    /** Undo send: seconds a post waits before going out (0 = straight away). */
+    val undoSendSeconds: Flow<Int> = context.dataStore.data.map { it[K.undoSend] ?: 5 }
+    suspend fun setUndoSendSeconds(s: Int) { context.dataStore.edit { it[K.undoSend] = s } }
+
+    /** Ask "This will be public" before posting. */
+    val confirmPublic: Flow<Boolean> = context.dataStore.data.map { it[K.confirmPublic] ?: false }
+    suspend fun setConfirmPublic(on: Boolean) { context.dataStore.edit { it[K.confirmPublic] = on } }
+
+    /** The "drafts stay on this phone" notice has been shown. */
+    val draftsNoticeShown: Flow<Boolean> = context.dataStore.data.map { it[K.draftsNotice] ?: false }
+    suspend fun setDraftsNoticeShown() { context.dataStore.edit { it[K.draftsNotice] = true } }
 
     /**
      * Time (ms) of the newest X notification already handled: shown, or seen in the app. Only

@@ -331,9 +331,10 @@ class XRepository(private val api: XApiClient) {
 
     /**
      * Uploads one photo, GIF or video in 1 MB chunks and waits for X to finish processing it.
-     * Returns the media id to attach to a post.
+     * Returns the media id to attach to a post. [onProgress]: the share of bytes sent (0..1), then
+     * null while X processes a video or GIF.
      */
-    suspend fun uploadMedia(bytes: ByteArray, mime: String): String {
+    suspend fun uploadMedia(bytes: ByteArray, mime: String, onProgress: ((Float?) -> Unit)? = null): String {
         val category = when {
             mime.startsWith("video") -> "tweet_video"
             mime == "image/gif" -> "tweet_gif"
@@ -348,8 +349,10 @@ class XRepository(private val api: XApiClient) {
             val end = minOf(offset + chunk, bytes.size)
             api.upload(mapOf("command" to "APPEND", "media_id" to id, "segment_index" to segment.toString()), bytes.copyOfRange(offset, end))
             offset = end; segment++
+            onProgress?.invoke(offset.toFloat() / bytes.size)
         }
         var res = api.upload(mapOf("command" to "FINALIZE", "media_id" to id))
+        if (res["processing_info"] != null) onProgress?.invoke(null)
         // Videos and GIFs are transcoded: poll until X says they're ready.
         repeat(60) {
             val info = res["processing_info"]?.jsonObject ?: return id

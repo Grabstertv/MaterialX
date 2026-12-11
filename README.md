@@ -71,7 +71,15 @@ What's in the app and what's coming. Each step ships as its own release; tap a h
 </details>
 
 <details>
-<summary><b>✅ Released: 0.4.0 – 0.8.0</b></summary>
+<summary><b>✅ Released: 0.4.0 – 0.9.0</b></summary>
+
+#### 0.9.0: sending and drafts
+- [x] A "Sending…" indicator with upload progress until the post is live
+- [x] Undo send: the post waits for a delay you pick, shown greyed out with a progress bar on your timeline or profile, with **Send now** and **Edit**
+- [x] Posts that fail to send are saved as drafts marked "Failed" (posts, replies, quotes and threads); a failed repost offers Retry
+- [x] Drafts for single posts and long threads, saved as you type
+- [x] "This will be public" check before posting, and a check before deleting a draft
+- [x] Threads post in order with progress, and pick up where they stopped if something fails
 
 #### 0.8.0: a better composer
 For new posts, replies, quotes and threads:
@@ -124,15 +132,9 @@ For new posts, replies, quotes and threads:
 </details>
 
 <details>
-<summary><b>🔜 Next: 0.9.0, sending, drafts and scheduling</b></summary>
+<summary><b>🔜 Next: 0.9.1, templates, scheduling and polls</b></summary>
 
-- [ ] A "Sending…" indicator with upload progress until the post is live
-- [ ] Undo send: the post waits for a delay you pick, shown greyed out with a progress bar on your timeline or profile, with **Send now** and **Edit**
-- [ ] Posts that fail to send are saved as drafts marked "Failed" (posts, replies, quotes and threads); a failed repost offers Retry
-- [ ] Drafts for single posts and long threads, saved as you type
 - [ ] Post templates you can reuse
-- [ ] "This will be public" check before posting, and a check before deleting a draft
-- [ ] Threads post in order with progress, and pick up where they stopped if something fails
 - [ ] Scheduled posts
 - [ ] Polls, and choosing who can reply, when you post
 

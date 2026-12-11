@@ -160,6 +160,7 @@ private fun ProfileContent(user: User, isRoot: Boolean) {
             contentPadding = PaddingValues(bottom = LocalBottomInset.current),
             refreshable = false,
             emptyText = if (user.isProtected && !user.following) "These posts are protected." else "No posts yet.",
+            ownPosts = tab == ProfileTab.Posts && com.grabsterstudios.materialx.LocalAppContainer.current.viewer.value?.id == user.id,
         ) {
             item("header") {
                 // The back button rides on the banner, so it never floats over the bio.

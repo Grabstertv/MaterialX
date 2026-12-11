@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.timeline
 
+import com.grabsterstudios.materialx.ui.compose.ownSending
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -94,6 +95,8 @@ fun TimelineList(
     focal: String? = null,
     focalContent: (@Composable (Post, CardPosition) -> Unit)? = null,
     emptyText: String = "Nothing to see here yet.",
+    /** Your own posts on their way and just sent show on top (Home, your profile; D61). */
+    ownPosts: Boolean = false,
     header: (LazyListScope.() -> Unit)? = null,
 ) {
     val state by vm.state.collectAsState()
@@ -149,11 +152,32 @@ fun TimelineList(
     // Where this list shows on screen: a post morphing out of or back into one of its cards is
     // clipped to it, so it never passes over the header above the list (see sharedPost).
     val viewport = remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val sender = LocalAppContainer.current.sender
+    val outgoing by sender.outgoing.collectAsState()
+    val sentPosts by sender.sent.collectAsState()
+    // A post of yours going out (or just out) while you're at the top: shown, not slipped in above.
+    val newestOwn = if (!ownPosts) null else outgoing.firstOrNull { it.draft.replyToId == null && it.state !is com.grabsterstudios.materialx.data.send.SendState.Failed }?.draft?.id
+        ?: sentPosts.firstOrNull()?.id
+    LaunchedEffect(newestOwn) {
+        if (newestOwn != null && listState.firstVisibleItemIndex <= 2) listState.animateScrollToItem(0)
+    }
+    val present = remember(s.items, ownPosts) {
+        if (!ownPosts) emptySet() else s.items.flatMap { item ->
+            when (item) {
+                is TimelineItem.PostItem -> listOfNotNull(item.post.id, item.post.repostOf?.id)
+                is TimelineItem.Thread -> item.posts.map { it.id }
+                else -> emptyList()
+            }
+        }.toSet()
+    }
     val list = @Composable {
         androidx.compose.runtime.CompositionLocalProvider(com.grabsterstudios.materialx.ui.nav.LocalListViewport provides viewport) {
         LazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().then(keepAnchor).scrollMotionBlur(listState)
             .onGloballyPositioned { viewport.value = it.boundsInWindow() }, verticalArrangement = Arrangement.Top) {
             header?.invoke(this)
+            if (ownPosts) ownSending(outgoing, sentPosts.filter { it.id !in deleted }, present) { p ->
+                TimelineRow(TimelineItem.PostItem("sent-${p.id}", p), isAncestor = false, firstAncestor = false, isFocal = false, hasAncestors = false, focalContent = null)
+            }
             when {
                 s.initialLoading -> item("loading") { CenterBox { LoadingIndicator() } }
                 s.items.isEmpty() && s.error != null -> item("error") { ErrorBox(s.error!!) { vm.retry() } }

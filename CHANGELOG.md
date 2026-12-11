@@ -2,6 +2,19 @@
 
 User-facing changes only. Newest first.
 
+## 0.9.0 (2026-12-12)
+
+Sending posts:
+- **Undo send:** a post waits a moment before going out (5 seconds by default; Off to 30 in Settings → Composer). Meanwhile tap **Edit** to change it or **Send now** to skip the wait.
+- **See it sending:** a pill above the navigation shows the countdown, upload progress and "Posting 2 of 3…" for threads. Your new post shows greyed out at the top of Home and your profile, then turns into the real post once it's live.
+- **Nothing gets lost:** if a post, reply, quote or thread fails, it's saved to Drafts marked Failed, with the reason. Tap **Retry**, or open it to change it first. A thread that stopped partway carries on from where it stopped.
+- **Drafts:** what you write is saved on your phone as you type, even if the app closes. Closing the composer asks whether to save or discard it. Tap **Drafts** in the composer to see them and pick one up where you left off; what you were writing is kept. Deleting a draft asks first. Drafts stay on this phone and don't sync to x.com.
+- **Ask before posting** (optional, in Settings → Composer): a "This will be public" check before anything goes out.
+- **Retry** when a like, repost, bookmark or follow doesn't go through.
+- Error messages now give X's own reason when it gives one.
+- Fixed: when X didn't actually create a post, the app said it was posted anyway.
+- Messages with a button (View, Open, Retry) now go away by themselves.
+
 ## 0.8.0 (2026-12-12)
 
 For new posts, replies, quotes and threads:

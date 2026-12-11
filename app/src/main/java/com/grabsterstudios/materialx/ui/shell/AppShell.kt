@@ -244,7 +244,17 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
             }
             .onFailure { if (it is NotLoggedInException) onLogout() }
     }
-    LaunchedEffect(Unit) { container.interactions.errors.collect { snackbar.showSnackbar(it) } }
+    LaunchedEffect(Unit) {
+        container.interactions.errors.collect { e ->
+            launch {
+                val r = snackbar.showSnackbar(
+                    e.text, actionLabel = e.retry?.let { "Retry" }, withDismissAction = e.retry != null,
+                    duration = androidx.compose.material3.SnackbarDuration.Long,
+                )
+                if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) e.retry?.invoke()
+            }
+        }
+    }
     LaunchedEffect(stack.lastOrNull()) { if (stack.lastOrNull() is WebKey) barVisible = true }
 
     // Notifications: ask for the permission once, keep the tab badge fresh while the app is open,
@@ -287,7 +297,11 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
             override fun showMessage(text: String, action: Pair<String, () -> Unit>?) {
                 scope.launch {
                     snackbar.currentSnackbarData?.dismiss()
-                    val result = snackbar.showSnackbar(text, actionLabel = action?.first, withDismissAction = action != null)
+                    // With an action it waits longer, but still goes by itself (it used to stay until closed).
+                    val result = snackbar.showSnackbar(
+                        text, actionLabel = action?.first, withDismissAction = action != null,
+                        duration = androidx.compose.material3.SnackbarDuration.Long,
+                    )
                     if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) action?.second?.invoke()
                 }
             }
@@ -295,6 +309,24 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
     }
     val compose = remember { com.grabsterstudios.materialx.ui.compose.ComposeController() }
     val onCompose = { compose.openFrom(compose.fabBounds) }
+
+    // Sending (D61): each part that goes out reaches open threads; the end says so, or that it
+    // was kept as a failed draft.
+    LaunchedEffect(Unit) {
+        container.sender.events.collect { e ->
+            when (e) {
+                is com.grabsterstudios.materialx.data.send.SendEvent.Part -> container.createdPosts.tryEmit(e.post to e.replyTo)
+                is com.grabsterstudios.materialx.data.send.SendEvent.Sent -> navigator.showMessage(
+                    when { e.draft.isThread -> "Thread posted"; e.draft.replyToId != null -> "Reply posted"; e.draft.quoteUrl != null -> "Quote posted"; else -> "Posted" },
+                    action = e.first?.let { p -> "View" to { navigator.open(PostKey(p.id)) } },
+                )
+                is com.grabsterstudios.materialx.data.send.SendEvent.Failed -> navigator.showMessage(
+                    "Couldn't post: ${e.message}. Saved to Drafts.",
+                    action = "Open" to { com.grabsterstudios.materialx.ui.compose.openDraft(container, compose, e.draft) },
+                )
+            }
+        }
+    }
 
     // Tab badge: X's unread count, minus what was already there when the tab was last opened.
     val unread by container.unreadNotifications.collectAsState()
@@ -414,10 +446,14 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
                         if (wide) WideLayout(tab, tabs, stacks, ::selectTab, onCompose, onAvatar = navigator::openDrawer)
                         else CompactLayout(tab, tabs, stacks, barVisible, hideOnScroll, ::selectTab, onCompose)
                     }
-                    SnackbarHost(
-                        snackbar,
+                    // Messages, and under them the post being sent (D61), above the navigation.
+                    androidx.compose.foundation.layout.Column(
                         Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (wide) 8.dp else 144.dp),
-                    )
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        SnackbarHost(snackbar)
+                        com.grabsterstudios.materialx.ui.compose.SendingPill()
+                    }
                 }
             }
             MediaViewer(viewerState)

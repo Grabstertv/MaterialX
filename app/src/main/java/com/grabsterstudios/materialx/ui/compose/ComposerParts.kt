@@ -271,3 +271,7 @@ internal fun SuggestionStrip(token: Token?, results: Typeahead?, onPick: (String
         }
     }
 }
+
+/** A file extension for [mime] ("jpg", "mp4"…), for copies of picked media. */
+internal fun mediaExtension(mime: String): String =
+    android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"

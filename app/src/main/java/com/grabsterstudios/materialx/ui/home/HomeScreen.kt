@@ -144,6 +144,7 @@ fun HomeScreen() {
                     vms[page], lists[page],
                     contentPadding = PaddingValues(top = 4.dp, bottom = LocalBottomInset.current),
                     emptyText = if (page == 1) "Posts from accounts you follow show up here." else "Nothing to see here yet.",
+                    ownPosts = true,
                 )
             }
             com.grabsterstudios.materialx.ui.timeline.NewPostsPill(

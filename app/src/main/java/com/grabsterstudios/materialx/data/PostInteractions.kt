@@ -32,8 +32,11 @@ class PostInteractions(private val repo: XRepository, private val scope: Corouti
     /** Optimistic state belongs to one account: drop it when switching. */
     fun reset() { _posts.value = emptyMap(); _follows.value = emptyMap() }
 
-    private val _errors = MutableSharedFlow<String>(extraBufferCapacity = 4)
-    val errors: SharedFlow<String> = _errors
+    /** Something that didn't go through; [retry] tries it again (offered as Retry). */
+    data class Failure(val text: String, val retry: (() -> Unit)? = null)
+
+    private val _errors = MutableSharedFlow<Failure>(extraBufferCapacity = 4)
+    val errors: SharedFlow<Failure> = _errors
 
     fun stateOf(post: Post): PostState = _posts.value[post.id] ?: PostState(
         post.liked, post.likeCount, post.reposted, post.repostCount, post.bookmarked, post.bookmarkCount,
@@ -54,15 +57,15 @@ class PostInteractions(private val repo: XRepository, private val scope: Corouti
         ))
     }
 
-    fun toggleLike(post: Post) = mutate(post, "like", { it.copy(liked = !it.liked, likeCount = it.likeCount + if (it.liked) -1 else 1) }) {
+    fun toggleLike(post: Post): Unit = mutate(post, "like", { toggleLike(post) }, { it.copy(liked = !it.liked, likeCount = it.likeCount + if (it.liked) -1 else 1) }) {
         repo.setLiked(post, it.liked)
     }
 
-    fun toggleRepost(post: Post) = mutate(post, "repost", { it.copy(reposted = !it.reposted, repostCount = it.repostCount + if (it.reposted) -1 else 1) }) {
+    fun toggleRepost(post: Post): Unit = mutate(post, "repost", { toggleRepost(post) }, { it.copy(reposted = !it.reposted, repostCount = it.repostCount + if (it.reposted) -1 else 1) }) {
         repo.setReposted(post, it.reposted)
     }
 
-    fun toggleBookmark(post: Post) = mutate(post, "bookmark", { it.copy(bookmarked = !it.bookmarked, bookmarkCount = it.bookmarkCount + if (it.bookmarked) -1 else 1) }) {
+    fun toggleBookmark(post: Post): Unit = mutate(post, "bookmark", { toggleBookmark(post) }, { it.copy(bookmarked = !it.bookmarked, bookmarkCount = it.bookmarkCount + if (it.bookmarked) -1 else 1) }) {
         repo.setBookmarked(post, it.bookmarked)
     }
 
@@ -74,19 +77,19 @@ class PostInteractions(private val repo: XRepository, private val scope: Corouti
         scope.launch {
             runCatching { repo.setFollowing(user, !before) }.onFailure {
                 _follows.update { m -> m + (user.id to before) }
-                _errors.tryEmit("Couldn't ${if (before) "unfollow" else "follow"} @${user.handle}")
+                _errors.tryEmit(Failure("Couldn't ${if (before) "unfollow" else "follow"} @${user.handle}") { toggleFollow(user) })
             }
         }
     }
 
-    private fun mutate(post: Post, what: String, change: (PostState) -> PostState, call: suspend (PostState) -> Unit) {
+    private fun mutate(post: Post, what: String, retry: () -> Unit, change: (PostState) -> PostState, call: suspend (PostState) -> Unit) {
         val before = stateOf(post)
         val after = change(before)
         _posts.update { it + (post.id to after) }
         scope.launch {
             runCatching { call(after) }.onFailure {
                 _posts.update { m -> m + (post.id to before) }
-                _errors.tryEmit("Couldn't update $what. Try again.")
+                _errors.tryEmit(Failure("Couldn't update $what", retry))
             }
         }
     }

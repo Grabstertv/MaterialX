@@ -299,7 +299,13 @@ class XApiClient(
             when {
                 res.code == 401 -> throw NotLoggedInException()
                 res.code == 429 -> throw RateLimitedException(res.header("x-rate-limit-reset")?.toLongOrNull())
-                !res.isSuccessful -> throw XApiException(res.code, "HTTP ${res.code} for ${request.url.encodedPath}", body.take(500))
+                !res.isSuccessful -> {
+                    // X's own reason when it gives one ("You attempted to reply to a post that is deleted…").
+                    val said = runCatching {
+                        Json.parseToJsonElement(body).jsonObject["errors"]?.jsonArray?.firstOrNull()?.jsonObject?.get("message")?.jsonPrimitive?.content
+                    }.getOrNull()?.takeIf { it.isNotBlank() }
+                    throw XApiException(res.code, said ?: "HTTP ${res.code} for ${request.url.encodedPath}", body.take(500))
+                }
             }
             body
         }

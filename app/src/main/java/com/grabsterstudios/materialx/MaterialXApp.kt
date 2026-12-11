@@ -46,6 +46,25 @@ class AppContainer(app: Application) {
     val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
     val interactions = com.grabsterstudios.materialx.data.PostInteractions(repo, appScope)
 
+    /** Undo send, in seconds (Composer settings). */
+    val undoSendSeconds: kotlinx.coroutines.flow.StateFlow<Int> =
+        settings.undoSendSeconds.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, 5)
+
+    /** Drafts kept on the phone (D61); any left mid-send by a closed app become failed ones. */
+    val drafts = com.grabsterstudios.materialx.data.drafts.DraftStore(java.io.File(app.filesDir, "drafts")).also { it.recoverInterrupted() }
+
+    /** Sends posts, replies, quotes and threads in the background, with undo and progress. */
+    val sender: com.grabsterstudios.materialx.data.send.Sender by lazy {
+        com.grabsterstudios.materialx.data.send.Sender(
+            drafts,
+            com.grabsterstudios.materialx.data.send.XPoster(app, repo) {
+                viewer.value?.verification?.let { it != com.grabsterstudios.materialx.model.Verification.None } == true
+            },
+            appScope,
+            undoMs = { undoSendSeconds.value * 1000L },
+        )
+    }
+
     /** Privacy switches, kept hot so link handling can read them synchronously. */
     val privacy: kotlinx.coroutines.flow.StateFlow<com.grabsterstudios.materialx.data.PrivacySettings> =
         settings.privacy.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, com.grabsterstudios.materialx.data.PrivacySettings())

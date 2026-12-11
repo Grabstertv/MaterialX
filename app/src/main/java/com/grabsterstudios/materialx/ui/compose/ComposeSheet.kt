@@ -135,10 +135,19 @@ import com.grabsterstudios.materialx.ui.post.url
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.debounce
 import androidx.compose.foundation.layout.ime
 
-/** What the composer is for: a new post, a reply to [replyTo], or a quote of [quote]. */
-data class ComposeRequest(val replyTo: Post? = null, val quote: Post? = null)
+/**
+ * What the composer is for: a new post, a reply to [replyTo], or a quote of [quote]; [draft]: a
+ * saved draft being picked up again (its reply and quote come with it when the posts can't be shown).
+ */
+data class ComposeRequest(
+    val replyTo: Post? = null,
+    val quote: Post? = null,
+    val draft: com.grabsterstudios.materialx.data.drafts.Draft? = null,
+)
 
 /**
  * The button the composer opens from, as it looks: the window [bounds] of what you see of it,
@@ -178,6 +187,9 @@ class ComposeController {
     fun openFrom(bounds: androidx.compose.ui.geometry.Rect?, request: ComposeRequest = ComposeRequest()) =
         open(request, bounds?.let { ComposeSource(it) })
 
+    /** Switches what's being written (a draft picked from the list) without closing. */
+    fun replace(request: ComposeRequest) { this.request = request }
+
     fun close() { request = null }
 
     /** Where the compose button is; the FAB and rail report it as they lay out. */
@@ -196,19 +208,19 @@ fun Modifier.trackCenter(onCenter: (Offset) -> Unit): Modifier = onGloballyPosit
  * also drives it growing away when removed (it leaves the list once that has finished).
  */
 @Stable
-private class Segment(appearing: Boolean = false) {
+private class Segment(appearing: Boolean = false, initial: com.grabsterstudios.materialx.data.drafts.DraftSegment? = null) {
     val shown = MutableTransitionState(!appearing).apply { targetState = true }
     val removing get() = !shown.targetState
     /**
      * The text, in a state-based field: it takes photos, videos and GIFs from the keyboard and the
      * clipboard (the older value-based field turned them away).
      */
-    val state = androidx.compose.foundation.text.input.TextFieldState()
+    val state = androidx.compose.foundation.text.input.TextFieldState(initial?.text.orEmpty())
     val text: String get() = state.text.toString()
     val value: androidx.compose.ui.text.input.TextFieldValue
         get() = androidx.compose.ui.text.input.TextFieldValue(state.text.toString(), state.selection)
     /** Premium formatting over [text], and the formats applied to what's typed next. */
-    var styles by mutableStateOf(listOf<com.grabsterstudios.materialx.model.TextStyleSpan>())
+    var styles by mutableStateOf(initial?.styles.orEmpty())
     var typing by mutableStateOf(setOf<Format>())
 
     /** Typing: formatting moves with the text, and what's typed takes the formats switched on. */
@@ -240,7 +252,9 @@ private class Segment(appearing: Boolean = false) {
         val sel = state.selection
         return if (sel.collapsed) f in typing else Formatting.covers(styles, sel.min, sel.max, f)
     }
-    val media: SnapshotStateList<Attachment> = mutableStateListOf()
+    val media: SnapshotStateList<Attachment> = mutableStateListOf<Attachment>().apply {
+        initial?.media?.forEach { add(Attachment(Uri.fromFile(java.io.File(it.path)), it.mime, it.alt)) }
+    }
     val focus = FocusRequester()
     val isEmpty get() = removing || (text.isBlank() && media.isEmpty())
 }
@@ -426,9 +440,67 @@ private fun ComposeContent(
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
 
-    val segments = remember(request) { mutableStateListOf(Segment()) }
+    val segments = remember(request) {
+        val saved = request.draft?.segments?.takeIf { it.isNotEmpty() }
+        if (saved == null) mutableStateListOf(Segment()) else mutableStateListOf(*saved.map { Segment(initial = it) }.toTypedArray())
+    }
     var current by remember(request) { mutableIntStateOf(0) }
     var confirmDiscard by remember { mutableStateOf(false) }
+    var confirmPublic by remember { mutableStateOf(false) }
+
+    // Drafts (D61): what's written is saved on the phone as you type, so nothing is lost if the
+    // app closes; closing asks whether to keep it. Picked media is copied in once (the picker's
+    // permission lapses), then reused.
+    val store = container.drafts
+    val draftId = remember(request) { request.draft?.id ?: java.util.UUID.randomUUID().toString() }
+    val created = remember(request) { request.draft?.created ?: System.currentTimeMillis() }
+    val kept = remember(request) { java.util.concurrent.ConcurrentHashMap<Uri, String>() }
+    // Set once the post is handed to the sender: no auto-save may overwrite it after that.
+    val handedOff = remember(request) { java.util.concurrent.atomic.AtomicBoolean(false) }
+    var draftNotice by remember { mutableStateOf(false) }
+    val noticeShown by container.settings.draftsNoticeShown.collectAsState(true)
+    class Part(val text: String, val styles: List<com.grabsterstudios.materialx.model.TextStyleSpan>, val media: List<Attachment>)
+    fun parts() = segments.filter { !it.removing }.map { Part(it.text, it.styles, it.media.toList()) }
+    fun keepMedia(a: Attachment): com.grabsterstudios.materialx.data.drafts.DraftMedia? {
+        val path = kept[a.uri] ?: run {
+            val p = a.uri.path
+            if (a.uri.scheme == "file" && p != null && store.owns(p)) p
+            else runCatching {
+                context.contentResolver.openInputStream(a.uri)!!.use { store.keep(it, mediaExtension(a.mime)) }.path
+            }.getOrNull()
+        }?.also { kept[a.uri] = it } ?: return null
+        return com.grabsterstudios.materialx.data.drafts.DraftMedia(path, a.mime, a.alt)
+    }
+    // Off the main thread: copies media in.
+    fun buildDraft(parts: List<Part>) = com.grabsterstudios.materialx.data.drafts.Draft(
+        id = draftId, created = created, updated = System.currentTimeMillis(),
+        replyToId = request.replyTo?.id ?: request.draft?.replyToId,
+        replyToHandle = request.replyTo?.author?.handle ?: request.draft?.replyToHandle,
+        quoteId = request.quote?.id ?: request.draft?.quoteId,
+        quoteUrl = request.quote?.url() ?: request.draft?.quoteUrl,
+        segments = parts.map { p -> com.grabsterstudios.materialx.data.drafts.DraftSegment(p.text, p.styles, p.media.mapNotNull(::keepMedia)) },
+        failure = request.draft?.failure,
+    )
+    suspend fun saveDraft(parts: List<Part>) {
+        val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (handedOff.get()) return@withContext false
+            val d = buildDraft(parts)
+            if (handedOff.get()) return@withContext false
+            if (d.isEmpty) { if (store[draftId] != null) store.delete(draftId); false } else { store.save(d); true }
+        }
+        // The first time: say where drafts live.
+        if (saved && !noticeShown && !draftNotice) {
+            draftNotice = true
+            container.settings.setDraftsNoticeShown()
+        }
+    }
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    LaunchedEffect(request) {
+        snapshotFlow { parts().map { Triple(it.text, it.styles, it.media) } }
+            .drop(1)
+            .debounce(600)
+            .collect { saveDraft(parts()) }
+    }
     var altFor by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val list = rememberLazyListState()
 
@@ -453,8 +525,26 @@ private fun ComposeContent(
             onClosed()
         }
     }
+    var showDrafts by remember(request) { mutableStateOf(false) }
     fun dismiss() {
-        if (segments.any { !it.isEmpty }) { onKeepOpen(); confirmDiscard = true } else close()
+        // Back from the drafts list returns to writing.
+        if (showDrafts) { onKeepOpen(); showDrafts = false; return }
+        if (segments.any { !it.isEmpty }) { onKeepOpen(); confirmDiscard = true } else {
+            // Emptied out: an earlier save of it goes too.
+            if (store[draftId] != null) container.appScope.launch(kotlinx.coroutines.Dispatchers.IO) { store.delete(draftId) }
+            close()
+        }
+    }
+    /** Closes, keeping what's written as a draft (saved right away, not after the pause). */
+    fun closeKeeping() {
+        val p = parts()
+        close()
+        container.appScope.launch { saveDraft(p) }
+    }
+    fun discard() {
+        handedOff.set(true)
+        close()
+        container.appScope.launch(kotlinx.coroutines.Dispatchers.IO) { store.delete(draftId) }
     }
     // Back (gesture or button) lands here through the sheet's predictive back handler.
     registerCloser { dismiss() }
@@ -556,44 +646,18 @@ private fun ComposeContent(
     val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { attachCapture(it) }
     val recordVideo = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { attachCapture(it) }
 
-    fun send() {
-        val parts = segments.filter { !it.isEmpty }.map { Triple(it.text.trim(), it.media.toList(), Formatting.forBody(it.styles, it.text)) }
+    val askPublic by container.settings.confirmPublic.collectAsState(false)
+    // Posting: handed to the sender, which waits out the undo window, uploads and posts in the
+    // background with progress on screen (D61), and keeps it as a draft if anything fails.
+    fun send(confirmed: Boolean = false) {
+        if (askPublic && !confirmed) { onKeepOpen(); confirmPublic = true; return }
+        val p = parts().filter { it.text.isNotBlank() || it.media.isNotEmpty() }
+        if (p.isEmpty()) return
+        handedOff.set(true)
         close()
-        nav.showMessage(if (parts.size > 1) "Posting thread…" else if (parts[0].second.isEmpty()) "Posting…" else "Uploading…")
-        // The app scope, so closing the composer or leaving the screen doesn't cancel the post.
         container.appScope.launch {
-            var previous: String? = request.replyTo?.id
-            var first: Post? = null
-            parts.forEachIndexed { i, (body, attachments, styles) ->
-                val result = runCatching {
-                    if (parts.size > 1) nav.showMessage("Posting ${i + 1} of ${parts.size}…")
-                    val ids = attachments.map { a ->
-                        val bytes = MediaPrep.read(context, a.uri, a.mime)
-                        val id = container.repo.uploadMedia(bytes.first, bytes.second)
-                        if (a.alt.isNotBlank()) runCatching { container.repo.setAltText(id, a.alt.trim()) }
-                        id
-                    }
-                    container.repo.createPost(
-                        body, previous, if (i == 0) request.quote?.url() else null, ids, weightedLength(body) > 280,
-                        styles = if (premium) styles else emptyList(),
-                    )
-                }
-                val post = result.getOrElse { e ->
-                    if (e is kotlinx.coroutines.CancellationException) throw e
-                    nav.showMessage(
-                        if (parts.size > 1) "Post ${i + 1} of ${parts.size} couldn't be posted: ${e.message ?: "error"}"
-                        else "Couldn't post: ${e.message ?: "something went wrong"}",
-                    )
-                    return@launch
-                }
-                container.createdPosts.tryEmit(post to previous)
-                if (first == null) first = post
-                previous = post?.id ?: return@forEachIndexed
-            }
-            nav.showMessage(
-                when { parts.size > 1 -> "Thread posted"; request.replyTo != null -> "Reply posted"; request.quote != null -> "Quote posted"; else -> "Posted" },
-                action = first?.let { p -> "View" to { nav.open(PostKey(p.id)) } },
-            )
+            val draft = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { buildDraft(p) }
+            container.sender.enqueue(draft)
         }
     }
 
@@ -607,15 +671,35 @@ private fun ComposeContent(
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { dismiss() }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Filled.Close, "Close") }
+                val replying = request.replyTo != null || request.draft?.replyToId != null
                 Text(
-                    when { segments.size > 1 -> "New thread"; request.replyTo != null -> "Reply"; request.quote != null -> "Quote"; else -> "New post" },
+                    when { segments.size > 1 -> "New thread"; replying -> "Reply"; request.quote != null -> "Quote"; else -> "New post" },
                     style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.weight(1f).padding(start = 4.dp),
                 )
+                // The other drafts, one tap away (this one is kept on the way out).
+                val allDrafts by store.drafts.collectAsState()
+                val others = allDrafts.count { it.id != draftId && !it.sending }
+                if (others > 0) {
+                    TextButton(
+                        onClick = { focusManager.clearFocus(); keyboard?.hide(); showDrafts = true },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("Drafts ($others)") }
+                    Spacer(Modifier.width(4.dp))
+                }
                 Button(onClick = { send() }, enabled = canPost, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(if (segments.size > 1) "Post all" else if (request.replyTo != null) "Reply" else "Post")
+                    Text(if (segments.size > 1) "Post all" else if (replying) "Reply" else "Post")
                 }
             }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list) {
+                // A reply picked up from a draft whose post couldn't be loaded: who it answers, at least.
+                if (request.replyTo == null) request.draft?.replyToHandle?.let { handle ->
+                    item("parent") {
+                        Text(
+                            "Replying to @$handle", style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 6.dp),
+                        )
+                    }
+                }
                 request.replyTo?.let { parent ->
                     item("parent") {
                         Column(Modifier.padding(horizontal = 16.dp)) {
@@ -683,6 +767,28 @@ private fun ComposeContent(
             }
             // Tools for the post being edited: media on the left, its character ring on the right.
             val seg = segments.getOrNull(current) ?: segments.last()
+            // The first draft ever saved: where drafts live.
+            AnimatedVisibility(
+                visible = draftNotice,
+                enter = androidx.compose.animation.expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                exit = androidx.compose.animation.shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Drafts save as you type and stay on this phone. They don't sync to x.com.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { draftNotice = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Got it") }
+                    }
+                }
+            }
             SuggestionStrip(token, suggestions, onPick = { insert ->
                 val t = ComposerText.activeToken(seg.value) ?: return@SuggestionStrip
                 seg.set(ComposerText.complete(seg.value, t, insert))
@@ -758,15 +864,52 @@ private fun ComposeContent(
                 CharacterRing(weightedLength(seg.text), limit, countText)
             }
         }
+        // The drafts list slides in over the editor: still the composer, so Back returns here.
+        AnimatedVisibility(
+            visible = showDrafts,
+            enter = androidx.compose.animation.slideInHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec()) { it / 3 } +
+                fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+            exit = androidx.compose.animation.slideOutHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()) { it / 3 } +
+                fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+        ) {
+            val compose = LocalCompose.current
+            DraftsPanel(
+                exclude = draftId,
+                onPick = { d ->
+                    // What was being written is kept as a draft, then the picked one takes its place.
+                    val p = parts()
+                    container.appScope.launch {
+                        saveDraft(p)
+                        handedOff.set(true)
+                        openDraft(container, compose, d)
+                    }
+                },
+                onClose = { showDrafts = false },
+            )
+        }
     }
 
     if (confirmDiscard) {
         AlertDialog(
             onDismissRequest = { confirmDiscard = false },
-            title = { Text(if (segments.size > 1) "Discard this thread?" else "Discard this post?") },
-            text = { Text("What you've written will be lost.") },
-            confirmButton = { TextButton(onClick = { confirmDiscard = false; close() }) { Text("Discard") } },
+            title = { Text(if (segments.size > 1) "Save this thread?" else "Save this post?") },
+            text = { Text("Keep it in Drafts on this phone to finish later, or discard it.") },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = { confirmDiscard = false; discard() }) { Text("Discard") }
+                    TextButton(onClick = { confirmDiscard = false; closeKeeping() }) { Text("Save draft") }
+                }
+            },
             dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Keep editing") } },
+        )
+    }
+    if (confirmPublic) {
+        AlertDialog(
+            onDismissRequest = { confirmPublic = false },
+            title = { Text("This will be public") },
+            text = { Text("Anyone on X can see ${if (segments.count { !it.isEmpty } > 1) "this thread" else "this post"}, and it can show up in search and on other sites.") },
+            confirmButton = { TextButton(onClick = { confirmPublic = false; send(confirmed = true) }) { Text("Post") } },
+            dismissButton = { TextButton(onClick = { confirmPublic = false }) { Text("Cancel") } },
         )
     }
     altFor?.let { (s, m) ->
