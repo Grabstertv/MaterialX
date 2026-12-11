@@ -2,6 +2,18 @@
 
 User-facing changes only. Newest first.
 
+## 0.4.0 (2026-12-11)
+
+- **Live numbers:** likes, reposts and views of the posts on screen update as they happen, pushed by X the same way x.com does it, instead of the app asking again and again. It stops as soon as you leave the app.
+- **X's own "New" markers:** notifications X counts as unread show a "New" chip, next to the ones you marked unread yourself.
+- **Mark all as read:** the ✓✓ button on Notifications clears MaterialX's unread marks and tells X you've seen everything, so the badge clears on your other devices too.
+- **X theme matches x.com:** colours taken from the site itself: black Follow buttons (white in dark), blue compose button, links and tab underline, and the selected tab in the text colour. Dark is always Lights out, as x.com has dropped Dim.
+- **Twitter, two ways:** pick the last Twitter look (2021–23) or Classic Twitter (2015–20) under Appearance → Twitter. Both keep the navy Dim or Lights out in dark.
+- **Photo carousel:** posts with 3 or more photos show one big photo centred between two narrow ones; the side glimpses are narrower so the photo in focus gets more room.
+- **Unread notifications stay right:** a notification you mark unread is remembered by what it's about, so it stays unread after a refresh and never jumps to a different one. Notifications marked unread before this update are cleared.
+- **Search tabs:** the underline sits under the right tab again.
+- **Unfolded:** the divider handle sits in the gap between the two columns; Back with the drawer open closes the drawer first; status bar icons keep the right colour after folding or unfolding.
+
 ## 0.3.0 (2026-12-10)
 
 - **Explore in Search:** before you search, Search now shows X's Explore tabs (Explore, Trending, News, Sports, Entertainment) with today's news and ranked trends. Tap a trend to see its posts. Pasting a post link into Search opens that post.
