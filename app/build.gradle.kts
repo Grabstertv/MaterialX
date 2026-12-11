@@ -25,7 +25,7 @@ android {
         targetSdk = 37
         // CI passes the tag: -PversionName=0.1.0 -PversionCode=<run number>.
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
-        versionName = (project.findProperty("versionName") as String?) ?: "0.5.0"
+        versionName = (project.findProperty("versionName") as String?) ?: "0.6.0"
     }
 
     signingConfigs {
@@ -50,6 +50,24 @@ android {
             isShrinkResources = true
             signingConfig = signingConfigs.getByName("release").takeIf { it.storeFile != null }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        // Release code (R8, not debuggable) under its own id and the debug key, profileable from
+        // the shell: for frame timing and Baseline Profile runs without touching the real install.
+        create("benchmark") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".benchmark"
+            versionNameSuffix = "-benchmark"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
+        // The same app (same id, so the bench login carries over) without R8: Baseline Profile
+        // rules must be collected with real class names; R8 maps them when release is built.
+        create("baseline") {
+            initWith(getByName("benchmark"))
+            isMinifyEnabled = false
+            isShrinkResources = false
+            versionNameSuffix = "-baseline"
+            matchingFallbacks += "release"
         }
     }
     compileOptions {
@@ -82,6 +100,8 @@ dependencies {
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
+    // Installs the bundled Baseline Profile on sideloaded (GitHub) installs too.
+    implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

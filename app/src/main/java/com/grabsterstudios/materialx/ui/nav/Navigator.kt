@@ -47,10 +47,13 @@ class MediaViewerState {
     /** URL of the item currently shown full-screen; its thumbnail hides while the viewer is up. */
     val currentUrl: String? get() = if (showing) media.getOrNull(index)?.url else null
 
+    // Shown from this very frame (the thumbnail hides as the viewer takes its place), so the
+    // opening never waits a frame for an effect to flip it.
     fun open(items: List<Media>, start: Int) {
         media = items
         index = start
         isOpen = true
+        showing = true
     }
 
     fun close() {

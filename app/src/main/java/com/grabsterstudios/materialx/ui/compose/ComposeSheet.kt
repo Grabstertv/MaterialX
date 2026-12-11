@@ -40,6 +40,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FormatBold
 import androidx.compose.material.icons.filled.FormatItalic
 import androidx.compose.material.icons.filled.PlayArrow
@@ -126,26 +127,37 @@ import kotlinx.coroutines.launch
 /** What the composer is for: a new post, a reply to [replyTo], or a quote of [quote]. */
 data class ComposeRequest(val replyTo: Post? = null, val quote: Post? = null)
 
+/**
+ * The button the composer opens from, as it looks: window [bounds], [color] / [contentColor]
+ * (null = the compose button's own), its [icon] and corner radius ([cornerPx], null = 16dp).
+ * The panel starts as an exact copy of it, so the tap visibly turns into the composer.
+ */
+data class ComposeSource(
+    val bounds: androidx.compose.ui.geometry.Rect,
+    val color: androidx.compose.ui.graphics.Color? = null,
+    val contentColor: androidx.compose.ui.graphics.Color? = null,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Filled.Edit,
+    val cornerPx: Float? = null,
+)
+
 @Stable
 class ComposeController {
     var request by mutableStateOf<ComposeRequest?>(null)
         private set
 
-    /** Window bounds of the button the composer grows out of; null = low centre. */
-    var origin: androidx.compose.ui.geometry.Rect? = null
+    /** The button the composer grows out of (and shrinks back into); null = low centre. */
+    var source: ComposeSource? = null
         private set
 
-    /** Opens from a button's [from] centre (a small round origin around it). */
-    fun open(request: ComposeRequest = ComposeRequest(), from: Offset? = null) {
-        origin = from?.let { androidx.compose.ui.geometry.Rect(it, 24f * 2.75f) }
+    /** Opens out of [source], the button that was tapped (its bounds, colours and icon). */
+    fun open(request: ComposeRequest = ComposeRequest(), source: ComposeSource? = null) {
+        this.source = source
         this.request = request
     }
 
-    /** Opens from a button's whole [bounds] (the compose FAB), so it morphs out of that shape. */
-    fun openFrom(bounds: androidx.compose.ui.geometry.Rect?, request: ComposeRequest = ComposeRequest()) {
-        origin = bounds
-        this.request = request
-    }
+    /** Opens from the compose button's [bounds], so it morphs out of that shape. */
+    fun openFrom(bounds: androidx.compose.ui.geometry.Rect?, request: ComposeRequest = ComposeRequest()) =
+        open(request, bounds?.let { ComposeSource(it) })
 
     fun close() { request = null }
 
@@ -209,27 +221,33 @@ private class Segment {
 fun ComposeSheet(controller: ComposeController) {
     val request = controller.request
     val motion = MaterialTheme.motionScheme
-    // 0 = folded into its button, 1 = full screen. A container transform: the panel's bounds and
-    // corners morph from the button to the screen on the spatial spring, while its colour turns
-    // from the button's to the surface and the content fades in on the same spring, so nothing
-    // finishes early and nothing stops short.
+    // 0 = folded into its button, 1 = full screen. A container transform (D54): the panel starts
+    // as an exact copy of the button that was tapped (bounds, corners, colour, icon) and grows to
+    // the screen on the spatial spring. Inside it's a fade-through: the button's icon is gone in
+    // the first quarter, then the composer, laid out full size and scaled to the panel's width,
+    // fades in. Closing runs the same backwards into the button.
     val progress = remember { Animatable(0f) }
     // Predictive back: 0..1 while a back gesture is in progress.
-    val back = remember { Animatable(0f) }
+    val back = com.grabsterstudios.materialx.ui.common.rememberGestureProgress()
     var present by remember { mutableStateOf(false) }
     var arrived by remember { mutableStateOf(false) }
+    // The composer itself joins from the second frame: the first one only has to draw the
+    // button copy, so the morph starts on time instead of after a long first frame.
+    var contentOn by remember { mutableStateOf(false) }
     val closer = remember { arrayOfNulls<() -> Unit>(1) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(request) {
         if (request != null) {
             present = true
-            back.snapTo(0f)
+            back.snap(0f)
+            launch { androidx.compose.runtime.withFrameNanos { }; contentOn = true }
             launch { snapshotFlow { progress.value >= 0.7f }.collect { if (it) arrived = true } }
             progress.animateTo(1f, motion.defaultSpatialSpec())
         } else if (present) {
             arrived = false
             progress.animateTo(0f, motion.defaultSpatialSpec())
             present = false
+            contentOn = false
         }
     }
     // Back while open always lands here (never falls through and closes the app): with the
@@ -241,10 +259,10 @@ fun ComposeSheet(controller: ComposeController) {
     val focus = LocalFocusManager.current
     GestureBackHandler(
         enabled = request != null,
-        onProgress = { p -> if (!imeNow) scope.launch { back.snapTo(p) } },
-        onCancel = { scope.launch { back.animateTo(0f, motion.fastSpatialSpec()) } },
+        onProgress = { p -> if (!imeNow) back.follow(p) },
+        onCancel = { back.animateTo(0f, motion.fastSpatialSpec()) },
         onBack = {
-            if (imeNow) { focus.clearFocus(); keyboard?.hide(); scope.launch { back.snapTo(0f) } }
+            if (imeNow) { focus.clearFocus(); keyboard?.hide(); back.snap(0f) }
             else closer[0]?.invoke() ?: controller.close()
         },
     )
@@ -259,17 +277,24 @@ fun ComposeSheet(controller: ComposeController) {
     val colors = MaterialTheme.colorScheme
     val fabCorner = with(density) { 16.dp.toPx() }
     val edge = with(density) { 24.dp.toPx() }
+    val ink = com.grabsterstudios.materialx.designsystem.LocalBrandInk.current
+    val source = controller.source
+    val sourceColor = source?.color ?: ink?.fab ?: colors.primaryContainer
+    val sourceContent = source?.contentColor ?: ink?.onFab ?: colors.onPrimaryContainer
+    val full = Rect(0f, 0f, window.width.toFloat(), window.height.toFloat())
+    val from = source?.bounds ?: Rect(Offset(full.center.x, full.height * 0.85f), 66f)
+    val fromCorner = minOf(source?.cornerPx ?: fabCorner, from.minDimension / 2)
+    // The panel's bounds at progress p: the button's at 0, the window's at 1.
+    fun panel(p: Float) = Rect(
+        lerp(from.left, full.left, p), lerp(from.top, full.top, p),
+        lerp(from.right, full.right, p), lerp(from.bottom, full.bottom, p),
+    )
     Box(
         Modifier.fillMaxSize().zIndex(10f).graphicsLayer {
-            val full = Rect(0f, 0f, window.width.toFloat(), window.height.toFloat())
-            val from = controller.origin ?: Rect(Offset(full.center.x, full.height * 0.85f), 66f)
             val p = progress.value.coerceIn(0f, 1f)
             val b = back.value
-            val r = Rect(
-                lerp(from.left, full.left, p), lerp(from.top, full.top, p),
-                lerp(from.right, full.right, p), lerp(from.bottom, full.bottom, p),
-            )
-            val corner = lerp(minOf(fabCorner, from.minDimension / 2), 0f, p) + b * 2 * fabCorner
+            val r = panel(p)
+            val corner = lerp(fromCorner, 0f, p) + b * 2 * fabCorner
             shape = object : Shape {
                 override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density) =
                     Outline.Rounded(RoundRect(r, CornerRadius(corner)))
@@ -281,15 +306,41 @@ fun ComposeSheet(controller: ComposeController) {
             translationX = b * edge
         },
     ) {
-        val fill = lerp(colors.primaryContainer, colors.surface, (progress.value / 0.6f).coerceIn(0f, 1f))
-        Box(Modifier.fillMaxSize().drawBehind { drawRect(fill) })
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = ((progress.value - 0.2f) / 0.4f).coerceIn(0f, 1f) }) {
-            ComposeContent(
+        // Every per-frame value is read in draw/layer lambdas, so the morph never recomposes.
+        val surface = colors.surface
+        Box(Modifier.fillMaxSize().drawBehind {
+            drawRect(lerp(sourceColor, surface, com.grabsterstudios.materialx.designsystem.Motion.window(progress.value, 0f, 0.6f)))
+        })
+        // The button's icon, centred in the panel, gone in the first quarter.
+        Box(
+            Modifier.fillMaxSize().graphicsLayer {
+                val p = progress.value.coerceIn(0f, 1f)
+                alpha = 1f - com.grabsterstudios.materialx.designsystem.Motion.window(p, 0f, 0.25f)
+                val r = panel(p)
+                translationX = r.center.x - size.width / 2
+                translationY = r.center.y - size.height / 2
+            },
+            contentAlignment = Alignment.Center,
+        ) { Icon(source?.icon ?: Icons.Filled.Edit, null, tint = sourceContent) }
+        // The composer: full-size layout scaled to the panel's width from its top-left corner (a
+        // window cut out of the full screen showed whatever happened to sit under the button).
+        Box(
+            Modifier.fillMaxSize().graphicsLayer {
+                val p = progress.value.coerceIn(0f, 1f)
+                alpha = com.grabsterstudios.materialx.designsystem.Motion.window(p, 0.25f, 0.7f)
+                val r = panel(p)
+                val s = if (full.width > 0f) r.width / full.width else 1f
+                transformOrigin = TransformOrigin(0f, 0f)
+                scaleX = s; scaleY = s
+                translationX = r.left; translationY = r.top
+            },
+        ) {
+            if (contentOn) ComposeContent(
                 request = active,
                 arrived = arrived,
                 onClosed = { controller.close() },
                 registerCloser = { closer[0] = it },
-                onKeepOpen = { scope.launch { back.animateTo(0f, motion.fastSpatialSpec()) } },
+                onKeepOpen = { back.animateTo(0f, motion.fastSpatialSpec()) },
             )
         }
     }

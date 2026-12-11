@@ -1,11 +1,9 @@
 package com.grabsterstudios.materialx.ui.shell
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.graphicsLayer
 import com.grabsterstudios.materialx.ui.common.GestureBackHandler
-import kotlinx.coroutines.launch
+import com.grabsterstudios.materialx.designsystem.Motion
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -122,21 +120,20 @@ private class TwoPaneScene<T : Any>(
             // Predictive back: opening or closing a detail isn't a scene change, so NavDisplay's own
             // predictive animation never runs here. The detail column follows the gesture instead
             // (drifts toward the edge and fades), and pops when released.
-            val back = remember { Animatable(0f) }
-            val scope = rememberCoroutineScope()
-            LaunchedEffect(detail?.contentKey) { if (detail == null || back.value != 0f) back.snapTo(0f) }
+            val back = com.grabsterstudios.materialx.ui.common.rememberGestureProgress()
+            LaunchedEffect(detail?.contentKey) { if (detail == null || back.value != 0f) back.snap(0f) }
             GestureBackHandler(
                 enabled = open,
                 overlay = false,
-                onProgress = { p -> scope.launch { back.snapTo(p) } },
-                onCancel = { scope.launch { back.animateTo(0f, motion.fastSpatialSpec()) } },
+                onProgress = back::follow,
+                onCancel = { back.animateTo(0f, motion.fastSpatialSpec()) },
                 onBack = onBack,
             )
             val single = depth <= 1
             AnimatedVisibility(
                 visible = open,
-                enter = slideInHorizontally(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
-                exit = slideOutHorizontally(motion.defaultSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()),
+                enter = slideInHorizontally(motion.defaultSpatialSpec()) { it } + Motion.fadeThroughIn(delay = 0),
+                exit = slideOutHorizontally(motion.defaultSpatialSpec()) { it } + fadeOut(Motion.fadeInSpec(delay = 0)),
                 modifier = Modifier.align(Alignment.TopEnd).width(full - full * split.fraction - PANE_GUTTER / 2).fillMaxHeight()
                     .graphicsLayer {
                         val b = back.value
@@ -155,8 +152,8 @@ private class TwoPaneScene<T : Any>(
                             // Push: in from the right. Pop (back to an earlier detail): in from the left.
                             val pop = targetState.second < initialState.second
                             val inFrom = if (pop) -1 else 1
-                            (slideInHorizontally(motion.defaultSpatialSpec()) { inFrom * it / 4 } + fadeIn(motion.defaultEffectsSpec())) togetherWith
-                                (slideOutHorizontally(motion.defaultSpatialSpec()) { -inFrom * it / 8 } + fadeOut(motion.fastEffectsSpec()))
+                            (slideInHorizontally(motion.defaultSpatialSpec()) { inFrom * it / 4 } + Motion.fadeThroughIn()) togetherWith
+                                (slideOutHorizontally(motion.defaultSpatialSpec()) { -inFrom * it / 8 } + Motion.fadeThroughOut())
                         },
                         label = "detail",
                     ) { (entry, _) -> entry.Content() }

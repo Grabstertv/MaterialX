@@ -87,7 +87,11 @@ private fun LicenseCard(l: License) {
             Text(l.license, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
             if (text != null) {
                 TextButton(onClick = { open = !open }, modifier = Modifier.padding(top = 4.dp)) { Text(if (open) "Hide licence" else "Show licence") }
-                AnimatedVisibility(open) {
+                AnimatedVisibility(
+                    open,
+                    enter = androidx.compose.animation.expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + androidx.compose.animation.fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                    exit = androidx.compose.animation.shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + androidx.compose.animation.fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+                ) {
                     Text(text, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), modifier = Modifier.padding(top = 8.dp))
                 }
             }

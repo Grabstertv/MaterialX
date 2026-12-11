@@ -170,7 +170,7 @@ private fun ProfileContent(user: User, isRoot: Boolean) {
             }
             item("tabs") { ProfileTabs(tab, selectTab) }
         }
-        AnimatedVisibility(pinned, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(pinned, enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()), exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())) {
             Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column {
                     TopAppBar(

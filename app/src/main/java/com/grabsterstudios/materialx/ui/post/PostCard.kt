@@ -14,6 +14,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import com.grabsterstudios.materialx.ui.common.compactCount
 import com.grabsterstudios.materialx.ui.nav.sharedPost
+import com.grabsterstudios.materialx.ui.nav.sharedPostContent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -114,6 +115,7 @@ fun PostCard(
         val reposted = post.repostOf != null
         Column(
             Modifier
+                .sharedPostContent(shown.id)
                 // Reposts carry a tertiary edge so they read differently from originals at a glance.
                 .then(if (reposted) Modifier.drawBehind {
                     val w = 4.dp.toPx()

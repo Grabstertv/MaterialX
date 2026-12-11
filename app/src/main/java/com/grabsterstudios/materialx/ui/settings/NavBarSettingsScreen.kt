@@ -111,7 +111,7 @@ fun NavBarSettingsScreen(onBack: () -> Unit) {
             item("inbar") { GroupLabel("In the bar · ${order.size} of ${Tab.MAX_TABS}") }
             itemsIndexed(order, key = { _, t -> "in-${t.name}" }) { i, t ->
                 val isDragged = dragging == t
-                val elevation by animateDpAsState(if (isDragged) 8.dp else 0.dp, label = "lift")
+                val elevation by animateDpAsState(if (isDragged) 8.dp else 0.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "lift")
                 val position = position(i, order.size)
                 Surface(
                     color = if (isDragged) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,

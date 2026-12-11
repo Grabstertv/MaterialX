@@ -115,7 +115,7 @@ fun LoginScreen(onLoggedIn: (XSession) -> Unit, onCancel: (() -> Unit)? = null) 
                     }
                 },
             )
-            AnimatedVisibility(loading, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.Center)) {
+            AnimatedVisibility(loading, enter = fadeIn(androidx.compose.material3.MaterialTheme.motionScheme.defaultEffectsSpec()), exit = fadeOut(androidx.compose.material3.MaterialTheme.motionScheme.fastEffectsSpec()), modifier = Modifier.align(Alignment.Center)) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) { ContainedLoadingIndicator() }
             }
         }

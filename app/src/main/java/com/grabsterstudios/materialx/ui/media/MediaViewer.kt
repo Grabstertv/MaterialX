@@ -64,6 +64,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -137,7 +139,10 @@ private const val SPINNER_DELAY_MS = 250L
 fun MediaViewer(state: MediaViewerState) {
     val progress = remember { Animatable(0f) }
     val dragY = remember { Animatable(0f) }
-    var back by remember { mutableFloatStateOf(0f) }
+    // Predictive back, written straight from the gesture (no coroutine per event).
+    val backGesture = com.grabsterstudios.materialx.ui.common.rememberGestureProgress()
+    // A fling that closed the viewer: its speed carries into the closing animation.
+    val flingClose = remember { floatArrayOf(0f) }
     val chrome = remember { mutableStateOf(true) }
     var zoomed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -149,21 +154,22 @@ fun MediaViewer(state: MediaViewerState) {
             state.showing = true
             chrome.value = true
             zoomed = false
-            dragY.snapTo(0f); back = 0f
+            dragY.snapTo(0f); backGesture.snap(0f)
             progress.snapTo(0f)
             progress.animateTo(1f, spatial)
         } else if (state.showing) {
             chrome.value = false
-            progress.animateTo(0f, spatial)
+            val v = flingClose[0]; flingClose[0] = 0f
+            progress.animateTo(0f, spatial, initialVelocity = v)
             state.showing = false
-            dragY.snapTo(0f); back = 0f
+            dragY.snapTo(0f); backGesture.snap(0f)
         }
     }
 
     ViewerBackHandler(
         enabled = state.isOpen,
-        onProgress = { back = it },
-        onCancel = { scope.launch { Animatable(back).animateTo(0f, spatial) { back = value } } },
+        onProgress = backGesture::follow,
+        onCancel = { backGesture.animateTo(0f, spatial) },
         onBack = { state.close() },
     )
 
@@ -179,39 +185,45 @@ fun MediaViewer(state: MediaViewerState) {
         val window = Rect(0f, 0f, w, h)
         val thumb = state.thumbBounds[current.url]?.takeIf { it.width > 0f && it.overlaps(window) }
 
-        val p = progress.value
-        val dragFrac = (abs(dragY.value) / h).coerceIn(0f, 1f)
+        // Everything that changes per frame is worked out inside the draw and layer lambdas below,
+        // so the morph and drags never recompose the viewer.
+        fun p() = progress.value
+        fun back() = backGesture.value
+        fun dragFrac() = (abs(dragY.value) / h).coerceIn(0f, 1f)
         // Where the item rests while open: shrinks a little as it's dragged or a back swipe pulls it.
-        val holdScale = 1f - dragFrac * 0.45f - back * 0.12f
-        val backdrop = (p * (1f - dragFrac * 1.8f) * (1f - back * 0.5f)).coerceIn(0f, 1f)
+        fun holdScale() = 1f - dragFrac() * 0.45f - back() * 0.12f
+        fun backdrop() = (p() * (1f - dragFrac() * 1.8f) * (1f - back() * 0.5f)).coerceIn(0f, 1f)
 
         val sThumb = thumb?.let { max(it.width / fit.width, it.height / fit.height) } ?: 0.85f
-        val scale = lerp(sThumb, holdScale, p)
-        val tx = thumb?.let { lerp(it.center.x - w / 2, 0f, p) } ?: 0f
-        val ty = lerp(thumb?.let { it.center.y - h / 2 } ?: 0f, dragY.value, p)
+        fun scale() = lerp(sThumb, holdScale(), p())
+        fun tx() = thumb?.let { lerp(it.center.x - w / 2, 0f, p()) } ?: 0f
+        fun ty() = lerp(thumb?.let { it.center.y - h / 2 } ?: 0f, dragY.value, p())
         // Visible region in the layer's own (unscaled) space: the thumbnail's box at p=0, everything at p=1.
-        val clipW = thumb?.let { lerp(it.width / sThumb, w, p) } ?: w
-        val clipH = thumb?.let { lerp(it.height / sThumb, h, p) } ?: h
-        val corner = thumb?.let { lerp(thumbCorner / sThumb, 0f, p) } ?: 0f
-        val contentAlpha = if (thumb == null) p else 1f
+        fun clipW() = thumb?.let { lerp(it.width / sThumb, w, p()) } ?: w
+        fun clipH() = thumb?.let { lerp(it.height / sThumb, h, p()) } ?: h
+        fun corner() = thumb?.let { lerp(thumbCorner / sThumb, 0f, p()) } ?: 0f
+        fun contentAlpha() = if (thumb == null) p() else 1f
 
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = backdrop)))
+        Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black.copy(alpha = backdrop())) })
 
         val pager = rememberPagerState(initialPage = state.index) { state.media.size }
         LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { state.index = it; zoomed = false } }
         val threshold = with(density) { 120.dp.toPx() }
-        val open = state.isOpen && p > 0.98f
+        val open by remember(state) { derivedStateOf { state.isOpen && progress.value > 0.98f } }
 
         Box(
             Modifier.fillMaxSize()
                 .graphicsLayer {
-                    scaleX = scale; scaleY = scale
-                    translationX = tx; translationY = ty
-                    alpha = contentAlpha
+                    val s = scale()
+                    scaleX = s; scaleY = s
+                    translationX = tx(); translationY = ty()
+                    alpha = contentAlpha()
                 }
                 .drawWithContent {
-                    if (p >= 0.999f && corner == 0f) drawContent()
+                    val corner = corner()
+                    if (p() >= 0.999f && corner == 0f) drawContent()
                     else {
+                        val clipW = clipW(); val clipH = clipH()
                         val l = (w - clipW) / 2; val t = (h - clipH) / 2
                         val path = Path().apply { addRoundRect(RoundRect(Rect(l, t, l + clipW, t + clipH), CornerRadius(corner))) }
                         clipPath(path) { this@drawWithContent.drawContent() }
@@ -222,8 +234,12 @@ fun MediaViewer(state: MediaViewerState) {
                     Orientation.Vertical,
                     enabled = open && !zoomed,
                     onDragStopped = { v ->
-                        if (abs(dragY.value) > threshold || abs(v) > 2500f) state.close()
-                        else dragY.animateTo(0f, spatial)
+                        // The finger's speed carries on: into the close (as progress per second
+                        // toward the thumbnail) or into the spring back to the middle.
+                        if (abs(dragY.value) > threshold || abs(v) > 2500f) {
+                            flingClose[0] = -(abs(v) / h).coerceAtMost(6f)
+                            state.close()
+                        } else dragY.animateTo(0f, spatial, initialVelocity = v)
                     },
                 ),
         ) {
@@ -247,14 +263,15 @@ fun MediaViewer(state: MediaViewerState) {
         // Controls: a top bar (close, position, download) and the alt text, faded with the backdrop.
         AnimatedVisibility(
             chrome.value && open,
-            enter = fadeIn() + slideInVertically { -it / 2 }, exit = fadeOut() + slideOutVertically { -it / 2 },
+            enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) + slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { -it / 2 },
+            exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { -it / 2 },
         ) {
             TopBar(state, current, pager.currentPage, snackbar)
         }
         current.altText?.takeIf { it.isNotBlank() && current.type == MediaType.Photo }?.let { alt ->
             AnimatedVisibility(
                 chrome.value && open,
-                enter = fadeIn(), exit = fadeOut(),
+                enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()), exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
                 // Three lines over the photo; tap for the whole description.
@@ -524,7 +541,7 @@ private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) 
                 Modifier.size(64.dp).semantics { contentDescription = "Loading video" },
             )
         }
-        AnimatedVisibility(seekPill != null, enter = fadeIn() + scaleIn(initialScale = 0.8f), exit = fadeOut() + scaleOut(), modifier = Modifier.align(Alignment.Center)) {
+        AnimatedVisibility(seekPill != null, enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(), initialScale = 0.8f), exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleOut(MaterialTheme.motionScheme.fastSpatialSpec(), targetScale = 0.8f), modifier = Modifier.align(Alignment.Center)) {
             Surface(color = Color.Black.copy(alpha = 0.55f), contentColor = Color.White, shape = RoundedCornerShape(50)) {
                 Text(seekPill.orEmpty(), style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
             }
@@ -532,7 +549,8 @@ private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) 
         if (!gif) {
             AnimatedVisibility(
                 chrome.value && active,
-                enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 },
+                enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) + slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it / 2 },
+                exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it / 2 },
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
                 Column(
