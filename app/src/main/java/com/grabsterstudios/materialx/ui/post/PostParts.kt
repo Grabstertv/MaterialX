@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -343,8 +344,11 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
     // The repost choice floats above the button in a popup: the row itself never reflows.
     val repostMenu = remember { androidx.compose.animation.core.MutableTransitionState(false) }
     // Where Reply / Repost sit, so the composer can grow out of the button that opened it.
-    val replyAt = remember { arrayOfNulls<androidx.compose.ui.geometry.Offset>(1) }
-    val repostAt = remember { arrayOfNulls<androidx.compose.ui.geometry.Offset>(1) }
+    val replyAt = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
+    val repostAt = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
+    val pill = LocalActionPillColor.current ?: scheme.surfaceContainerHighest
+    fun source(at: androidx.compose.ui.geometry.Rect?, color: Color, content: Color, icon: ImageVector) =
+        at?.let { com.grabsterstudios.materialx.ui.compose.ComposeSource(it, color, content, icon, cornerPx = it.height / 2) }
     LaunchedEffect(repostMenu.targetState) { if (repostMenu.targetState) { kotlinx.coroutines.delay(4000); repostMenu.targetState = false } }
     val collapse: () -> Unit = { repostMenu.targetState = false }
 
@@ -352,9 +356,15 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
         ActionToggle(
             Icons.Outlined.ChatBubbleOutline, Icons.Outlined.ChatBubbleOutline, post.replyCount, false,
             scheme.primaryContainer, scheme.onPrimaryContainer, large, "Reply",
-            Modifier.weight(1f).onGloballyPositioned { replyAt[0] = it.boundsInWindow().center },
-        ) { collapse(); compose.open(com.grabsterstudios.materialx.ui.compose.ComposeRequest(replyTo = post), from = replyAt[0]) }
-        Box(Modifier.weight(1f).onGloballyPositioned { repostAt[0] = it.boundsInWindow().center }) {
+            Modifier.weight(1f).onGloballyPositioned { replyAt[0] = it.boundsInWindow() },
+        ) {
+            collapse()
+            compose.open(
+                com.grabsterstudios.materialx.ui.compose.ComposeRequest(replyTo = post),
+                source(replyAt[0], pill, scheme.onSurfaceVariant, Icons.Outlined.ChatBubbleOutline),
+            )
+        }
+        Box(Modifier.weight(1f).onGloballyPositioned { repostAt[0] = it.boundsInWindow() }) {
             ActionToggle(
                 Icons.Filled.Repeat, Icons.Filled.Repeat, s.repostCount, s.reposted || repostMenu.targetState,
                 scheme.secondaryContainer, scheme.onSecondaryContainer, large, "Repost", Modifier.fillMaxWidth(),
@@ -365,7 +375,10 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
                     haptics.performHapticFeedback(if (s.reposted) HapticFeedbackType.ToggleOff else HapticFeedbackType.Confirm)
                     interactions.toggleRepost(post); collapse()
                 },
-                onQuote = { collapse(); compose.open(com.grabsterstudios.materialx.ui.compose.ComposeRequest(quote = post), from = repostAt[0]) },
+                onQuote = { collapse(); compose.open(
+                        com.grabsterstudios.materialx.ui.compose.ComposeRequest(quote = post),
+                        source(repostAt[0], scheme.secondaryContainer, scheme.onSecondaryContainer, Icons.Outlined.FormatQuote),
+                    ) },
                 onDismiss = collapse,
             )
         }
@@ -490,8 +503,12 @@ private fun ActionToggle(
         onCheckedChange = {
             haptics.performHapticFeedback(if (checked) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
             if (!checked && pulse) {
-                scope.launch { pop.snapTo(0.55f); pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.35f, stiffness = 500f)) }
-                scope.launch { ring.snapTo(0f); ring.animateTo(1f, tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing)); ring.snapTo(0f) }
+                // A quick dip (never an instant jump) then a bouncy spring back past full size.
+                scope.launch {
+                    pop.animateTo(0.6f, tween(70, easing = com.grabsterstudios.materialx.designsystem.Motion.EmphasizedAccelerate))
+                    pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.35f, stiffness = 500f))
+                }
+                scope.launch { ring.snapTo(0f); ring.animateTo(1f, tween(420, easing = com.grabsterstudios.materialx.designsystem.Motion.EmphasizedDecelerate)); ring.snapTo(0f) }
             }
             onClick()
         },
@@ -516,8 +533,8 @@ private fun ActionToggle(
         if (count >= 0) {
             androidx.compose.animation.AnimatedVisibility(
                 showCount,
-                enter = fadeIn() + androidx.compose.animation.expandHorizontally(),
-                exit = fadeOut() + androidx.compose.animation.shrinkHorizontally(),
+                enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) + androidx.compose.animation.expandHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()),
+                exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + androidx.compose.animation.shrinkHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()),
             ) { Row { Count(count) } }
         }
     }
@@ -525,12 +542,17 @@ private fun ActionToggle(
 
 @Composable
 private fun RowScope.Count(count: Long) {
+    val motion = MaterialTheme.motionScheme
     AnimatedContent(
         targetState = count,
         transitionSpec = {
             val up = targetState > initialState
-            slideInVertically { if (up) it else -it } togetherWith slideOutVertically { if (up) -it else it }
+            val spatial = motion.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+            (slideInVertically(spatial) { if (up) it else -it } + fadeIn(motion.fastEffectsSpec())) togetherWith
+                (slideOutVertically(spatial) { if (up) -it else it } + fadeOut(motion.fastEffectsSpec()))
         },
+        // Numbers roll inside their own line instead of sliding over the icon and the row.
+        modifier = Modifier.clipToBounds(),
         label = "count",
     ) { c ->
         Text(

@@ -250,7 +250,11 @@ fun ProfileSlopAlert(user: User, modifier: Modifier = Modifier) {
         suspect != null -> Triple(Tone.Amber, "@${user.handle} may be an amplifier", "It recently reposted or quoted a known slop factory.")
         else -> return
     }
-    AnimatedVisibility(!dismissed, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+    AnimatedVisibility(
+        !dismissed,
+        enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+        exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+    ) {
         Surface(
             color = tone.color().copy(alpha = 0.12f), shape = RoundedCornerShape(24.dp),
             modifier = modifier.fillMaxWidth(),

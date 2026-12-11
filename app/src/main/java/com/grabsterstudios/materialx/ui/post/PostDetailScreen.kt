@@ -66,6 +66,7 @@ import com.grabsterstudios.materialx.ui.nav.LocalBottomInset
 import com.grabsterstudios.materialx.ui.nav.LocalNavigator
 import com.grabsterstudios.materialx.ui.nav.PostKey
 import com.grabsterstudios.materialx.ui.nav.sharedPost
+import com.grabsterstudios.materialx.ui.nav.sharedPostContent
 import com.grabsterstudios.materialx.ui.timeline.rememberTimeline
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -116,6 +117,12 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
         }
     })
     var showEarlier by rememberSaveable(id) { mutableStateOf(false) }
+    // The page's first frames only build the top bar and the post itself, so the morph out of
+    // the card starts on time; the replies section joins two frames later, while the page is
+    // still fading in (D54).
+    // Saved, so coming back to the page restores its scroll position with every item there.
+    var settled by rememberSaveable(id) { mutableStateOf(false) }
+    LaunchedEffect(id) { if (!settled) { repeat(2) { androidx.compose.runtime.withFrameNanos { } }; settled = true } }
     val list = rememberLazyListState()
     val scroll = TopAppBarDefaults.pinnedScrollBehavior()
 
@@ -233,7 +240,7 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
                     }
                 }
                 if (heroVisible) item("hero") { HeroPost(focal, connected = shownAncestors.isNotEmpty()) }
-                item("replies-header") {
+                if (settled) item("replies-header") {
                     Column(Modifier.padding(top = if (heroVisible) 8.dp else 4.dp)) {
                         Row(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Replies", style = MaterialTheme.typography.titleLargeEmphasized)
@@ -268,7 +275,7 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
                         }
                     }
                 }
-                if (replies.isEmpty() && !s.appending && !s.initialLoading && s.error == null) {
+                if (settled && replies.isEmpty() && !s.appending && !s.initialLoading && s.error == null) {
                     item("no-replies") {
                         Text(
                             if (focal.replyLimit != null) "No replies here yet." else "No replies yet.", color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -276,7 +283,7 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
                         )
                     }
                 }
-                itemsIndexed(replies, key = { _, r -> r.first }) { i, (_, posts) ->
+                if (settled) itemsIndexed(replies, key = { _, r -> r.first }) { i, (_, posts) ->
                     Sheet(
                         Modifier.padding(top = if (i == 0) 8.dp else 0.dp).animateItem(),
                         top = i == 0, bottom = i == replies.lastIndex,
@@ -289,7 +296,8 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
                         }
                     }
                 }
-                if (s.appending || s.initialLoading) item("append") { Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { LoadingIndicator() } }
+                if (!settled) Unit
+                else if (s.appending || s.initialLoading) item("append") { Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { LoadingIndicator() } }
                 else if (s.error != null) item("append-error") {
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(if (focalIndex < 0) "Replies couldn't load. ${s.error}" else s.error!!, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -337,6 +345,7 @@ private fun ReplyRow(post: Post, lineTop: Boolean, lineBottom: Boolean, placemen
     Row(
         Modifier.fillMaxWidth()
             .sharedPost(post.id)
+            .sharedPostContent(post.id)
             .clickable { nav.open(PostKey(post.id)) }
             .drawBehind {
                 val x = (ROW_START + indent + AVATAR / 2).toPx()
@@ -407,7 +416,7 @@ private fun HeroPost(post: Post, connected: Boolean) {
         modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (connected) 2.dp else 4.dp).sharedPost(post.id),
     ) {
         androidx.compose.runtime.CompositionLocalProvider(LocalActionPillColor provides MaterialTheme.colorScheme.surfaceBright) {
-        Column(Modifier.padding(vertical = 18.dp)) {
+        Column(Modifier.sharedPostContent(post.id).padding(vertical = 18.dp)) {
             PostHeader(post, Modifier.padding(start = 18.dp, end = 4.dp), avatar = 52.dp)
             PostBody(post, Modifier.padding(horizontal = 18.dp), large = true)
             FlowRow(

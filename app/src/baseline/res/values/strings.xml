@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Release code under its own id for frame timing: tell it apart on the phone. -->
+    <string name="app_name">MaterialX (bench)</string>
+</resources>

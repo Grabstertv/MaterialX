@@ -2,6 +2,16 @@
 
 User-facing changes only. Newest first.
 
+## 0.6.0 (2026-12-11)
+
+- **Opening a post is one clean motion:** the card grows into the post page without the doubled text or the see-through page in between, and closes back into the card the same way. The page starts moving as soon as you tap.
+- **Pages and tabs fade through:** the old screen is gone before the new one fades in, so two screens never show through each other.
+- **The composer grows out of the button you tapped:** the compose button, Reply or Quote turns into the composer, keeping its colour and icon for the first moment, instead of a window opening over it.
+- **Back gestures follow your finger from the first frame,** and a cancelled swipe settles back smoothly.
+- **Photos and videos:** a flick to close keeps its speed all the way back to the thumbnail.
+- **Smaller touches:** the like pop dips and springs instead of jumping, and counts roll within their button.
+- **Faster first animations:** the app now ships with a Baseline Profile, so screens and transitions run precompiled from the first launch.
+
 ## 0.5.0 (2026-12-11)
 
 - **Videos load more reliably:** they play the size that fits your screen instead of X's largest file, ride out a dropped connection instead of failing, and switch to X's other stream if one breaks. Played videos are kept for a while, so replaying and seeking back are instant. A loading indicator shows while a video buffers.

@@ -89,11 +89,12 @@ What's already in the app, and what's coming next. Each step ships as its own re
 - [x] Open x.com and twitter.com links in MaterialX
 - [x] The new posts button scrolls up quickly, with a touch of motion blur
 
-### Next: smoother motion
-- [ ] Every animation reviewed: smooth starts and landings, Material 3 Expressive springs
-- [ ] Faster first launch and first animations
+### ✅ 0.6.0: smoother motion
+- [x] Every animation reviewed: smooth starts and landings, Material 3 Expressive springs
+- [x] Posts, pages, tabs and the composer morph and fade through cleanly
+- [x] Faster first launch and first animations (Baseline Profile)
 
-### Drafts, scheduling and more posting options
+### Next: drafts, scheduling and more posting options
 - [ ] Drafts for single posts and long threads, saved as you type
 - [ ] Post templates you can reuse
 - [ ] "This will be public" check before posting, and a check before deleting a draft

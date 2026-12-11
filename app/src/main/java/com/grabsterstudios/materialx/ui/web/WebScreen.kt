@@ -234,7 +234,7 @@ fun WebScreen(key: WebKey) {
 
     val surface = MaterialTheme.colorScheme.surface
     val isChat = key.url.contains("/i/chat") || key.url.contains("/messages")
-    val bg by animateColorAsState(if (isChat) surface else pageBg ?: surface, label = "pageBg")
+    val bg by animateColorAsState(if (isChat) surface else pageBg ?: surface, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "pageBg")
     val onBg = if (bg.luminance() < 0.5f) Color.White else Color.Black
     // Chat on a tab root: the WebView runs full height and XChat pads its own list (D34). Inside a
     // conversation the shell hides its toolbar so X's message box sits at the bottom.

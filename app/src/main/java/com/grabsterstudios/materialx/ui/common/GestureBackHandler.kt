@@ -6,6 +6,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventHandler
@@ -69,22 +70,21 @@ fun PredictiveBackPage(
     onBack: () -> Unit,
     content: @androidx.compose.runtime.Composable () -> Unit,
 ) {
-    val progress = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val progress = rememberGestureProgress()
     val motion = androidx.compose.material3.MaterialTheme.motionScheme
     val committed = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     GestureBackHandler(
         enabled = enabled,
         overlay = false,
-        onProgress = { p -> scope.launch { progress.snapTo(p) } },
-        onCancel = { scope.launch { progress.animateTo(0f, motion.fastSpatialSpec()) } },
+        onProgress = progress::follow,
+        onCancel = { progress.animateTo(0f, motion.fastSpatialSpec()) },
         // Released: the page carries straight on from where the finger left it, shrinking the
         // rest of the way while it fades off the list (it never grows back first, and its shared
         // parts don't fly from their unshrunk spots: see LocalBackGestureCommitted).
         onBack = {
             committed.value = true
             onBack()
-            scope.launch { progress.animateTo(1f, androidx.compose.animation.core.tween(BACK_EXIT_MS)) }
+            progress.animateTo(1f, androidx.compose.animation.core.tween(BACK_EXIT_MS, easing = com.grabsterstudios.materialx.designsystem.Motion.EmphasizedDecelerate))
         },
     )
     androidx.compose.runtime.CompositionLocalProvider(LocalBackGestureCommitted provides committed.value) {
@@ -112,7 +112,39 @@ fun PredictiveBackPage(
 val LocalBackGestureCommitted = androidx.compose.runtime.compositionLocalOf { false }
 
 /** How long a released back gesture takes to finish (page shrinking the rest of the way, fading). */
-const val BACK_EXIT_MS = 160
+const val BACK_EXIT_MS = com.grabsterstudios.materialx.designsystem.Motion.BACK_EXIT_MS
 
 /** True while the app drawer is open (or opening); page back handlers then leave Back to it. */
 val LocalDrawerOpen = androidx.compose.runtime.compositionLocalOf { false }
+
+/**
+ * A value that follows a back gesture (D54). The finger's progress is written straight into it
+ * from the gesture callback, so it moves on that very frame (launching a coroutine per event to
+ * snap an Animatable put it a frame behind). Cancel and commit animate on from wherever it is.
+ */
+@androidx.compose.runtime.Stable
+class GestureProgress internal constructor(private val scope: kotlinx.coroutines.CoroutineScope) {
+    var value by androidx.compose.runtime.mutableFloatStateOf(0f)
+        private set
+    private var job: kotlinx.coroutines.Job? = null
+
+    /** The gesture moved: take its progress as is. */
+    fun follow(p: Float) { job?.cancel(); value = p }
+
+    fun snap(p: Float) = follow(p)
+
+    /** Animate from the current value to [target], then run [then]. */
+    fun animateTo(target: Float, spec: androidx.compose.animation.core.AnimationSpec<Float>, then: () -> Unit = {}) {
+        job?.cancel()
+        job = scope.launch {
+            androidx.compose.animation.core.animate(value, target, animationSpec = spec) { v, _ -> value = v }
+            then()
+        }
+    }
+}
+
+@Composable
+fun rememberGestureProgress(): GestureProgress {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    return remember { GestureProgress(scope) }
+}
