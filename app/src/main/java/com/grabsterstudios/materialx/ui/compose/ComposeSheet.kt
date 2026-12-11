@@ -37,6 +37,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.content.consume
+import androidx.compose.foundation.content.hasMediaType
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -45,6 +49,10 @@ import androidx.compose.material.icons.filled.FormatBold
 import androidx.compose.material.icons.filled.FormatItalic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.ui.draganddrop.mimeTypes
+import androidx.compose.ui.draganddrop.toAndroidDragEvent
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.AlertDialog
@@ -89,6 +97,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -106,6 +115,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -123,14 +134,18 @@ import com.grabsterstudios.materialx.ui.post.QuoteCard
 import com.grabsterstudios.materialx.ui.post.url
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import androidx.compose.foundation.layout.ime
 
 /** What the composer is for: a new post, a reply to [replyTo], or a quote of [quote]. */
 data class ComposeRequest(val replyTo: Post? = null, val quote: Post? = null)
 
 /**
- * The button the composer opens from, as it looks: window [bounds], [color] / [contentColor]
- * (null = the compose button's own), its [icon] and corner radius ([cornerPx], null = 16dp).
- * The panel starts as an exact copy of it, so the tap visibly turns into the composer.
+ * The button the composer opens from, as it looks: the window [bounds] of what you see of it,
+ * [color] / [contentColor] (null = the compose button's own), its [icon] and corner radius
+ * ([cornerPx], null = 16dp). The panel starts as an exact copy of it, so the tap visibly turns
+ * into the composer. [snapshot]: the button as drawn (recorded live, over [snapshotBounds], its
+ * whole node incl. touch padding), shown instead of the bare icon: count and all.
  */
 data class ComposeSource(
     val bounds: androidx.compose.ui.geometry.Rect,
@@ -138,6 +153,10 @@ data class ComposeSource(
     val contentColor: androidx.compose.ui.graphics.Color? = null,
     val icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Filled.Edit,
     val cornerPx: Float? = null,
+    val snapshot: androidx.compose.ui.graphics.layer.GraphicsLayer? = null,
+    val snapshotBounds: androidx.compose.ui.geometry.Rect? = null,
+    /** The button's current [bounds], read every frame while the composer opens and closes. */
+    val live: (() -> androidx.compose.ui.geometry.Rect?)? = null,
 )
 
 @Stable
@@ -172,43 +191,58 @@ val LocalCompose = staticCompositionLocalOf { ComposeController() }
 @Composable
 fun Modifier.trackCenter(onCenter: (Offset) -> Unit): Modifier = onGloballyPositioned { onCenter(it.boundsInWindow().center) }
 
-private data class Attachment(val uri: Uri, val mime: String, val alt: String = "")
-
-/** One post of a thread being written. */
+/**
+ * One post of a thread being written. [appearing]: added to a thread, so it grows in; [shown]
+ * also drives it growing away when removed (it leaves the list once that has finished).
+ */
 @Stable
-private class Segment {
-    var value by mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(""))
-        private set
-    val text: String get() = value.text
+private class Segment(appearing: Boolean = false) {
+    val shown = MutableTransitionState(!appearing).apply { targetState = true }
+    val removing get() = !shown.targetState
+    /**
+     * The text, in a state-based field: it takes photos, videos and GIFs from the keyboard and the
+     * clipboard (the older value-based field turned them away).
+     */
+    val state = androidx.compose.foundation.text.input.TextFieldState()
+    val text: String get() = state.text.toString()
+    val value: androidx.compose.ui.text.input.TextFieldValue
+        get() = androidx.compose.ui.text.input.TextFieldValue(state.text.toString(), state.selection)
     /** Premium formatting over [text], and the formats applied to what's typed next. */
     var styles by mutableStateOf(listOf<com.grabsterstudios.materialx.model.TextStyleSpan>())
     var typing by mutableStateOf(setOf<Format>())
 
-    fun edit(new: androidx.compose.ui.text.input.TextFieldValue) {
-        val old = value.text
-        var st = Formatting.shift(styles, old, new.text)
-        val added = new.text.length - old.length
-        if (added > 0 && typing.isNotEmpty() && new.selection.collapsed) {
-            st = Formatting.applyTyping(st, new.selection.start - added, new.selection.start, typing)
+    /** Typing: formatting moves with the text, and what's typed takes the formats switched on. */
+    val input = androidx.compose.foundation.text.input.InputTransformation {
+        val old = originalText.toString()
+        val new = asCharSequence().toString()
+        var st = Formatting.shift(styles, old, new)
+        val added = new.length - old.length
+        if (added > 0 && typing.isNotEmpty() && selection.collapsed) {
+            st = Formatting.applyTyping(st, selection.start - added, selection.start, typing)
         }
         styles = st
-        value = new
+    }
+
+    /** A change made by the app (a suggestion picked): formatting moves with it too. */
+    fun set(new: androidx.compose.ui.text.input.TextFieldValue) {
+        styles = Formatting.shift(styles, text, new.text)
+        state.edit { replace(0, length, new.text); selection = new.selection }
     }
 
     /** The bold / italic button: over the selection, or for what's typed next. */
     fun toggle(f: Format) {
-        val sel = value.selection
+        val sel = state.selection
         if (sel.collapsed) typing = if (f in typing) typing - f else typing + f
         else styles = Formatting.toggle(styles, sel.min, sel.max, f)
     }
 
     fun isOn(f: Format): Boolean {
-        val sel = value.selection
+        val sel = state.selection
         return if (sel.collapsed) f in typing else Formatting.covers(styles, sel.min, sel.max, f)
     }
     val media: SnapshotStateList<Attachment> = mutableStateListOf()
     val focus = FocusRequester()
-    val isEmpty get() = text.isBlank() && media.isEmpty()
+    val isEmpty get() = removing || (text.isBlank() && media.isEmpty())
 }
 
 /**
@@ -240,12 +274,16 @@ fun ComposeSheet(controller: ComposeController) {
         if (request != null) {
             present = true
             back.snap(0f)
+            // The composer joins on the second frame (its first composition is long); the morph
+            // starts on the first, on a clock that can't skip ahead (see morphTo).
             launch { androidx.compose.runtime.withFrameNanos { }; contentOn = true }
-            launch { snapshotFlow { progress.value >= 0.7f }.collect { if (it) arrived = true } }
-            progress.animateTo(1f, motion.defaultSpatialSpec())
+            morphTo(progress, 1f, CONTAINER_OPEN_MS)
+            // Only now the keyboard: rising earlier squeezed the composer while it was still growing.
+            arrived = true
         } else if (present) {
             arrived = false
-            progress.animateTo(0f, motion.defaultSpatialSpec())
+            morphTo(progress, 0f, CONTAINER_CLOSE_MS)
+            back.snap(0f)
             present = false
             contentOn = false
         }
@@ -282,17 +320,27 @@ fun ComposeSheet(controller: ComposeController) {
     val sourceColor = source?.color ?: ink?.fab ?: colors.primaryContainer
     val sourceContent = source?.contentColor ?: ink?.onFab ?: colors.onPrimaryContainer
     val full = Rect(0f, 0f, window.width.toFloat(), window.height.toFloat())
-    val from = source?.bounds ?: Rect(Offset(full.center.x, full.height * 0.85f), 66f)
-    val fromCorner = minOf(source?.cornerPx ?: fabCorner, from.minDimension / 2)
+    val captured = source?.bounds ?: Rect(Offset(full.center.x, full.height * 0.85f), 66f)
+    // Where the button is now (read every frame): the post can move while the composer is open
+    // (live counts resize the pill, the feed shifts), and closing lands on the button, not on
+    // where it was. Off screen: its last known spot.
+    val lastSeen = remember(source) { arrayOf(captured) }
+    fun from(): Rect = source?.live?.invoke()?.takeIf { it.width > 0f && it.height > 0f }?.also { lastSeen[0] = it } ?: lastSeen[0]
+    val fromCorner = minOf(source?.cornerPx ?: fabCorner, captured.minDimension / 2)
     // The panel's bounds at progress p: the button's at 0, the window's at 1.
-    fun panel(p: Float) = Rect(
-        lerp(from.left, full.left, p), lerp(from.top, full.top, p),
-        lerp(from.right, full.right, p), lerp(from.bottom, full.bottom, p),
-    )
+    fun panel(p: Float): Rect {
+        val from = from()
+        return Rect(
+            lerp(from.left, full.left, p), lerp(from.top, full.top, p),
+            lerp(from.right, full.right, p), lerp(from.bottom, full.bottom, p),
+        )
+    }
     Box(
         Modifier.fillMaxSize().zIndex(10f).graphicsLayer {
             val p = progress.value.coerceIn(0f, 1f)
-            val b = back.value
+            // A released back gesture's shrink and drift fade out as the panel folds, so it lands
+            // exactly on the button (kept at full strength, the copy ended up beside it).
+            val b = back.value * p
             val r = panel(p)
             val corner = lerp(fromCorner, 0f, p) + b * 2 * fabCorner
             shape = object : Shape {
@@ -309,10 +357,29 @@ fun ComposeSheet(controller: ComposeController) {
         // Every per-frame value is read in draw/layer lambdas, so the morph never recomposes.
         val surface = colors.surface
         Box(Modifier.fillMaxSize().drawBehind {
-            drawRect(lerp(sourceColor, surface, com.grabsterstudios.materialx.designsystem.Motion.window(progress.value, 0f, 0.6f)))
+            drawRect(lerp(sourceColor, surface, com.grabsterstudios.materialx.designsystem.Motion.window(progress.value, 0f, 0.5f)))
         })
-        // The button's icon, centred in the panel, gone in the first quarter.
-        Box(
+        val shot = source?.snapshot
+        val shotAt = source?.snapshotBounds
+        if (shot != null && shotAt != null && captured.width > 0f && captured.height > 0f) {
+            // Where the recorded node sits relative to the pill (its touch padding).
+            val pad = Offset(shotAt.left - captured.left, shotAt.top - captured.top)
+            // The button itself (recorded as it's drawn: icon, count, colour) at its own size,
+            // riding the centre of the growing panel and gone in the first sixth; closing, it comes
+            // back as the panel lands on it. (Stretched with the panel it smeared.)
+            Box(
+                Modifier.fillMaxSize()
+                    .graphicsLayer { alpha = 1f - com.grabsterstudios.materialx.designsystem.Motion.window(progress.value.coerceIn(0f, 1f), 0f, 0.16f) }
+                    .drawBehind {
+                        if (shot.isReleased) return@drawBehind
+                        val r = panel(progress.value.coerceIn(0f, 1f))
+                        val from = from()
+                        translate(r.center.x - from.width / 2 + pad.x, r.center.y - from.height / 2 + pad.y) {
+                            drawLayer(shot)
+                        }
+                    },
+            )
+        } else Box(
             Modifier.fillMaxSize().graphicsLayer {
                 val p = progress.value.coerceIn(0f, 1f)
                 alpha = 1f - com.grabsterstudios.materialx.designsystem.Motion.window(p, 0f, 0.25f)
@@ -327,7 +394,7 @@ fun ComposeSheet(controller: ComposeController) {
         Box(
             Modifier.fillMaxSize().graphicsLayer {
                 val p = progress.value.coerceIn(0f, 1f)
-                alpha = com.grabsterstudios.materialx.designsystem.Motion.window(p, 0.25f, 0.7f)
+                alpha = com.grabsterstudios.materialx.designsystem.Motion.window(p, 0.3f, 0.8f)
                 val r = panel(p)
                 val s = if (full.width > 0f) r.width / full.width else 1f
                 transformOrigin = TransformOrigin(0f, 0f)
@@ -374,10 +441,17 @@ private fun ComposeContent(
     // The keyboard waits for the composer to finish growing, so the panel always arrives first.
     LaunchedEffect(arrived) { if (arrived) runCatching { segments[current].focus.requestFocus() } }
 
-    // Closing: keyboard down first, then the panel shrinks back to where it came from.
+    // Closing: the keyboard all the way down first, then the panel shrinks back to where it came
+    // from (shrinking while it was still sliding away left it over the feed afterwards).
+    val density = LocalDensity.current
+    val imeHeight = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(density)
+    val imeNow by androidx.compose.runtime.rememberUpdatedState(imeHeight)
     fun close() {
         focusManager.clearFocus(); keyboard?.hide()
-        scope.launch { delay(90); onClosed() }
+        scope.launch {
+            kotlinx.coroutines.withTimeoutOrNull(500) { snapshotFlow { imeNow }.first { it == 0 } }
+            onClosed()
+        }
     }
     fun dismiss() {
         if (segments.any { !it.isEmpty }) { onKeepOpen(); confirmDiscard = true } else close()
@@ -387,12 +461,81 @@ private fun ComposeContent(
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(4)) { uris ->
         val media = segments.getOrNull(current)?.media ?: return@rememberLauncherForActivityResult
-        uris.forEach { uri ->
-            val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
-            val isVideo = mime.startsWith("video") || mime == "image/gif"
-            // X allows four photos, or a single video / GIF on its own.
-            if (isVideo) { media.clear(); media.add(Attachment(uri, mime)) }
-            else if (media.none { it.mime.startsWith("video") || it.mime == "image/gif" } && media.size < 4) media.add(Attachment(uri, mime))
+        // Any mix of photos, videos and GIFs, up to four per post (X's limit); say so if some didn't fit.
+        val left = uris.count { uri -> !media.attach(Attachment(uri, context.contentResolver.getType(uri) ?: "image/jpeg")) }
+        if (left > 0) nav.showMessage("A post can have up to 4 photos, videos or GIFs")
+    }
+
+    // Media from other apps: pasted, dropped on the composer, or sent by the keyboard. It's copied
+    // in first (the other app's permission can lapse before the post is sent), then attached to
+    // the post being edited.
+    fun receive(items: List<Pair<Uri, String>>) {
+        val media = segments.getOrNull(current)?.media ?: return
+        scope.launch {
+            var added = 0
+            items.filter { isPostMedia(it.second) }.forEach { (uri, mime) ->
+                val local = importShared(context, uri, mime) ?: return@forEach
+                if (media.attach(Attachment(local, mime))) added++
+            }
+            if (added == 0 && items.isNotEmpty()) nav.showMessage("A post can have up to 4 photos, videos or GIFs")
+        }
+    }
+    // A copied photo or video: offered as a Paste button while it's on the clipboard. Only the
+    // clipboard's description is read until it's tapped, so Android shows no "pasted" notice.
+    val clipboard = remember { context.getSystemService(android.content.ClipboardManager::class.java) }
+    var clipMedia by remember { mutableStateOf(false) }
+    fun checkClip() {
+        clipMedia = runCatching {
+            val d = clipboard?.primaryClipDescription ?: return@runCatching false
+            (0 until d.mimeTypeCount).any { isPostMedia(d.getMimeType(it)) }
+        }.getOrDefault(false)
+    }
+    androidx.compose.runtime.DisposableEffect(clipboard) {
+        checkClip()
+        val listener = android.content.ClipboardManager.OnPrimaryClipChangedListener { checkClip() }
+        clipboard?.addPrimaryClipChangedListener(listener)
+        onDispose { clipboard?.removePrimaryClipChangedListener(listener) }
+    }
+    fun pasteClip() {
+        val clip = runCatching { clipboard?.primaryClip }.getOrNull() ?: return
+        receive((0 until clip.itemCount).mapNotNull { i ->
+            clip.getItemAt(i).uri?.let { it to (context.contentResolver.getType(it) ?: clip.description.getMimeType(0)) }
+        })
+    }
+    val activity = context as? android.app.Activity
+    val dropTarget = remember {
+        object : androidx.compose.ui.draganddrop.DragAndDropTarget {
+            override fun onDrop(event: androidx.compose.ui.draganddrop.DragAndDropEvent): Boolean {
+                val drag = event.toAndroidDragEvent()
+                activity?.requestDragAndDropPermissions(drag)
+                val clip = drag.clipData ?: return false
+                receive((0 until clip.itemCount).mapNotNull { i ->
+                    clip.getItemAt(i).uri?.let { it to (context.contentResolver.getType(it) ?: clip.description.getMimeType(0)) }
+                })
+                return true
+            }
+        }
+    }
+
+    // Suggestions for the @mention or #hashtag being typed, asked of X once typing pauses.
+    val token = segments.getOrNull(current)?.let { ComposerText.activeToken(it.value) }
+    var suggestions by remember { mutableStateOf<com.grabsterstudios.materialx.network.Typeahead?>(null) }
+    // What the app has already seen shows at once (people and hashtags from posts on screen; X
+    // no longer suggests hashtags); X's own people suggestions join first once typing pauses.
+    LaunchedEffect(token?.text) {
+        val t = token ?: run { suggestions = null; return@LaunchedEffect }
+        val cache = com.grabsterstudios.materialx.ui.post.PostCache
+        val local = com.grabsterstudios.materialx.network.Typeahead(
+            if (t.sigil == '@') cache.users(t.query) else emptyList(),
+            if (t.sigil == '#') cache.hashtags(t.text) else emptyList(),
+        )
+        suggestions = local
+        delay(220)
+        runCatching { container.repo.typeahead(t.text) }.onSuccess { remote ->
+            suggestions = com.grabsterstudios.materialx.network.Typeahead(
+                (remote.users + local.users).distinctBy { it.handle.lowercase() },
+                (remote.hashtags + local.hashtags).distinctBy { it.lowercase() },
+            )
         }
     }
 
@@ -408,9 +551,7 @@ private fun ComposeContent(
         val (uri, mime) = pendingCapture[0] ?: return
         pendingCapture[0] = null
         if (!ok) return
-        val media = segments.getOrNull(current)?.media ?: return
-        if (mime.startsWith("video")) { media.clear(); media.add(Attachment(uri, mime)) }
-        else if (media.none { it.mime.startsWith("video") || it.mime == "image/gif" } && media.size < 4) media.add(Attachment(uri, mime))
+        segments.getOrNull(current)?.media?.attach(Attachment(uri, mime))
     }
     val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { attachCapture(it) }
     val recordVideo = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { attachCapture(it) }
@@ -456,7 +597,13 @@ private fun ComposeContent(
         }
     }
 
-    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxSize().dragAndDropTarget(
+            shouldStartDragAndDrop = { e -> e.mimeTypes().any { isPostMedia(it) } },
+            target = dropTarget,
+        ),
+    ) {
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { dismiss() }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Filled.Close, "Close") }
@@ -476,35 +623,54 @@ private fun ComposeContent(
                                 "Replying to @${parent.author.handle}", style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
                             )
-                            QuoteCard(parent)
+                            // The post as it reads in the feed, all of it: the view scrolls to the reply below.
+                            QuoteCard(parent, maxLines = Int.MAX_VALUE)
                         }
                     }
                 }
                 itemsIndexed(segments, key = { _, s -> System.identityHashCode(s) }) { i, seg ->
-                    SegmentEditor(
-                        seg = seg, index = i, count = segments.size, viewer = viewer, limit = limit,
-                        placeholder = when {
-                            i > 0 -> "Add another post"
-                            request.replyTo != null -> "Post your reply"
-                            request.quote != null -> "Add a comment"
-                            else -> "What's happening?"
-                        },
-                        onFocused = { current = i },
-                        onRemove = {
-                            segments.removeAt(i)
-                            current = (i - 1).coerceAtLeast(0)
-                            scope.launch { delay(50); runCatching { segments[current].focus.requestFocus() } }
-                        },
-                        onAlt = { m -> altFor = i to m },
-                        modifier = Modifier.animateItem(),
-                    )
+                    // Posts added to a thread grow in under the one before; removed ones fold away,
+                    // and the list closes up behind them.
+                    AnimatedVisibility(
+                        visibleState = seg.shown,
+                        enter = androidx.compose.animation.expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec(), expandFrom = Alignment.Top) +
+                            fadeIn(com.grabsterstudios.materialx.designsystem.Motion.fadeInSpec(delay = 60)),
+                        exit = androidx.compose.animation.shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec(), shrinkTowards = Alignment.Top) +
+                            fadeOut(com.grabsterstudios.materialx.designsystem.Motion.fadeOutSpec()),
+                        // No placement animation: growing and folding already move what's below, and a
+                        // lagging placement slid posts over the reply above while the list scrolled.
+                    ) {
+                        SegmentEditor(
+                            seg = seg, index = i, count = segments.count { !it.removing }, viewer = viewer, limit = limit,
+                            placeholder = when {
+                                i > 0 -> "Add another post"
+                                request.replyTo != null -> "Post your reply"
+                                request.quote != null -> "Add a comment"
+                                else -> "What's happening?"
+                            },
+                            onFocused = { current = i },
+                            onRemove = {
+                                seg.shown.targetState = false
+                                current = (i - 1).coerceAtLeast(0)
+                                scope.launch { delay(50); runCatching { segments[current].focus.requestFocus() } }
+                            },
+                            onAlt = { m -> altFor = i to m },
+                            onMedia = { receive(it) },
+                        )
+                    }
+                    // Gone from the screen: now it leaves the thread.
+                    if (seg.removing && seg.shown.isIdle) LaunchedEffect(seg) {
+                        val at = segments.indexOf(seg)
+                        segments.remove(seg)
+                        if (at in 0..current && current > 0) current--
+                    }
                     if (i == 0) request.quote?.let { QuoteCard(it, Modifier.padding(start = 72.dp, end = 16.dp, top = 4.dp)) }
                 }
                 item("add") {
                     // Threads: another post continues from the last one, whether or not it has text yet.
                     FilledTonalButton(
                         onClick = {
-                            segments.add(Segment()); current = segments.lastIndex
+                            segments.add(Segment(appearing = true)); current = segments.lastIndex
                             scope.launch { delay(60); list.animateScrollToItem(list.layoutInfo.totalItemsCount - 1); runCatching { segments[current].focus.requestFocus() } }
                         },
                         modifier = Modifier.padding(start = 68.dp, top = 4.dp, bottom = 24.dp).heightIn(min = 48.dp),
@@ -517,10 +683,28 @@ private fun ComposeContent(
             }
             // Tools for the post being edited: media on the left, its character ring on the right.
             val seg = segments.getOrNull(current) ?: segments.last()
+            SuggestionStrip(token, suggestions, onPick = { insert ->
+                val t = ComposerText.activeToken(seg.value) ?: return@SuggestionStrip
+                seg.set(ComposerText.complete(seg.value, t, insert))
+                suggestions = null
+            })
+            // A photo or video waiting on the clipboard: one tap to paste it in.
+            AnimatedVisibility(
+                visible = clipMedia && seg.media.size < MAX_MEDIA,
+                enter = androidx.compose.animation.expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                exit = androidx.compose.animation.shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+            ) {
+                androidx.compose.material3.AssistChip(
+                    onClick = { pasteClip(); clipMedia = false },
+                    label = { Text("Paste copied media") },
+                    leadingIcon = { Icon(Icons.Outlined.ContentPaste, null, Modifier.size(18.dp)) },
+                    modifier = Modifier.padding(start = 12.dp).heightIn(min = 48.dp),
+                )
+            }
             Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilledTonalIconButton(
                     onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
-                    enabled = seg.media.size < 4 && seg.media.none { it.mime.startsWith("video") || it.mime == "image/gif" },
+                    enabled = seg.media.size < MAX_MEDIA,
                     shapes = IconButtonDefaults.shapes(),
                     modifier = Modifier.size(48.dp),
                 ) { Icon(Icons.Outlined.Image, "Add photos or video") }
@@ -528,7 +712,7 @@ private fun ComposeContent(
                 Box {
                     FilledTonalIconButton(
                         onClick = { cameraMenu = true },
-                        enabled = seg.media.size < 4 && seg.media.none { it.mime.startsWith("video") || it.mime == "image/gif" },
+                        enabled = seg.media.size < MAX_MEDIA,
                         shapes = IconButtonDefaults.shapes(),
                         modifier = Modifier.size(48.dp),
                     ) { Icon(Icons.Outlined.PhotoCamera, "Camera") }
@@ -545,7 +729,7 @@ private fun ComposeContent(
                         androidx.compose.material3.DropdownMenuItem(
                             text = { Text("Record video") },
                             leadingIcon = { Icon(Icons.Outlined.Videocam, null) },
-                            enabled = seg.media.isEmpty(),
+                            enabled = seg.media.size < MAX_MEDIA,
                             onClick = {
                                 cameraMenu = false
                                 val uri = captureTarget("mp4"); pendingCapture[0] = uri to "video/mp4"
@@ -602,12 +786,28 @@ private fun ComposeContent(
 @Composable
 private fun SegmentEditor(
     seg: Segment, index: Int, count: Int, viewer: com.grabsterstudios.materialx.model.User?, limit: Int,
-    placeholder: String, onFocused: () -> Unit, onRemove: () -> Unit, onAlt: (Int) -> Unit, modifier: Modifier = Modifier,
+    placeholder: String, onFocused: () -> Unit, onRemove: () -> Unit, onAlt: (Int) -> Unit,
+    onMedia: (List<Pair<Uri, String>>) -> Unit, modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     val line = scheme.outlineVariant
+    // The post being written stays in view: when it gets the cursor, and again once the keyboard
+    // has come up (which shrinks the list under it).
+    val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    val ime = WindowInsets.isImeVisible
+    // With the room below it too, so the last post's "New thread" button stays above the keyboard.
+    var rowSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    val below = with(LocalDensity.current) { (if (index == count - 1) 88.dp else 12.dp).toPx() }
+    LaunchedEffect(focused, ime) {
+        if (focused) {
+            delay(80)
+            bring.bringIntoView(androidx.compose.ui.geometry.Rect(0f, 0f, rowSize.width.toFloat(), rowSize.height + below))
+        }
+    }
     Row(
-        modifier.fillMaxWidth()
+        modifier.fillMaxWidth().bringIntoViewRequester(bring).onSizeChanged { rowSize = it }
             // The thread line runs from this avatar down to the next post's.
             .drawBehind {
                 if (index < count - 1) {
@@ -625,37 +825,38 @@ private fun SegmentEditor(
                     Text(placeholder, style = MaterialTheme.typography.headlineSmall, color = scheme.onSurfaceVariant)
                 }
                 BasicTextField(
-                    value = seg.value, onValueChange = { seg.edit(it) },
-                    visualTransformation = Formatting.visual(seg.styles),
+                    state = seg.state,
+                    inputTransformation = seg.input,
+                    // Bold / italic and the highlighted mentions, hashtags and links, drawn over the text.
+                    outputTransformation = remember(seg, scheme.primary) { Formatting.output({ seg.styles }, scheme.primary) },
                     textStyle = MaterialTheme.typography.headlineSmall.merge(TextStyle(color = scheme.onSurface)),
                     cursorBrush = SolidColor(scheme.primary),
-                    modifier = Modifier.fillMaxWidth().focusRequester(seg.focus).onFocusChanged { if (it.isFocused) onFocused() },
+                    modifier = Modifier.fillMaxWidth().focusRequester(seg.focus).onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused() }
+                        // Photos, videos and GIFs from the keyboard or a paste land on this post.
+                        .contentReceiver { content ->
+                            if (!content.hasMediaType(androidx.compose.foundation.content.MediaType.Image) &&
+                                !content.hasMediaType(androidx.compose.foundation.content.MediaType("video/*"))
+                            ) return@contentReceiver content
+                            val got = ArrayList<Pair<Uri, String>>()
+                            val rest = content.consume { item ->
+                                val uri = item.uri ?: return@consume false
+                                val mime = content.clipEntry.clipData.description.let { d -> (0 until d.mimeTypeCount).map(d::getMimeType).firstOrNull(::isPostMedia) }
+                                    ?: return@consume false
+                                got += uri to mime; true
+                            }
+                            if (got.isNotEmpty()) onMedia(got)
+                            rest
+                        },
                 )
             }
             if (seg.media.isNotEmpty()) {
-                LazyRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(seg.media, key = { _, a -> a.uri.toString() }) { m, a ->
-                        Box(Modifier.size(132.dp).clip(RoundedCornerShape(20.dp)).background(scheme.surfaceContainerHighest)) {
-                            AsyncImage(a.uri, a.alt.ifBlank { null }, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                            if (a.mime.startsWith("video")) {
-                                Icon(
-                                    Icons.Filled.PlayArrow, "Video", tint = scheme.onPrimaryContainer,
-                                    modifier = Modifier.align(Alignment.Center).size(44.dp).background(scheme.primaryContainer, androidx.compose.foundation.shape.CircleShape).padding(8.dp),
-                                )
-                            }
-                            FilledTonalIconButton(
-                                onClick = { seg.media.removeAt(m) }, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(36.dp),
-                            ) { Icon(Icons.Filled.Close, "Remove", Modifier.size(18.dp)) }
-                            if (!a.mime.startsWith("video")) {
-                                Surface(
-                                    onClick = { onAlt(m) }, shape = RoundedCornerShape(10.dp),
-                                    color = if (a.alt.isBlank()) scheme.surfaceContainerHighest else scheme.primaryContainer,
-                                    modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
-                                ) { Text("ALT", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) }
-                            }
-                        }
-                    }
-                }
+                // Something attached: scroll it into view (a reply's post sits low, under the tools).
+                val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+                LaunchedEffect(seg.media.size) { delay(120); bring.bringIntoView() }
+                MediaRow(
+                    seg.media, onAlt = onAlt,
+                    modifier = Modifier.padding(top = 8.dp).bringIntoViewRequester(bring),
+                )
             }
             if (count > 1 && weightedLength(seg.text) > limit) {
                 Text("Too long by ${weightedLength(seg.text) - limit}", color = scheme.error, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
@@ -708,3 +909,30 @@ fun weightedLength(text: String): Int {
     }
     return total
 }
+
+/** M3 container transform lengths: growing open, shrinking back. */
+private const val CONTAINER_OPEN_MS = 500
+private const val CONTAINER_CLOSE_MS = 400
+
+/**
+ * Moves [progress] to [target] on M3's emphasized curve over [durationMs], one frame at a time.
+ * Time advances by at most one frame per frame: when a frame runs long (the composer's first
+ * composition), the morph waits for it instead of jumping ahead, so it never skips from the
+ * button to nearly full screen.
+ */
+private suspend fun morphTo(progress: Animatable<Float, *>, target: Float, durationMs: Int) {
+    val from = progress.value
+    if (from == target) return
+    var elapsed = 0f
+    var last = androidx.compose.runtime.withFrameNanos { it }
+    while (elapsed < durationMs) {
+        val now = androidx.compose.runtime.withFrameNanos { it }
+        elapsed += ((now - last) / 1_000_000f).coerceAtMost(MAX_FRAME_MS)
+        last = now
+        val f = (elapsed / durationMs).coerceAtMost(1f)
+        progress.snapTo(lerp(from, target, com.grabsterstudios.materialx.designsystem.Motion.EmphasizedPath.transform(f)))
+    }
+}
+
+/** The most a single frame may move the morph on (a 60 Hz frame). */
+private const val MAX_FRAME_MS = 17f

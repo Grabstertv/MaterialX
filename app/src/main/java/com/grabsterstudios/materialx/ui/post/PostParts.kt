@@ -75,6 +75,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -347,8 +349,26 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
     val replyAt = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
     val repostAt = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
     val pill = LocalActionPillColor.current ?: scheme.surfaceContainerHighest
-    fun source(at: androidx.compose.ui.geometry.Rect?, color: Color, content: Color, icon: ImageVector) =
-        at?.let { com.grabsterstudios.materialx.ui.compose.ComposeSource(it, color, content, icon, cornerPx = it.height / 2) }
+    // The composer starts as an exact copy of the button: what you see of it (the pill, not its
+    // taller touch area), and the button as drawn (recorded live), count and all.
+    val replyShot = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    val repostShot = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    val pillHeight = with(androidx.compose.ui.platform.LocalDensity.current) { (if (large) 48.dp else 40.dp).toPx() }
+    fun pillOf(b: androidx.compose.ui.geometry.Rect): androidx.compose.ui.geometry.Rect {
+        val h = minOf(pillHeight, b.height)
+        return androidx.compose.ui.geometry.Rect(b.left, b.center.y - h / 2, b.right, b.center.y + h / 2)
+    }
+    fun source(
+        at: Array<androidx.compose.ui.geometry.Rect?>, color: Color, content: Color, icon: ImageVector,
+        shot: androidx.compose.ui.graphics.layer.GraphicsLayer,
+    ) = at[0]?.let { b ->
+        val seen = pillOf(b)
+        com.grabsterstudios.materialx.ui.compose.ComposeSource(
+            seen, color, content, icon, cornerPx = seen.height / 2, snapshot = shot, snapshotBounds = b,
+            // Where it is now: the composer closes onto it even if the post moved meanwhile.
+            live = { at[0]?.let(::pillOf) },
+        )
+    }
     LaunchedEffect(repostMenu.targetState) { if (repostMenu.targetState) { kotlinx.coroutines.delay(4000); repostMenu.targetState = false } }
     val collapse: () -> Unit = { repostMenu.targetState = false }
 
@@ -356,15 +376,15 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
         ActionToggle(
             Icons.Outlined.ChatBubbleOutline, Icons.Outlined.ChatBubbleOutline, post.replyCount, false,
             scheme.primaryContainer, scheme.onPrimaryContainer, large, "Reply",
-            Modifier.weight(1f).onGloballyPositioned { replyAt[0] = it.boundsInWindow() },
+            Modifier.weight(1f).onGloballyPositioned { replyAt[0] = it.boundsInWindow() }.recordInto(replyShot),
         ) {
             collapse()
             compose.open(
                 com.grabsterstudios.materialx.ui.compose.ComposeRequest(replyTo = post),
-                source(replyAt[0], pill, scheme.onSurfaceVariant, Icons.Outlined.ChatBubbleOutline),
+                source(replyAt, pill, scheme.onSurfaceVariant, Icons.Outlined.ChatBubbleOutline, replyShot),
             )
         }
-        Box(Modifier.weight(1f).onGloballyPositioned { repostAt[0] = it.boundsInWindow() }) {
+        Box(Modifier.weight(1f).onGloballyPositioned { repostAt[0] = it.boundsInWindow() }.recordInto(repostShot)) {
             ActionToggle(
                 Icons.Filled.Repeat, Icons.Filled.Repeat, s.repostCount, s.reposted || repostMenu.targetState,
                 scheme.secondaryContainer, scheme.onSecondaryContainer, large, "Repost", Modifier.fillMaxWidth(),
@@ -377,7 +397,7 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
                 },
                 onQuote = { collapse(); compose.open(
                         com.grabsterstudios.materialx.ui.compose.ComposeRequest(quote = post),
-                        source(repostAt[0], scheme.secondaryContainer, scheme.onSecondaryContainer, Icons.Outlined.FormatQuote),
+                        source(repostAt, scheme.secondaryContainer, scheme.onSecondaryContainer, Icons.Outlined.FormatQuote, repostShot),
                     ) },
                 onDismiss = collapse,
             )
@@ -563,7 +583,7 @@ private fun RowScope.Count(count: Long) {
 }
 
 @Composable
-fun QuoteCard(post: Post, modifier: Modifier = Modifier) {
+fun QuoteCard(post: Post, modifier: Modifier = Modifier, maxLines: Int = 6) {
     val nav = LocalNavigator.current
     val inList = com.grabsterstudios.materialx.ui.nav.LocalPaneRole.current == com.grabsterstudios.materialx.ui.nav.PaneRole.List
     Surface(
@@ -578,7 +598,7 @@ fun QuoteCard(post: Post, modifier: Modifier = Modifier) {
             PostHeader(post, Modifier.padding(horizontal = 12.dp), avatar = 28.dp, showMenu = false)
             if (post.text.isNotBlank()) {
                 com.grabsterstudios.materialx.ui.common.RichText(
-                    post.text, nav, style = MaterialTheme.typography.bodyMedium, maxLines = 6,
+                    post.text, nav, style = MaterialTheme.typography.bodyMedium, maxLines = maxLines,
                     modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp), styles = post.styles, bait = true,
                 )
             }
@@ -690,3 +710,10 @@ fun CommunityNoteView(
  * high container (the hero post on a thread page): there the default pill tone was too close.
  */
 val LocalActionPillColor = androidx.compose.runtime.compositionLocalOf<androidx.compose.ui.graphics.Color?> { null }
+
+/** Draws as usual, and keeps a copy of what was drawn in [layer] (for the composer's morph). */
+private fun Modifier.recordInto(layer: androidx.compose.ui.graphics.layer.GraphicsLayer): Modifier =
+    drawWithContent {
+        layer.record { this@drawWithContent.drawContent() }
+        drawLayer(layer)
+    }

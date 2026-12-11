@@ -2,6 +2,18 @@
 
 User-facing changes only. Newest first.
 
+## 0.8.0 (2026-12-12)
+
+For new posts, replies, quotes and threads:
+- **Paste or drop media:** photos, videos and GIFs from other apps, by drag and drop, from the keyboard, or with the **Paste copied media** button that appears when you've copied one.
+- **Mix photos, videos and GIFs:** up to four of any kind in one post, as X now allows.
+- **Reorder attachments:** hold one and drag it; it stays under your finger, and the row scrolls at the edges. Posts publish them in that order.
+- **Replies:** the post you're replying to shows in full above, and what you're writing (with New thread) stays above the keyboard.
+- **Smoother composer opening:** it grows straight out of the Reply or Quote button you tapped, count and all, and settles gently before the keyboard comes up.
+- **@mentions with suggestions:** type @ and pick from people, with their picture and handle.
+- **Hashtags highlighted as you type,** with suggestions from hashtags you've come across in the app. Mentions and links are highlighted too.
+- **Threads animate:** a new post grows in below the last one, and a removed one folds away.
+
 ## 0.7.1 (2026-12-11)
 
 - **Tidier App Settings:** new **Feed** and **Composer** pages, and shorter descriptions where the name says it all.

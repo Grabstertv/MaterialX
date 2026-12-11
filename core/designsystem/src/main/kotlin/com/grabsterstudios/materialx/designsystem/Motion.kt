@@ -29,6 +29,21 @@ object Motion {
     /** M3 emphasized accelerate: things leaving. */
     val EmphasizedAccelerate: Easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
 
+    /**
+     * M3's full emphasized curve (two parts: a gentle start, a quick middle, a long soft landing),
+     * for container transforms: a button growing into a screen and back. It never overshoots.
+     */
+    val EmphasizedPath: Easing = androidx.compose.animation.core.PathEasing(
+        androidx.compose.ui.graphics.Path().apply {
+            moveTo(0f, 0f)
+            cubicTo(0.05f, 0f, 0.133333f, 0.06f, 0.166666f, 0.4f)
+            cubicTo(0.208333f, 0.82f, 0.25f, 1f, 1f, 1f)
+        },
+    )
+
+    /** Container transform timing (M3): 500 ms growing open, 400 ms shrinking back. */
+    fun <T> containerTransform(open: Boolean): FiniteAnimationSpec<T> = tween(if (open) 500 else 400, easing = EmphasizedPath)
+
     /** Fade-through: how long the old content takes to go, and the new one to arrive after it. */
     const val FADE_OUT_MS = 90
     const val FADE_IN_MS = 210

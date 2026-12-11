@@ -406,6 +406,32 @@ object TimelineParser {
         return null
     }
 
+    /**
+     * Suggestions from `1.1/search/typeahead.json`, what x.com's composer asks while you type an
+     * @mention or a #hashtag: `users` (legacy user objects) and `topics` / `hashtags` (their text).
+     */
+    fun parseTypeahead(root: JsonObject): Typeahead {
+        val users = root.arr("users").objects().mapNotNull { u ->
+            User(
+                id = u.s("id_str") ?: u.s("id") ?: return@mapNotNull null,
+                handle = u.s("screen_name") ?: return@mapNotNull null,
+                name = u.s("name") ?: "",
+                avatarUrl = u.s("profile_image_url_https")?.replace("_normal.", "_400x400."),
+                verification = when {
+                    u.s("ext_verified_type") == "Business" || u.s("verified_type") == "Business" -> Verification.Business
+                    u.s("ext_verified_type") == "Government" || u.s("verified_type") == "Government" -> Verification.Government
+                    u.b("ext_is_blue_verified") || u.b("is_blue_verified") || u.b("verified") -> Verification.Blue
+                    else -> Verification.None
+                },
+            )
+        }
+        val tags = (root.arr("hashtags").objects().mapNotNull { it.s("hashtag") } +
+            root.arr("topics").objects().mapNotNull { it.s("topic") })
+            .map { it.trim() }.filter { it.startsWith("#") && it.length > 1 }
+            .distinctBy { it.lowercase() }
+        return Typeahead(users, tags)
+    }
+
     // --- tiny JSON helpers -------------------------------------------------
     private fun JsonObject.obj(k: String) = this[k] as? JsonObject
     private fun JsonObject.arr(k: String) = this[k] as? JsonArray
@@ -449,3 +475,6 @@ object TimelineParser {
         }
     }
 }
+
+/** What the composer can suggest for the @mention or #hashtag being typed. */
+data class Typeahead(val users: List<User>, val hashtags: List<String>)

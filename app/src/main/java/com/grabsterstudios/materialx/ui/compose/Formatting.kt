@@ -1,12 +1,8 @@
 package com.grabsterstudios.materialx.ui.compose
 
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import com.grabsterstudios.materialx.model.TextStyleSpan
 
 /** Which formatting a span carries; spans in the composer hold exactly one. */
@@ -90,20 +86,23 @@ object Formatting {
         return normalize(spans.map { it.copy(start = (it.start - lead).coerceIn(0, len), end = (it.end - lead).coerceIn(0, len)) })
     }
 
-    /** Shows the spans in the text field without changing the text. */
-    fun visual(spans: List<TextStyleSpan>) = VisualTransformation { text ->
-        val styled = AnnotatedString(
-            text.text,
-            spans.filter { it.end <= text.length }.map {
-                AnnotatedString.Range(
+    /**
+     * Draws the spans over the text in the composer's field without changing it, and colours
+     * mentions, hashtags and links in [entityColor] as x.com's composer does. [spans] is read
+     * when drawing, so formatting changes show at once.
+     */
+    fun output(spans: () -> List<TextStyleSpan>, entityColor: androidx.compose.ui.graphics.Color) =
+        androidx.compose.foundation.text.input.OutputTransformation {
+            val text = asCharSequence().toString()
+            ComposerText.entities(text).forEach { addStyle(SpanStyle(color = entityColor), it.start, it.end) }
+            spans().filter { it.end <= text.length && it.start < it.end }.forEach {
+                addStyle(
                     SpanStyle(
                         fontWeight = if (it.bold) FontWeight.Bold else null,
                         fontStyle = if (it.italic) FontStyle.Italic else null,
                     ),
                     it.start, it.end,
                 )
-            },
-        )
-        TransformedText(styled, OffsetMapping.Identity)
-    }
+            }
+        }
 }

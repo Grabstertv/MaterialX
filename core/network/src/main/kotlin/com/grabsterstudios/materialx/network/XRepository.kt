@@ -137,6 +137,22 @@ class XRepository(private val api: XApiClient) {
     data class ExploreTab(val id: String, val label: String)
 
     /** Explore's tabs as x.com shows them (For you, Trending, News, Sports, Entertainment). */
+    /**
+     * Suggestions while writing: [query] is the token with its sigil (`@jo`, `#and`). x.com's
+     * composer asks the same endpoint with `src=compose`.
+     */
+    suspend fun typeahead(query: String): Typeahead {
+        val root = api.restGet(
+            "/i/api/1.1/search/typeahead.json",
+            mapOf(
+                "include_ext_is_blue_verified" to "1", "include_ext_verified_type" to "1",
+                "include_ext_profile_image_shape" to "1", "q" to query, "src" to "compose",
+                "result_type" to if (query.startsWith("#")) "topics" else "users",
+            ),
+        ).jsonObject
+        return TimelineParser.parseTypeahead(root)
+    }
+
     suspend fun exploreTabs(): List<ExploreTab> {
         val data = api.query("ExplorePage", buildJsonObject {})
         return TimelineParser.parseExploreTabs(data).map { (id, label) -> ExploreTab(id, label) }

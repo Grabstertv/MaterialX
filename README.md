@@ -71,7 +71,16 @@ What's in the app and what's coming. Each step ships as its own release; tap a h
 </details>
 
 <details>
-<summary><b>✅ Released: 0.4.0 – 0.7.1</b></summary>
+<summary><b>✅ Released: 0.4.0 – 0.8.0</b></summary>
+
+#### 0.8.0: a better composer
+For new posts, replies, quotes and threads:
+- [x] Paste or drop photos, videos and GIFs from other apps
+- [x] Hold and drag to reorder attachments; they post in that order
+- [x] Type @ to mention people, with suggestions
+- [x] Hashtags highlighted as you type, with suggestions
+- [x] Adding and removing posts in a thread animates
+- [x] Mix photos, videos and GIFs (up to 4), and a smoother Reply / Quote opening
 
 #### 0.7.1: settings tidy-up and fixes
 - [x] New Feed and Composer pages in App Settings, with shorter descriptions
@@ -115,19 +124,7 @@ What's in the app and what's coming. Each step ships as its own release; tap a h
 </details>
 
 <details>
-<summary><b>🔜 Next: 0.8.0, a better composer</b></summary>
-
-For new posts, replies, quotes and threads:
-- [ ] Paste or drop photos, videos and GIFs from other apps
-- [ ] Hold and drag to reorder attachments; they post in that order
-- [ ] Type @ to mention people, with suggestions
-- [ ] Hashtags highlighted as you type, with suggestions
-- [ ] Adding and removing posts in a thread animates
-
-</details>
-
-<details>
-<summary><b>0.9.0: sending, drafts and scheduling</b></summary>
+<summary><b>🔜 Next: 0.9.0, sending, drafts and scheduling</b></summary>
 
 - [ ] A "Sending…" indicator with upload progress until the post is live
 - [ ] Undo send: the post waits for a delay you pick, shown greyed out with a progress bar on your timeline or profile, with **Send now** and **Edit**
