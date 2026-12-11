@@ -33,15 +33,20 @@ object TimelineParser {
         val items = ArrayList<TimelineItem>()
         var top: String? = null
         var bottom: String? = null
+        // Notifications: X says which entries are unread (sort index above a mark).
+        var unreadAbove: java.math.BigInteger? = null
+        val sortIndex = HashMap<String, String>()
         for (ins in instructions.objects()) {
             val entries = when (ins.s("type") ?: ins.s("__typename")) {
                 "TimelineAddEntries" -> ins.arr("entries").objects()
                 "TimelinePinEntry", "TimelineReplaceEntry" -> listOfNotNull(ins.obj("entry"))
                 "TimelineAddToModule" -> ins.arr("moduleItems").objects()
+                "TimelineMarkEntriesUnreadGreaterThanSortIndex" -> { unreadAbove = ins.s("sort_index")?.toBigIntegerOrNull(); emptyList() }
                 else -> emptyList()
             }
             for (e in entries) {
                 val entryId = e.s("entryId") ?: continue
+                e.s("sortIndex")?.let { sortIndex[entryId] = it }
                 val content = e.obj("content") ?: e.obj("item") ?: continue
                 when (content.s("entryType") ?: content.s("__typename")) {
                     "TimelineTimelineCursor" -> when (content.s("cursorType")) {
@@ -56,6 +61,13 @@ object TimelineParser {
                         else ic?.let { parseItem(entryId, it) }?.let(items::add)
                     }
                 }
+            }
+        }
+        unreadAbove?.let { mark ->
+            for (i in items.indices) {
+                val n = items[i] as? TimelineItem.Notification ?: continue
+                val idx = sortIndex[n.key]?.toBigIntegerOrNull() ?: continue
+                if (idx > mark) items[i] = n.copy(xUnread = true)
             }
         }
         return TimelinePage(items, top, bottom)
@@ -156,6 +168,10 @@ object TimelineParser {
             users = users,
             post = post,
             timestamp = ic.s("timestamp_ms"),
+            // Where it leads: X's own link when it has one, else the post, else the first account.
+            link = ic.obj("notification_url")?.s("url")
+                ?: post?.let { "https://x.com/i/status/${it.id}" }
+                ?: users.firstOrNull()?.let { "https://x.com/${it.handle}" },
         )
     }
 
