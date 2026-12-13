@@ -1,5 +1,7 @@
 package com.grabsterstudios.materialx.model
 
+
+import java.net.URLDecoder
 /** Where an x.com / twitter.com link (opened from another app) should go in MaterialX. */
 sealed interface XLink {
     data class Post(val id: String) : XLink
@@ -57,5 +59,5 @@ object XLinks {
     private fun param(query: String, name: String): String? = query.split('&')
         .firstOrNull { it.substringBefore('=') == name }
         ?.substringAfter('=', "")
-        ?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() }
+        ?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }
 }

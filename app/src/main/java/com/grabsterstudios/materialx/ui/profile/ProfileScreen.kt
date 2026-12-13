@@ -1,18 +1,18 @@
 package com.grabsterstudios.materialx.ui.profile
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.material3.toShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -42,10 +41,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -58,7 +54,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -68,10 +63,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -83,13 +76,28 @@ import com.grabsterstudios.materialx.ui.common.displayUrl
 import com.grabsterstudios.materialx.ui.common.joinedDate
 import com.grabsterstudios.materialx.ui.nav.LocalBottomInset
 import com.grabsterstudios.materialx.ui.nav.LocalNavigator
-import com.grabsterstudios.materialx.ui.nav.WebKey
 import com.grabsterstudios.materialx.ui.post.Avatar
 import com.grabsterstudios.materialx.ui.nav.sharedProfileAvatar
 import com.grabsterstudios.materialx.ui.post.VerifiedBadge
 import com.grabsterstudios.materialx.ui.timeline.FollowButton
 import com.grabsterstudios.materialx.ui.timeline.TimelineList
 import com.grabsterstudios.materialx.ui.timeline.rememberTimeline
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.LaunchedEffect
+import com.grabsterstudios.materialx.designsystem.ContentTabs
+import com.grabsterstudios.materialx.slop.AccountLabel
+import com.grabsterstudios.materialx.slop.SlopRules
+import com.grabsterstudios.materialx.ui.nav.EditProfileKey
+import com.grabsterstudios.materialx.ui.nav.FollowListKey
+import com.grabsterstudios.materialx.ui.nav.ProfileOrigin
+import com.grabsterstudios.materialx.ui.post.PostCache
+import com.grabsterstudios.materialx.ui.slop.LocalSlopSheet
+import com.grabsterstudios.materialx.ui.slop.ProfileSlopAlert
+import com.grabsterstudios.materialx.ui.slop.SlopPill
+import com.grabsterstudios.materialx.ui.slop.SlopTarget
 
 private enum class ProfileTab(val label: String) { Posts("Posts"), Replies("Replies"), Media("Media") }
 
@@ -97,14 +105,14 @@ private enum class ProfileTab(val label: String) { Posts("Posts"), Replies("Repl
 fun ProfileScreen(handle: String, isRoot: Boolean = false) {
     val container = LocalAppContainer.current
     val nav = LocalNavigator.current
-    val edits by container.profileEdits.collectAsState()
+    val edits by container.profileEdits.collectAsStateWithLifecycle()
     // Reloads after a profile edit, keeping the old header on screen meanwhile.
     val result by produceState<Result<User?>?>(null, handle, edits) { value = runCatching { container.repo.userByHandle(handle) } }
     // Shown at once from what's already on screen (the post's author, the signed-in account), so
     // the page has its header from the first frame of the expand instead of a blank spinner.
     val seed = remember(handle) {
         container.viewer.value?.takeIf { it.handle.equals(handle, ignoreCase = true) }
-            ?: com.grabsterstudios.materialx.ui.post.PostCache.user(handle)
+            ?: PostCache.user(handle)
     }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
@@ -160,7 +168,7 @@ private fun ProfileContent(user: User, isRoot: Boolean) {
             contentPadding = PaddingValues(bottom = LocalBottomInset.current),
             refreshable = false,
             emptyText = if (user.isProtected && !user.following) "These posts are protected." else "No posts yet.",
-            ownPosts = tab == ProfileTab.Posts && com.grabsterstudios.materialx.LocalAppContainer.current.viewer.value?.id == user.id,
+            ownPosts = tab == ProfileTab.Posts && LocalAppContainer.current.viewer.collectAsStateWithLifecycle().value?.id == user.id,
         ) {
             item("header") {
                 // The back button rides on the banner, so it never floats over the bio.
@@ -184,7 +192,7 @@ private fun ProfileContent(user: User, isRoot: Boolean) {
                         navigationIcon = {
                             if (!isRoot) IconButton(onClick = nav::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                         },
-                        colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                     )
                     ProfileTabs(tab, selectTab, pinned = true)
                 }
@@ -217,7 +225,7 @@ fun StatusBarScrim(modifier: Modifier = Modifier) {
 
 @Composable
 private fun ProfileTabs(tab: ProfileTab, onSelect: (ProfileTab) -> Unit, pinned: Boolean = false) {
-    com.grabsterstudios.materialx.designsystem.ContentTabs(
+    ContentTabs(
         ProfileTab.entries, tab, onSelect, { it.label },
         containerColor = if (pinned) Color.Transparent else MaterialTheme.colorScheme.surface,
     )
@@ -228,7 +236,7 @@ private fun ProfileHeader(user: User) {
     val nav = LocalNavigator.current
     val uri = LocalUriHandler.current
     val container = LocalAppContainer.current
-    val viewer = container.viewer.value
+    val viewer by container.viewer.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxWidth()) {
         Box {
             // The banner is an inset rounded card; the round avatar overlaps its bottom edge.
@@ -239,33 +247,48 @@ private fun ProfileHeader(user: User) {
                 user.bannerUrl?.let { AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
             }
             Box(
-                Modifier.align(Alignment.BottomStart).offset(x = 24.dp, y = 48.dp).size(104.dp)
+                Modifier.align(Alignment.BottomStart).offset(x = 24.dp, y = AVATAR_OVERHANG).size(104.dp)
                     .clip(CircleShape).background(MaterialTheme.colorScheme.surface),
                 contentAlignment = Alignment.Center,
-            ) { Avatar(user, 96.dp, Modifier.sharedProfileAvatar(user.handle, active = com.grabsterstudios.materialx.ui.nav.ProfileOrigin.avatarId != null), clickable = false, shape = CircleShape) }
+            ) { Avatar(user, 96.dp, Modifier.sharedProfileAvatar(user.handle, active = ProfileOrigin.avatarId != null), clickable = false, shape = CircleShape) }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.End) {
+        // The button sits beside the avatar's overhang (ending level with it), so the name follows
+        // the avatar directly instead of after a row of its own.
+        Row(
+            Modifier.fillMaxWidth().height(AVATAR_OVERHANG).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.Bottom,
+        ) {
             if (viewer?.id == user.id) {
-                androidx.compose.material3.FilledTonalButton(
-                    onClick = { nav.open(com.grabsterstudios.materialx.ui.nav.EditProfileKey) },
-                    shapes = androidx.compose.material3.ButtonDefaults.shapes(),
+                FilledTonalButton(
+                    onClick = { nav.open(EditProfileKey) },
+                    shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text("Edit profile") }
             } else FollowButton(user, Modifier.heightIn(min = 48.dp))
         }
-        Column(Modifier.padding(horizontal = 20.dp).padding(top = 8.dp)) {
+        // One even gap you can see between every line: avatar, name, handle, bio, details and the
+        // counts. Text carries empty space above its capitals and below its baseline (more the
+        // bigger it is), so each gap is the same visible distance minus the space the two sides
+        // already bring (measured on the Fold at the default text size).
+        val trim = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both)
+        var below = AVATAR_RING // the empty space the line above leaves under itself
+        fun gap(above: Dp): Dp = (PROFILE_GAP - below - above).coerceAtLeast(0.dp)
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
+            Spacer(Modifier.height(gap(NAME_TOP)))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(user.name, style = MaterialTheme.typography.headlineMediumEmphasized, modifier = Modifier.weight(1f, fill = false))
+                Text(user.name, style = MaterialTheme.typography.headlineMediumEmphasized.copy(lineHeightStyle = trim), modifier = Modifier.weight(1f, fill = false))
                 VerifiedBadge(user.verification, 24.dp)
                 if (user.isProtected) Icon(Icons.Outlined.Lock, "Protected", Modifier.padding(start = 4.dp).size(20.dp))
             }
+            below = NAME_BOTTOM
             // The handle and its chips share one line (wrapping when narrow), all 32dp tall.
+            Spacer(Modifier.height(gap(0.dp)))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("@${user.handle}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("@${user.handle}", style = MaterialTheme.typography.titleMedium.copy(lineHeightStyle = trim), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (user.followedBy) {
                     Surface(
                         color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -278,20 +301,33 @@ private fun ProfileHeader(user: User) {
                 }
                 ProfileSlopChip(user)
             }
-            com.grabsterstudios.materialx.ui.slop.ProfileSlopAlert(user, Modifier.padding(top = 12.dp))
-            user.bio?.takeIf { it.isNotBlank() }?.let { RichText(it, nav, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyLarge) }
-            FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                user.location?.takeIf { it.isNotBlank() }?.let { Meta(Icons.Outlined.Place, it) }
-                user.url?.let { u -> Meta(Icons.Outlined.Link, displayUrl(u), MaterialTheme.colorScheme.primary) { uri.openUri(container.cleanLink(u)) } }
-                joinedDate(user.createdAt)?.let { Meta(Icons.Outlined.CalendarMonth, it) }
+            below = 0.dp
+            ProfileSlopAlert(user, Modifier.padding(top = PROFILE_GAP))
+            user.bio?.takeIf { it.isNotBlank() }?.let {
+                Spacer(Modifier.height(gap(BIO_TOP)))
+                RichText(it, nav, style = MaterialTheme.typography.bodyLarge)
+                below = BIO_BOTTOM
             }
-            Row(Modifier.padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val location = user.location?.takeIf { it.isNotBlank() }
+            val joined = joinedDate(user.createdAt)
+            // Left out entirely when empty, so it doesn't add a second gap.
+            if (location != null || user.url != null || joined != null) {
+                Spacer(Modifier.height(gap(META_TOP)))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    location?.let { Meta(Icons.Outlined.Place, it) }
+                    user.url?.let { u -> Meta(Icons.Outlined.Link, displayUrl(u), MaterialTheme.colorScheme.primary) { uri.openUri(container.cleanLink(u)) } }
+                    joined?.let { Meta(Icons.Outlined.CalendarMonth, it) }
+                }
+                below = META_BOTTOM
+            }
+            Spacer(Modifier.height(gap(0.dp)))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatTile(user.postsCount, "Posts", MaterialTheme.colorScheme.secondaryContainer, Modifier.weight(1f))
                 StatTile(user.followingCount, "Following", MaterialTheme.colorScheme.primaryContainer, Modifier.weight(1f)) {
-                    nav.open(com.grabsterstudios.materialx.ui.nav.FollowListKey(user.id, user.handle, "Following"))
+                    nav.open(FollowListKey(user.id, user.handle, "Following"))
                 }
                 StatTile(user.followersCount, "Followers", MaterialTheme.colorScheme.tertiaryContainer, Modifier.weight(1f)) {
-                    nav.open(com.grabsterstudios.materialx.ui.nav.FollowListKey(user.id, user.handle, "Followers"))
+                    nav.open(FollowListKey(user.id, user.handle, "Followers"))
                 }
             }
         }
@@ -303,17 +339,17 @@ private fun ProfileHeader(user: User) {
  * a plain "Zero Slop" chip instead, for marking it; either one opens the Zero Slop sheet.
  */
 @Composable
-private fun ProfileSlopChip(user: com.grabsterstudios.materialx.model.User) {
-    val c = com.grabsterstudios.materialx.LocalAppContainer.current
-    if (!c.zeroSlopSettings.collectAsState().value.enabled) return
-    val sheet = com.grabsterstudios.materialx.ui.slop.LocalSlopSheet.current
-    val handle = com.grabsterstudios.materialx.slop.SlopRules.accountId(user.handle)
-    androidx.compose.runtime.LaunchedEffect(handle) { c.zeroSlop.lookupAccount(user.handle) }
-    val label = c.zeroSlop.accounts.collectAsState().value[handle]?.label
-        ?: c.zeroSlop.suspects.collectAsState().value[handle]?.let { com.grabsterstudios.materialx.slop.AccountLabel.Suspicious }
-    val open = { sheet.target = com.grabsterstudios.materialx.ui.slop.SlopTarget.OfAccount(user) }
+private fun ProfileSlopChip(user: User) {
+    val c = LocalAppContainer.current
+    if (!c.zeroSlopSettings.collectAsStateWithLifecycle().value.enabled) return
+    val sheet = LocalSlopSheet.current
+    val handle = SlopRules.accountId(user.handle)
+    LaunchedEffect(handle) { c.zeroSlop.lookupAccount(user.handle) }
+    val label = c.zeroSlop.accounts.collectAsStateWithLifecycle().value[handle]?.label
+        ?: c.zeroSlop.suspects.collectAsStateWithLifecycle().value[handle]?.let { AccountLabel.Suspicious }
+    val open = { sheet.target = SlopTarget.OfAccount(user) }
     if (label != null) {
-        com.grabsterstudios.materialx.ui.slop.SlopPill(label.label, label.tone, open, large = true)
+        SlopPill(label.label, label.tone, open, large = true)
         return
     }
     Surface(
@@ -335,11 +371,11 @@ private fun StatTile(n: Long, label: String, color: Color, modifier: Modifier = 
             // Narrow columns (two-pane) shrink the text rather than breaking words.
             Text(
                 compactCount(n, true), style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1,
-                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = MaterialTheme.typography.titleLargeEmphasized.fontSize),
+                autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = MaterialTheme.typography.titleLargeEmphasized.fontSize),
             )
             Text(
                 label, style = MaterialTheme.typography.labelLarge, maxLines = 1,
-                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = MaterialTheme.typography.labelLarge.fontSize),
+                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = MaterialTheme.typography.labelLarge.fontSize),
             )
         }
     }
@@ -359,3 +395,17 @@ private fun Meta(icon: ImageVector, text: String, color: Color = MaterialTheme.c
     }
 }
 
+
+/** How far the profile avatar hangs below the banner (the Follow button sits beside it). */
+private val AVATAR_OVERHANG: Dp = 48.dp
+
+// The profile header: the visible gap between its lines, and the empty space each line brings
+// above and below what you see (the avatar's ring; text above its capitals and below its baseline).
+private val PROFILE_GAP = 14.dp
+private val AVATAR_RING = 4.dp
+private val NAME_TOP = 6.5.dp
+private val NAME_BOTTOM = 14.dp
+private val BIO_TOP = 12.dp
+private val BIO_BOTTOM = 7.dp
+private val META_TOP = 2.dp
+private val META_BOTTOM = 4.dp

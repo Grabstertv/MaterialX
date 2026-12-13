@@ -141,6 +141,8 @@ data class Post(
     val inReplyToId: String? = null,
     /** Who may reply, when the author limited it ("Only accounts @x mentions can reply"). */
     val replyLimit: String? = null,
+    /** Who may reply, as a setting (the author's own posts offer to change it). */
+    val replyControl: ReplyControl = ReplyControl.Everyone,
     val conversationId: String? = null,
     /** Premium formatting (bold / italic ranges) over [text]. */
     val styles: List<TextStyleSpan> = emptyList(),
@@ -225,12 +227,41 @@ data class TimelinePage(
 )
 
 /** A link over [start, end) of some text that shows it under other words (a note's shortened sources). */
-@kotlinx.serialization.Serializable
+@Serializable
 data class TextLink(val start: Int, val end: Int, val url: String)
 
 /** Bold and/or italic over [start, end) of a post's text (X Premium formatting). */
-@kotlinx.serialization.Serializable
+@Serializable
 data class TextStyleSpan(val start: Int, val end: Int, val bold: Boolean = false, val italic: Boolean = false) {
     /** X's names for the styles, as sent in `richtext_types`. */
     val types: List<String> get() = buildList { if (bold) add("Bold"); if (italic) add("Italic") }
 }
+
+/**
+ * Who can reply to a post, as x.com's composer offers it. [wire] is X's `conversation_control`
+ * mode (null = anyone can reply).
+ */
+@Serializable
+enum class ReplyControl(val wire: String?) {
+    Everyone(null),
+    /** Accounts the author follows (and mentions). */
+    Following("Community"),
+    Verified("Verified"),
+    /** Only accounts mentioned in the post. */
+    Mentioned("ByInvitation");
+
+    companion object {
+        fun fromWire(mode: String?): ReplyControl = entries.firstOrNull { it.wire != null && it.wire == mode } ?: Everyone
+    }
+}
+
+/** A post waiting on X to be published at [executeAt] (epoch ms). */
+@Serializable
+data class ScheduledTweet(
+    val id: String,
+    val executeAt: Long,
+    val text: String,
+    val mediaIds: List<String> = emptyList(),
+    /** Preview images for the attached media, when X sends them. */
+    val mediaUrls: List<String> = emptyList(),
+)

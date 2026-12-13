@@ -44,6 +44,11 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import android.app.PendingIntent
+import android.content.Intent
+import java.io.FileOutputStream
+import java.time.Duration
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Saves a photo (original size) or a video / GIF into the shared gallery through MediaStore:
@@ -76,7 +81,7 @@ class MediaDownloader(
     private val queue = Mutex()
 
     /** No HTTP cache and a long read timeout: big files shouldn't fill the cache or time out. */
-    private val http = http.newBuilder().cache(null).readTimeout(java.time.Duration.ofSeconds(60)).build()
+    private val http = http.newBuilder().cache(null).readTimeout(Duration.ofSeconds(60)).build()
 
     fun canSave(m: Media): Boolean = when (m.type) {
         MediaType.Photo -> true
@@ -85,7 +90,7 @@ class MediaDownloader(
 
     fun clear(url: String) = _jobs.update { it - url }
 
-    private val running = java.util.concurrent.ConcurrentHashMap<String, Job>()
+    private val running = ConcurrentHashMap<String, Job>()
 
     /** Starts saving [m] unless it's already going. Watch [jobs] for progress. */
     fun start(m: Media) {
@@ -159,7 +164,7 @@ class MediaDownloader(
                     if (length > 0) total = (if (resumed) have else 0L) + length
                     var written = if (resumed) have else 0L
                     var lastReport = 0L
-                    java.io.FileOutputStream(out, resumed).use { sink ->
+                    FileOutputStream(out, resumed).use { sink ->
                         res.body.byteStream().use { src ->
                             val buf = ByteArray(64 * 1024)
                             while (isActive) {
@@ -263,7 +268,7 @@ class MediaDownloader(
                 .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
                 .setProgress(100, pct.coerceAtLeast(0), pct < 0)
                 .build()
-            runCatching { NotificationManagerCompat.from(context).notify(NOTICE_ID, n) }
+            XNotifications.post(context, NOTICE_ID, n)
         }
 
         fun cancel() { if (shown) NotificationManagerCompat.from(context).cancel(NOTICE_ID) }
@@ -271,15 +276,15 @@ class MediaDownloader(
         /** After a long download the viewer may be gone, so the notification says it's saved. */
         fun finish(saved: Saved) {
             if (!shown) return
-            val open = android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(saved.uri, saved.mime)
-                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            val pi = android.app.PendingIntent.getActivity(context, NOTICE_ID, open, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+            val open = Intent(Intent.ACTION_VIEW).setDataAndType(saved.uri, saved.mime)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val pi = PendingIntent.getActivity(context, NOTICE_ID, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val n = NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_launcher_monochrome)
                 .setContentTitle("Saved to ${saved.folder}")
                 .setContentIntent(pi).setAutoCancel(true).setSilent(true)
                 .build()
-            runCatching { NotificationManagerCompat.from(context).notify(NOTICE_ID, n) }
+            XNotifications.post(context, NOTICE_ID, n)
         }
     }
 

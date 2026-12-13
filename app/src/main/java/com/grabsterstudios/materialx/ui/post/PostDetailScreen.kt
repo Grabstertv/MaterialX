@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.post
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,7 +38,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -69,6 +69,12 @@ import com.grabsterstudios.materialx.ui.nav.sharedPost
 import com.grabsterstudios.materialx.ui.nav.sharedPostContent
 import com.grabsterstudios.materialx.ui.timeline.rememberTimeline
 import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 
 private val AVATAR = 40.dp
 private val ROW_START = 16.dp
@@ -97,8 +103,8 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
     var sort by rememberSaveable { mutableStateOf(ReplySort.Relevant) }
     val vm = rememberTimeline("detail-$id-${sort.name}") { cursor -> repo.tweetDetail(id, sort, cursor) }
     val container = LocalAppContainer.current
-    val state by vm.state.collectAsState()
-    val deleted by container.deletedPosts.collectAsState()
+    val state by vm.state.collectAsStateWithLifecycle()
+    val deleted by container.deletedPosts.collectAsStateWithLifecycle()
     // This post deleted: close it. A reply posted to it (or within its thread): refresh to show it.
     LaunchedEffect(deleted) { if (id in deleted) nav.back() }
     LaunchedEffect(id) {
@@ -122,7 +128,7 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
     // still fading in (D54).
     // Saved, so coming back to the page restores its scroll position with every item there.
     var settled by rememberSaveable(id) { mutableStateOf(false) }
-    LaunchedEffect(id) { if (!settled) { repeat(2) { androidx.compose.runtime.withFrameNanos { } }; settled = true } }
+    LaunchedEffect(id) { if (!settled) { repeat(2) { withFrameNanos { } }; settled = true } }
     val list = rememberLazyListState()
     val scroll = TopAppBarDefaults.pinnedScrollBehavior()
 
@@ -157,7 +163,7 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
     // (stops in the background and when the page closes). Likes, reposts and bookmarks go through
     // the shared interaction state, so every screen shows them; replies, quotes and views here.
     var live by remember(id) { mutableStateOf<Post?>(null) }
-    val foreground by container.foreground.collectAsState()
+    val foreground by container.foreground.collectAsStateWithLifecycle()
     LaunchedEffect(id, foreground) {
         if (!foreground) return@LaunchedEffect
         while (true) {
@@ -199,7 +205,7 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
                 scrollBehavior = scroll,
             )
         },
-        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
+        contentWindowInsets = WindowInsets(0),
     ) { padding ->
         LazyColumn(
             state = list,
@@ -210,7 +216,7 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
                 s.initialLoading && focal == null -> item("loading") { Box(Modifier.fillMaxWidth().padding(48.dp), Alignment.Center) { LoadingIndicator() } }
                 focal == null && s.error != null -> item("error") {
                     Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(s.error!!, style = MaterialTheme.typography.bodyLarge)
+                        Text(s.error, style = MaterialTheme.typography.bodyLarge)
                         Spacer(Modifier.height(12.dp))
                         OutlinedButton(onClick = { vm.retry() }) { Text("Retry") }
                     }
@@ -256,15 +262,23 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
                             { when (it) { ReplySort.Relevant -> "Top"; ReplySort.Recent -> "Recent"; ReplySort.Likes -> "Most liked" } },
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                         )
-                        // The author limited replies: say so, like x.com ("Who can reply?").
-                        focal.replyLimit?.let { limit ->
+                        // The author limited replies: say so, like x.com ("Who can reply?"). A change made
+                        // from the menu here shows at once, in X's words.
+                        val changed = LocalAppContainer.current.interactions.replyControls.collectAsStateWithLifecycle().value[focal.id]
+                        val limit = if (changed == null) focal.replyLimit else when (changed) {
+                            com.grabsterstudios.materialx.model.ReplyControl.Everyone -> null
+                            com.grabsterstudios.materialx.model.ReplyControl.Following -> "Only accounts @${focal.author.handle} follows or mentioned can reply."
+                            com.grabsterstudios.materialx.model.ReplyControl.Verified -> "Only verified accounts can reply."
+                            com.grabsterstudios.materialx.model.ReplyControl.Mentioned -> "Only accounts @${focal.author.handle} mentioned can reply."
+                        }
+                        limit?.let { limit ->
                             Surface(
                                 shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                             ) {
                                 Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(androidx.compose.material.icons.Icons.Outlined.Lock, null, Modifier.size(20.dp))
+                                    Icon(Icons.Outlined.Lock, null, Modifier.size(20.dp))
                                     Spacer(Modifier.width(12.dp))
                                     Column {
                                         Text("Who can reply?", style = MaterialTheme.typography.titleSmallEmphasized)
@@ -300,7 +314,7 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
                 else if (s.appending || s.initialLoading) item("append") { Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { LoadingIndicator() } }
                 else if (s.error != null) item("append-error") {
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (focalIndex < 0) "Replies couldn't load. ${s.error}" else s.error!!, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Text(if (focalIndex < 0) "Replies couldn't load. ${s.error}" else s.error, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         OutlinedButton(onClick = { vm.retry() }) { Text("Retry") }
                     }
                 }
@@ -313,14 +327,14 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
 @Composable
 private fun Sheet(
     modifier: Modifier = Modifier,
-    color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceContainer,
+    color: Color = MaterialTheme.colorScheme.surfaceContainer,
     top: Boolean, bottom: Boolean,
     content: @Composable () -> Unit,
 ) {
     val r = 28.dp
     Surface(
         color = color,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(
+        shape = RoundedCornerShape(
             topStart = if (top) r else 0.dp, topEnd = if (top) r else 0.dp,
             bottomStart = if (bottom) r else 0.dp, bottomEnd = if (bottom) r else 0.dp,
         ),
@@ -356,7 +370,7 @@ private fun ReplyRow(post: Post, lineTop: Boolean, lineBottom: Boolean, placemen
                     val rx = (ROW_START + DEPTH_INDENT * (level - 1) + 4.dp).toPx()
                     drawLine(
                         rails[(level - 1) % rails.size].copy(alpha = 0.7f), Offset(rx, 4.dp.toPx()), Offset(rx, size.height - 4.dp.toPx()),
-                        3.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round,
+                        3.dp.toPx(), StrokeCap.Round,
                     )
                 }
             }
@@ -375,7 +389,7 @@ private fun ReplyRow(post: Post, lineTop: Boolean, lineBottom: Boolean, placemen
                         VerifiedBadge(post.author.verification)
                         if (placement?.byAuthor == true) {
                             Surface(
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                                shape = RoundedCornerShape(50),
                                 color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer,
                                 modifier = Modifier.padding(start = 6.dp),
                             ) { Text("Author", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) }
@@ -415,8 +429,8 @@ private fun HeroPost(post: Post, connected: Boolean) {
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (connected) 2.dp else 4.dp).sharedPost(post.id),
     ) {
-        androidx.compose.runtime.CompositionLocalProvider(LocalActionPillColor provides MaterialTheme.colorScheme.surfaceBright) {
-        Column(Modifier.sharedPostContent(post.id).padding(vertical = 18.dp)) {
+        CompositionLocalProvider(LocalActionPillColor provides MaterialTheme.colorScheme.surfaceBright) {
+        Column(Modifier.sharedPostContent(post.id).padding(top = 18.dp, bottom = 12.dp)) {
             PostHeader(post, Modifier.padding(start = 18.dp, end = 4.dp), avatar = 52.dp)
             PostBody(post, Modifier.padding(horizontal = 18.dp), large = true)
             FlowRow(

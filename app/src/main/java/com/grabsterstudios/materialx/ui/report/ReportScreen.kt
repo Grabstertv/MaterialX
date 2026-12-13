@@ -1,5 +1,10 @@
 package com.grabsterstudios.materialx.ui.report
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.core.graphics.createBitmap
+import com.grabsterstudios.materialx.ui.web.WebViewCache
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Bitmap
@@ -8,7 +13,6 @@ import android.net.Uri
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +27,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -32,8 +35,15 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.minimumInteractiveComponentSize
+import com.grabsterstudios.materialx.ui.post.CardPosition
+import com.grabsterstudios.materialx.ui.post.cardShape
+import com.grabsterstudios.materialx.ui.settings.GroupLabel
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -50,7 +60,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,6 +89,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * "Report a problem" (D38): what's wrong in the person's words, plus what they choose to attach:
@@ -96,7 +106,7 @@ fun ReportScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val uri = LocalUriHandler.current
     val scope = rememberCoroutineScope()
-    val viewer by container.viewer.collectAsState()
+    val viewer by container.viewer.collectAsStateWithLifecycle()
     val snap = remember { report.pending ?: AppSnapshot("", emptyList(), null, null, null, null, 0, 0) }
     val crash = remember { container.diagnostics.lastCrash() }
 
@@ -131,12 +141,14 @@ fun ReportScreen(onBack: () -> Unit) {
             captureUrl?.let { url ->
                 SiteCaptureView(url, Modifier.fillMaxSize().graphicsLayer { alpha = 0f }) { site = it; captureUrl = null }
             }
+            // Laid out like the settings pages: group labels over tonal cards, the parts to include
+            // as a connected group of rows.
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
-                Section("What happened?") {
-                    FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GroupLabel("What happened?")
+                Section {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Kind.entries.forEach { k -> FilterChip(kind == k, { kind = k; built = null }, { Text(k.label) }) }
                     }
                     OutlinedTextField(
@@ -146,16 +158,16 @@ fun ReportScreen(onBack: () -> Unit) {
                             Text(if (kind == Kind.Missing) "What does x.com show that the app doesn't?" else "What you did, what you expected, what you saw")
                         },
                         minLines = 3,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                Section("x.com page") {
+                GroupLabel("x.com page")
+                Section {
                     Text(
                         "The same screen on x.com, to compare. For something missing, paste the x.com address where you see it.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp),
                     )
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(siteUrl, { siteUrl = it }, singleLine = true, label = { Text("x.com address") }, modifier = Modifier.weight(1f))
                         Spacer(Modifier.width(8.dp))
                         FilledTonalButton(
@@ -166,55 +178,53 @@ fun ReportScreen(onBack: () -> Unit) {
                                     include = include + Part.SitePage
                                 } else nav.showMessage("Use an x.com address")
                             },
-                            enabled = captureUrl == null, modifier = Modifier.heightIn(min = 48.dp),
+                            enabled = captureUrl == null, shapes = ButtonDefaults.shapes(),
+                            // Level with the text field's outline (which sits below its floating label).
+                            modifier = Modifier.padding(top = 8.dp).heightIn(min = 56.dp),
                         ) { Text(if (site == null) "Load" else "Reload") }
                     }
                     when {
-                        captureUrl != null -> Column(Modifier.padding(horizontal = 16.dp)) {
+                        captureUrl != null -> Column {
                             Text("Loading the page on x.com…", style = MaterialTheme.typography.bodyMedium)
                             LinearWavyProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
                         }
-                        site?.error != null -> Text("Couldn't load it: ${site?.error}", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
-                        site != null -> Text("Page captured.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp))
+                        site?.error != null -> Text("Couldn't load it: ${site?.error}", color = MaterialTheme.colorScheme.error)
+                        site != null -> Text("Page captured.", style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-                Section("Include in the report") {
-                    Part.entries.forEach { p ->
-                        val available = when (p) {
-                            Part.Crash -> crash != null
-                            Part.SitePage, Part.SiteShot -> site != null || captureUrl != null
-                            Part.AppShot -> snap.screenshot != null
-                            else -> true
+                GroupLabel("Include in the report")
+                val parts = Part.entries.filter { p ->
+                    when (p) {
+                        Part.Crash -> crash != null
+                        Part.SitePage, Part.SiteShot -> site != null || captureUrl != null
+                        Part.AppShot -> snap.screenshot != null
+                        else -> true
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    parts.forEachIndexed { i, p ->
+                        val position = when {
+                            parts.size == 1 -> CardPosition.Single
+                            i == 0 -> CardPosition.First
+                            i == parts.lastIndex -> CardPosition.Last
+                            else -> CardPosition.Middle
                         }
-                        if (!available) return@forEach
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                                .clickable { include = if (p in include) include - p else include + p; built = null }
-                                .padding(start = 8.dp, end = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(p in include, null)
-                            Column(Modifier.weight(1f).padding(start = 8.dp, top = 6.dp, bottom = 6.dp)) {
-                                Text(p.title, style = MaterialTheme.typography.bodyLarge)
-                                Text(p.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        IncludeRow(p, p in include, position, onChange = { on -> include = if (on) include + p else include - p; built = null }) {
+                            val all = ReportBuilder.parts(container, snap, site, include + p, kind, what, viewer?.handle, viewer?.id)
+                            val name = when (p) {
+                                Part.Device -> "device.json"; Part.AppScreen -> "app-screen.json"; Part.SitePage -> "site-page.json"
+                                Part.Api -> "api.json"; Part.Crash -> "crash.txt"; Part.AppShot -> "app.png"; Part.SiteShot -> "x.png"
+                                Part.RealText -> "app-screen.json"; Part.RawData -> "x-data.json"
                             }
-                            TextButton(onClick = {
-                                val all = ReportBuilder.parts(container, snap, site, include + p, kind, what, viewer?.handle, viewer?.id)
-                                val name = when (p) {
-                                    Part.Device -> "device.json"; Part.AppScreen -> "app-screen.json"; Part.SitePage -> "site-page.json"
-                                    Part.Api -> "api.json"; Part.Crash -> "crash.txt"; Part.AppShot -> "app.png"; Part.SiteShot -> "x.png"
-                                    Part.RealText -> "app-screen.json"; Part.RawData -> "x-data.json"
-                                }
-                                all[name]?.let { preview = name to it } ?: nav.showMessage("Nothing to show yet")
-                            }) { Text("Preview") }
+                            all[name]?.let { preview = name to it } ?: nav.showMessage("Nothing to show yet")
                         }
                     }
-                    Text(
-                        "Never included: your cookies or session, and your own handle and account id.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
                 }
+                Text(
+                    "Never included: your cookies or session, and your own handle and account id.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp),
+                )
                 Button(
                     onClick = {
                         building = true
@@ -226,10 +236,11 @@ fun ReportScreen(onBack: () -> Unit) {
                         }
                     },
                     enabled = !building && captureUrl == null && what.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.fillMaxWidth().padding(top = 24.dp).heightIn(min = 56.dp),
                 ) { Text(if (what.isBlank()) "Describe the problem first" else "Create report") }
                 built?.let { file ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(
                             onClick = {
                                 val title = "${kind.label}: ${snap.stack.lastOrNull()?.let { it::class.simpleName?.removeSuffix("Key") } ?: "app"}"
@@ -259,6 +270,7 @@ fun ReportScreen(onBack: () -> Unit) {
                     Text(
                         "On GitHub, drag ${file.name} (in Downloads/MaterialX) into the issue.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp),
                     )
                 }
                 Spacer(Modifier.height(32.dp).navigationBarsPadding())
@@ -282,15 +294,36 @@ fun ReportScreen(onBack: () -> Unit) {
     }
 }
 
+/** One tonal card of the form, 16dp inside with 12dp between its parts. */
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth(),
+private fun Section(content: @Composable ColumnScope.() -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    }
+}
+
+/** A part of the report as a settings-style row: tick it on or off anywhere, or preview it. */
+@Composable
+private fun IncludeRow(part: Part, checked: Boolean, position: CardPosition, onChange: (Boolean) -> Unit, onPreview: () -> Unit) {
+    Surface(
+        checked = checked, onCheckedChange = onChange,
+        color = MaterialTheme.colorScheme.surfaceContainer, shape = cardShape(position, 28.dp), modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(vertical = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-            content()
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // The box's own 48dp touch area brings it to 16dp from the edge, like the text below.
+            Checkbox(checked, null, Modifier.minimumInteractiveComponentSize())
+            Column(Modifier.weight(1f).padding(start = 4.dp, end = 8.dp)) {
+                Text(part.title, style = MaterialTheme.typography.titleMedium)
+                Text(part.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            FilledTonalButton(
+                onClick = onPreview, shapes = ButtonDefaults.shapes(),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                modifier = Modifier.heightIn(min = 40.dp),
+            ) { Text("Preview") }
         }
     }
 }
@@ -367,11 +400,11 @@ private fun SiteCaptureView(url: String, modifier: Modifier, onDone: (SiteCaptur
         if (finished) delay(6_000)
         w.evaluateJavascript(OUTLINE) { raw ->
             val parsed = runCatching {
-                val s = Json.parseToJsonElement(raw).let { (it as kotlinx.serialization.json.JsonPrimitive).content }
+                val s = Json.parseToJsonElement(raw).let { (it as JsonPrimitive).content }
                 Json.parseToJsonElement(s) as kotlinx.serialization.json.JsonObject
             }.getOrNull()
             val shot = runCatching {
-                Bitmap.createBitmap(w.width.coerceAtLeast(1), w.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888).also { w.draw(Canvas(it)) }
+                createBitmap(w.width.coerceAtLeast(1), w.height.coerceAtLeast(1)).also { w.draw(Canvas(it)) }
             }.getOrNull()
             onDone(
                 SiteCapture(
@@ -381,7 +414,9 @@ private fun SiteCaptureView(url: String, modifier: Modifier, onDone: (SiteCaptur
             )
         }
     }
-    AndroidView(
+    var renderKey by remember { mutableIntStateOf(0) }
+    key(renderKey) {
+        AndroidView(
         factory = { ctx ->
             WebView(ctx).apply {
                 settings.javaScriptEnabled = true
@@ -391,6 +426,13 @@ private fun SiteCaptureView(url: String, modifier: Modifier, onDone: (SiteCaptur
                     WebViewCompat.addDocumentStartJavaScript(this, RECORDER, setOf("https://x.com"))
                 }
                 webViewClient = object : WebViewClient() {
+                    // The page's renderer crashed or was killed for memory: a fresh WebView takes its place
+                    // (and loads the page again) instead of the whole app going down with it.
+                    override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                        WebViewCache.markDead(view)
+                        renderKey++
+                        return true
+                    }
                     override fun onPageFinished(v: WebView?, u: String?) { finished = true }
                 }
                 loadUrl(url)
@@ -400,4 +442,5 @@ private fun SiteCaptureView(url: String, modifier: Modifier, onDone: (SiteCaptur
         onRelease = { it.destroy() },
         modifier = modifier,
     )
+    }
 }

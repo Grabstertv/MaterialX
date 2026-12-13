@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.data.drafts
 
+import com.grabsterstudios.materialx.model.ReplyControl
 import com.grabsterstudios.materialx.model.TextStyleSpan
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -8,27 +9,59 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.UUID
+import java.io.InputStream
 
 /** A photo, video or GIF kept with a draft: a file of the draft store's own (see [DraftStore.keep]). */
 @Serializable
 data class DraftMedia(val path: String, val mime: String, val alt: String = "")
 
-/** One post of a draft (a thread has several). */
+/** A text poll: 2–4 [choices] (25 characters each on X), open for [minutes] (5 min to 7 days). */
+@Serializable
+data class DraftPoll(val choices: List<String> = listOf("", ""), val minutes: Int = DEFAULT_MINUTES) {
+    /** Ready to post: at least two choices filled in, none too long. */
+    val isComplete: Boolean
+        get() = choices.count { it.isNotBlank() } >= 2 && choices.all { it.trim().length <= MAX_CHOICE } && minutes in MIN_MINUTES..MAX_MINUTES
+
+    /** The filled-in choices, in order (empty fields between them are skipped). */
+    val filled: List<String> get() = choices.map { it.trim() }.filter { it.isNotEmpty() }
+
+    companion object {
+        const val MAX_CHOICE = 25
+        const val MAX_CHOICES = 4
+        const val MIN_MINUTES = 5
+        const val MAX_MINUTES = 7 * 24 * 60
+        const val DEFAULT_MINUTES = 24 * 60
+    }
+}
+
+/** One post of a draft (a thread has several). A post has media or a poll, never both. */
 @Serializable
 data class DraftSegment(
     val text: String = "",
     val styles: List<TextStyleSpan> = emptyList(),
     val media: List<DraftMedia> = emptyList(),
+    val poll: DraftPoll? = null,
 ) {
-    val isEmpty: Boolean get() = text.isBlank() && media.isEmpty()
+    val isEmpty: Boolean get() = text.isBlank() && media.isEmpty() && poll == null
 }
+
+/**
+ * A post held on the phone to go out at [at] (epoch ms), from the account [accountId]: what X
+ * itself can't schedule (threads, replies…), see [ScheduleRoute].
+ */
+@Serializable
+data class DraftSchedule(val at: Long, val accountId: String)
 
 /**
  * Why a draft didn't go out. [posted] parts of a thread did (the last one is [lastPostedId]):
  * sending it again picks up after them, replying to that post.
  */
 @Serializable
-data class DraftFailure(val message: String, val posted: Int = 0, val lastPostedId: String? = null)
+data class DraftFailure(
+    val message: String, val posted: Int = 0, val lastPostedId: String? = null,
+    /** It was being scheduled for this time (epoch ms): opening it picks the time up again. */
+    val scheduledFor: Long? = null,
+)
 
 /**
  * A post, reply, quote or thread not sent yet, kept on the phone (D61). [sending]: handed to the
@@ -47,6 +80,12 @@ data class Draft(
     val segments: List<DraftSegment> = listOf(DraftSegment()),
     val failure: DraftFailure? = null,
     val sending: Boolean = false,
+    /** Who can reply, for every post of it. */
+    val replyControl: ReplyControl = ReplyControl.Everyone,
+    /** Set when it waits on the phone for its time (shown under Scheduled, not Drafts). */
+    val schedule: DraftSchedule? = null,
+    /** A template's name (templates only; empty = its first line). */
+    val name: String = "",
 ) {
     /** The parts still to post: all of them, or those after a thread's posted ones. */
     val remaining: List<DraftSegment> get() = segments.filter { !it.isEmpty }.drop(failure?.posted ?: 0)
@@ -110,7 +149,7 @@ class DraftStore(private val dir: File) {
     }
 
     /** Like [keep], from a stream (a picked or shared photo or video). */
-    fun keep(input: java.io.InputStream, ext: String): File {
+    fun keep(input: InputStream, ext: String): File {
         mediaDir.mkdirs()
         val out = File(mediaDir, "${UUID.randomUUID()}.$ext")
         out.outputStream().use { input.copyTo(it) }
@@ -119,10 +158,27 @@ class DraftStore(private val dir: File) {
 
     fun owns(path: String): Boolean = File(path).parentFile?.canonicalPath == mediaDir.canonicalPath
 
+    /**
+     * [draft] with every media file copied into this store (a template made from a draft), so
+     * the two never share files. Files that are gone are left out.
+     */
+    fun adopt(draft: Draft): Draft = draft.copy(
+        segments = draft.segments.map { s ->
+            s.copy(media = s.media.mapNotNull { m ->
+                val f = File(m.path)
+                when {
+                    owns(m.path) -> m
+                    f.exists() -> m.copy(path = keep(f, f.extension.ifEmpty { "bin" }).path)
+                    else -> null
+                }
+            })
+        },
+    )
+
     /** Drafts left [Draft.sending] by an app that was closed mid-send become failed ones. */
     fun recoverInterrupted() {
         _drafts.value.filter { it.sending }.forEach { d ->
-            save(d.copy(sending = false, failure = d.failure ?: DraftFailure("Interrupted before it finished sending")))
+            save(d.copy(sending = false, schedule = null, failure = d.failure ?: DraftFailure("Interrupted before it finished sending")))
         }
     }
 

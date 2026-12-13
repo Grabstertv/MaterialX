@@ -1,5 +1,7 @@
 package com.grabsterstudios.materialx.ui.report
 
+import java.net.URLEncoder
+import androidx.core.graphics.createBitmap
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -30,6 +32,7 @@ import com.grabsterstudios.materialx.ui.nav.SelfProfileKey
 import com.grabsterstudios.materialx.ui.nav.WebKey
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
+import androidx.compose.ui.node.RootForTest
 
 /** One node of the app screen's accessibility (semantics) tree, with its real text. */
 data class ScreenNode(
@@ -85,7 +88,7 @@ class ReportController {
             null, HomeKey -> "https://x.com/home"
             is PostKey -> "https://x.com/i/status/${key.id}"
             is ProfileKey -> "https://x.com/${key.handle}"
-            is SearchKey -> key.query?.let { "https://x.com/search?q=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "https://x.com/explore"
+            is SearchKey -> key.query?.let { "https://x.com/search?q=" + URLEncoder.encode(it, "UTF-8") } ?: "https://x.com/explore"
             NotificationsKey -> "https://x.com/notifications"
             BookmarksKey -> "https://x.com/i/bookmarks"
             CommunitiesKey -> "https://x.com/i/communities"
@@ -98,7 +101,7 @@ class ReportController {
         }
 
         private fun semanticsTree(view: View): ScreenNode? {
-            val owner = (view as? androidx.compose.ui.node.RootForTest)?.semanticsOwner ?: return null
+            val owner = (view as? RootForTest)?.semanticsOwner ?: return null
             var count = 0
             fun node(n: SemanticsNode, depth: Int): ScreenNode {
                 count++
@@ -123,7 +126,7 @@ class ReportController {
             val window = view.context.findActivity()?.window ?: return null
             val root = view.rootView
             if (root.width <= 0 || root.height <= 0) return null
-            val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+            val bmp = createBitmap(root.width, root.height)
             return suspendCancellableCoroutine { cont ->
                 PixelCopy.request(window, bmp, { result -> cont.resume(if (result == PixelCopy.SUCCESS) bmp else null) }, Handler(Looper.getMainLooper()))
             }

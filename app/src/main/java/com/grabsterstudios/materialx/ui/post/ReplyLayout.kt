@@ -25,7 +25,7 @@ fun placeReplies(posts: List<Post>, focal: Post): List<ReplyPlacement> {
         val connected = above != null && parent == above.id
         val depth = when {
             parent == null || parent == focal.id -> 0
-            connected -> depthById[above!!.id] ?: 0
+            connected -> depthById[above.id] ?: 0
             parent in depthById -> (depthById.getValue(parent) + 1).coerceAtMost(MAX_DEPTH)
             else -> if (i == 0) 0 else 1
         }

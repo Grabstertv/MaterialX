@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.settings
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -32,7 +33,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,7 +52,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun AdBlockSettingsScreen(onBack: () -> Unit) {
     val settings = LocalAppContainer.current.settings
-    val filters by settings.filters.collectAsState(FilterSettings())
+    val filters by settings.filters.collectAsStateWithLifecycle(FilterSettings())
     val scope = rememberCoroutineScope()
     fun update(f: (FilterSettings) -> FilterSettings) { scope.launch { settings.updateFilters(f) } }
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -116,12 +116,11 @@ private fun Group(title: String, content: @Composable () -> Unit) {
 @Composable
 private fun Toggle(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     ListItem(
-        headlineContent = { Text(title) },
         supportingContent = { Text(subtitle) },
         trailingContent = { Switch(checked, onChange) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.padding(horizontal = 4.dp),
-    )
+    ) { Text(title) }
 }
 
 @Composable

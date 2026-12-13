@@ -1,5 +1,7 @@
 package com.grabsterstudios.materialx.ui.web
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import androidx.compose.ui.graphics.toArgb
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
@@ -52,6 +54,18 @@ import com.grabsterstudios.materialx.ui.nav.CommunityKey
 import com.grabsterstudios.materialx.ui.nav.PostKey
 import com.grabsterstudios.materialx.ui.nav.ProfileKey
 import com.grabsterstudios.materialx.ui.nav.WebKey
+import android.content.MutableContextWrapper
+import android.os.Handler
+import android.os.Looper
+import android.webkit.ConsoleMessage
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceResponse
+import androidx.compose.ui.platform.LocalDensity
+import com.grabsterstudios.materialx.LocalAppContainer
+import com.grabsterstudios.materialx.network.TrackerBlocklist
+import com.grabsterstudios.materialx.ui.nav.LocalChromeHost
+import java.io.ByteArrayInputStream
 
 private val STATUS_URL = Regex("""^https://(?:mobile\.)?(?:x|twitter)\.com/\w{1,15}/status/(\d+)""")
 private val COMMUNITY_URL = Regex("""^https://(?:mobile\.)?(?:x|twitter)\.com/i/communities/(\d+)/?(?:\?.*)?$""")
@@ -186,9 +200,9 @@ private fun styleScript(css: String, root: Boolean, shadowCss: String) = """
  * as `MXChrome` on the Chat WebView only; it takes a boolean and nothing else.
  */
 object WebChromeBridge {
-    val dialogOpen = androidx.compose.runtime.mutableStateOf(false)
-    private val main = android.os.Handler(android.os.Looper.getMainLooper())
-    @android.webkit.JavascriptInterface
+    val dialogOpen = mutableStateOf(false)
+    private val main = Handler(Looper.getMainLooper())
+    @JavascriptInterface
     fun dialog(open: Boolean) { main.post { dialogOpen.value = open } }
 }
 
@@ -211,7 +225,7 @@ private fun parseCssColor(raw: String?): Color? {
 fun WebScreen(key: WebKey) {
     val nav = LocalNavigator.current
     val uri = LocalUriHandler.current
-    val container = com.grabsterstudios.materialx.LocalAppContainer.current
+    val container = LocalAppContainer.current
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     var progress by remember { mutableFloatStateOf(0f) }
     var canGoBack by remember { mutableStateOf(false) }
@@ -238,13 +252,13 @@ fun WebScreen(key: WebKey) {
     val onBg = if (bg.luminance() < 0.5f) Color.White else Color.Black
     // Chat on a tab root: the WebView runs full height and XChat pads its own list (D34). Inside a
     // conversation the shell hides its toolbar so X's message box sits at the bottom.
-    val chromeHost = com.grabsterstudios.materialx.ui.nav.LocalChromeHost.current
+    val chromeHost = LocalChromeHost.current
     val fullHeightChat = key.root && isChat
     // A conversation's id starts with a digit (g + digits for groups); XChat's other pages under
     // /i/chat (passcode, settings, new message...) keep the bar.
     fun isConversation(url: String?) = url != null && Regex("""^https://(x|twitter)\.com/(i/chat|messages)/g?\d[\w-]*(?:[/?#]|$)""").containsMatchIn(url)
     val inset = LocalBottomInset.current
-    val imeBottom = with(androidx.compose.ui.platform.LocalDensity.current) { WindowInsets.ime.getBottom(this).toDp() }
+    val imeBottom = with(LocalDensity.current) { WindowInsets.ime.getBottom(this).toDp() }
     val insetJs = "document.documentElement.style.setProperty('--mx-bottom','${inset.value.toInt()}px')"
     LaunchedEffect(webView, inset) { if (fullHeightChat) webView?.evaluateJavascript(insetJs, null) }
     val dialogOpen by WebChromeBridge.dialogOpen
@@ -278,7 +292,9 @@ fun WebScreen(key: WebKey) {
                 // sheets otherwise slide their header off the top).
                 .padding(bottom = maxOf(imeBottom, if (fullHeightChat) (if (chromeHost.immersive) inset else 0.dp) else if (key.root) inset else 0.dp)),
         ) {
-            AndroidView(
+            var renderKey by remember { mutableIntStateOf(0) }
+            key(renderKey) {
+                AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
                     // X's theme follows the app: 0 = light, 2 = lights out.
@@ -287,7 +303,7 @@ fun WebScreen(key: WebKey) {
                     // re-bound below so callbacks reach this composition.
                     val docStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
                     val cached = if (key.root) WebViewCache.take(cacheKey) else null
-                    val view = cached ?: WebView(android.content.MutableContextWrapper(ctx)).apply {
+                    val view = cached ?: WebView(MutableContextWrapper(ctx)).apply {
                         // Must be MATCH_PARENT or X's pages measure a 0px viewport (D11).
                         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                         setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -296,18 +312,21 @@ fun WebScreen(key: WebKey) {
                         settings.mediaPlaybackRequiresUserGesture = false
                         settings.userAgentString = WebConfigDiscovery.USER_AGENT
                         if (fullHeightChat) addJavascriptInterface(WebChromeBridge, "MXChrome")
+                        @android.annotation.SuppressLint("RequiresFeature") // docStart is that check
                         if (docStart) WebViewCompat.addDocumentStartJavaScript(this, styleScript(css.first, key.root, css.second), setOf("https://x.com", "https://twitter.com"))
                     }
-                    (view.context as? android.content.MutableContextWrapper)?.baseContext = ctx
+                    (view.context as? MutableContextWrapper)?.baseContext = ctx
                     (view.parent as? ViewGroup)?.removeView(view)
                     view.apply {
                         // The first touch ends the page's own loading: history from then on is the person's.
+                        // It only watches (returns false), so the page still gets the click.
+                        @android.annotation.SuppressLint("ClickableViewAccessibility")
                         setOnTouchListener { _, _ -> touched[0] = true; false }
-                        webChromeClient = object : android.webkit.WebChromeClient() {
+                        webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, p: Int) { progress = p / 100f }
                             // Page errors are kept (in memory) for problem reports.
-                            override fun onConsoleMessage(m: android.webkit.ConsoleMessage?): Boolean {
-                                if (m?.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) {
+                            override fun onConsoleMessage(m: ConsoleMessage?): Boolean {
+                                if (m?.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
                                     container.diagnostics.console("${m.sourceId()?.substringAfterLast('/')?.take(60)}:${m.lineNumber()} ${m.message()}")
                                 }
                                 return false
@@ -320,12 +339,19 @@ fun WebScreen(key: WebKey) {
                             }
                         }
                         webViewClient = object : WebViewClient() {
+                            // The page's renderer crashed or was killed for memory: a fresh WebView takes its place
+                            // (and loads the page again) instead of the whole app going down with it.
+                            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                                WebViewCache.markDead(view)
+                                renderKey++
+                                return true
+                            }
                             // Tracker blocking (on by default): X's telemetry and ad beacons get an
                             // empty 204 instead of reaching the network.
-                            override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): android.webkit.WebResourceResponse? {
+                            override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse? {
                                 if (!container.privacy.value.blockTrackers) return null
-                                if (!com.grabsterstudios.materialx.network.TrackerBlocklist.isTracker(req.url.toString())) return null
-                                return android.webkit.WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
+                                if (!TrackerBlocklist.isTracker(req.url.toString())) return null
+                                return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
                             }
                             override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
                                 val url = req.url.toString()
@@ -370,8 +396,9 @@ fun WebScreen(key: WebKey) {
                         webView = this
                     }
                 },
-                onRelease = { if (key.root) WebViewCache.put(cacheKey, it) else it.destroy() },
+                onRelease = { if (key.root && !WebViewCache.isDead(it)) WebViewCache.put(cacheKey, it) else it.destroy() },
             )
+            }
             if (progress < 1f) LinearWavyProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
         }
     }

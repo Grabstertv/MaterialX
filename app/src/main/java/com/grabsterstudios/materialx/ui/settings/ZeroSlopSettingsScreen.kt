@@ -1,5 +1,7 @@
 package com.grabsterstudios.materialx.ui.settings
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.grabsterstudios.materialx.designsystem.ValueSlider
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,13 +28,11 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -40,7 +40,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -64,7 +63,7 @@ fun ZeroSlopSettingsScreen(onBack: () -> Unit) {
     val container = LocalAppContainer.current
     val nav = LocalNavigator.current
     val uri = LocalUriHandler.current
-    val cfg by container.zeroSlopSettings.collectAsState()
+    val cfg by container.zeroSlopSettings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     fun update(f: (ZeroSlopSettings) -> ZeroSlopSettings) { scope.launch { container.settings.updateZeroSlop(f) } }
     var explain by rememberSaveable { mutableStateOf(false) }
@@ -118,7 +117,7 @@ fun ZeroSlopSettingsScreen(onBack: () -> Unit) {
                         if (cfg.action != SlopAction.Label) {
                             var t by remember(cfg.threshold) { mutableFloatStateOf(cfg.threshold.toFloat()) }
                             Text("For posts scoring at least ${t.toInt()}% AI", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-                            Slider(
+                            ValueSlider(
                                 value = t, onValueChange = { t = it }, valueRange = 20f..100f, steps = 15,
                                 onValueChangeFinished = { update { it.copy(threshold = t.toInt()) } },
                             )
@@ -138,20 +137,18 @@ fun ZeroSlopSettingsScreen(onBack: () -> Unit) {
             }
             SlopGroup("About") {
                 ListItem(
-                    headlineContent = { Text("Zero Slop registry") },
                     supportingContent = { Text("The community's labels, maps and stats") },
                     trailingContent = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.padding(horizontal = 4.dp).heightIn(min = 56.dp)
                         .then(Modifier.clickableRow { uri.openUri(REGISTRY_URL) }),
-                )
+                ) { Text("Zero Slop registry") }
                 ListItem(
-                    headlineContent = { Text("Forget labels and my answers") },
                     supportingContent = { Text("Clears what this phone cached. What you already sent stays in the registry.") },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.padding(horizontal = 4.dp)
                         .then(Modifier.clickableRow { container.zeroSlop.clear(); nav.showMessage("Zero Slop data cleared") }),
-                )
+                ) { Text("Forget labels and my answers") }
             }
             Text(
                 "Zero Slop is a community project by woodrock (github.com/woodrock/zero-slop). MaterialX reads and adds to its " +
@@ -217,10 +214,9 @@ private fun SlopGroup(title: String?, content: @Composable () -> Unit) {
 @Composable
 private fun SlopToggle(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     ListItem(
-        headlineContent = { Text(title) },
         supportingContent = { Text(subtitle) },
         trailingContent = { Switch(checked, onChange) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.padding(horizontal = 4.dp),
-    )
+    ) { Text(title) }
 }

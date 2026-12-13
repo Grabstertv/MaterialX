@@ -8,7 +8,6 @@ import com.grabsterstudios.materialx.designsystem.Motion
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -33,12 +32,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlin.math.abs
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.scene.SceneStrategy
 import androidx.navigation3.scene.SceneStrategyScope
+import com.grabsterstudios.materialx.ui.common.rememberGestureProgress
 
 /**
  * The Fold's two columns (D31). One scene per list entry: opening, closing or swapping what's in
@@ -79,16 +82,22 @@ class TwoPaneStrategy<T : Any>(
     }
 }
 
-/** Where the divider sits, as the list column's share of the width. Snaps to 40 / 50 / 60 %. */
+/**
+ * Where the divider sits, as the list column's share of the width. Snaps to 40 / 50 / 60 %, kept
+ * inside [min]..[max] so neither column gets narrower than [MIN_PANE].
+ */
 class SplitState(initial: Float, private val onSettled: (Float) -> Unit) {
     var fraction by mutableFloatStateOf(initial)
-    fun settle() {
-        fraction = ANCHORS.minBy { kotlin.math.abs(it - fraction) }
+    fun settle(min: Float, max: Float) {
+        fraction = ANCHORS.map { it.coerceIn(min, max) }.minBy { abs(it - fraction) }
         onSettled(fraction)
     }
     companion object { val ANCHORS = listOf(0.4f, 0.5f, 0.6f) }
 }
 
+// Identity equality on purpose (lint's SceneEqualsHashCode): each scene carries the live split
+// state and back callback, and an equal-but-older scene kept by NavDisplay would hold stale ones.
+@android.annotation.SuppressLint("SceneEqualsHashCode")
 private class TwoPaneScene<T : Any>(
     override val key: Any,
     private val list: NavEntry<T>,
@@ -105,11 +114,17 @@ private class TwoPaneScene<T : Any>(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val full = maxWidth
             val open = detail != null
-            // The columns leave a gutter between them; the drag handle sits in its middle.
-            val target = if (open) full * split.fraction - PANE_GUTTER / 2 else full
-            // The list column eases from full width to its share; the detail column slides in.
+            // Neither column narrower than MIN_PANE (where the post buttons still fit unsquashed).
+            val minF = ((MIN_PANE + PANE_GUTTER / 2) / full).coerceAtMost(0.5f)
+            val maxF = 1f - minF
             val drag = remember { MutableInteractionSource() }
             val dragging by drag.collectIsDraggedAsState()
+            // While dragging, the split may give a little past the limits (rubber band); otherwise
+            // it's kept inside them (a saved split from a wider screen, after rotating).
+            val fraction = if (dragging) split.fraction else split.fraction.coerceIn(minF, maxF)
+            // The columns leave a gutter between them; the drag handle sits in its middle.
+            val target = if (open) full * fraction - PANE_GUTTER / 2 else full
+            // The list column eases from full width to its share; the detail column slides in.
             // Follows the finger exactly while the divider is dragged; springs otherwise.
             val listWidth by animateDpAsState(target, if (dragging) androidx.compose.animation.core.snap() else motion.defaultSpatialSpec(), label = "listWidth")
             Box(Modifier.width(listWidth).fillMaxHeight()) { list.Content() }
@@ -120,7 +135,7 @@ private class TwoPaneScene<T : Any>(
             // Predictive back: opening or closing a detail isn't a scene change, so NavDisplay's own
             // predictive animation never runs here. The detail column follows the gesture instead
             // (drifts toward the edge and fades), and pops when released.
-            val back = com.grabsterstudios.materialx.ui.common.rememberGestureProgress()
+            val back = rememberGestureProgress()
             LaunchedEffect(detail?.contentKey) { if (detail == null || back.value != 0f) back.snap(0f) }
             GestureBackHandler(
                 enabled = open,
@@ -130,17 +145,22 @@ private class TwoPaneScene<T : Any>(
                 onBack = onBack,
             )
             val single = depth <= 1
+            // Dragging the divider past the post column's minimum: how far toward closing it (0..1).
+            var closeProgress by remember { mutableFloatStateOf(0f) }
+            // A closing column keeps the width it had, even once the split is put back.
+            val detailWidth = remember { arrayOf(0.dp) }
+            if (open) detailWidth[0] = full - full * fraction - PANE_GUTTER / 2
             AnimatedVisibility(
                 visible = open,
                 enter = slideInHorizontally(motion.defaultSpatialSpec()) { it } + Motion.fadeThroughIn(delay = 0),
                 exit = slideOutHorizontally(motion.defaultSpatialSpec()) { it } + fadeOut(Motion.fadeInSpec(delay = 0)),
-                modifier = Modifier.align(Alignment.TopEnd).width(full - full * split.fraction - PANE_GUTTER / 2).fillMaxHeight()
+                modifier = Modifier.align(Alignment.TopEnd).width(detailWidth[0]).fillMaxHeight()
                     .graphicsLayer {
                         val b = back.value
                         // Closing the column: it slides toward the edge. Back to an earlier detail:
                         // only a small nudge, the previous one then slides in from the left.
                         translationX = b * size.width * (if (single) 0.35f else 0.12f)
-                        alpha = 1f - b * (if (single) 0.4f else 0.15f)
+                        alpha = (1f - b * (if (single) 0.4f else 0.15f)) * (1f - closeProgress * 0.4f)
                     },
             ) {
                 val current = detail ?: shown[0]
@@ -162,6 +182,26 @@ private class TwoPaneScene<T : Any>(
 
             if (open) {
                 val density = LocalDensity.current
+                val haptics = LocalHapticFeedback.current
+                val px = with(density) { full.toPx() }
+                val give = with(density) { MAX_GIVE.toPx() } / px
+                val closeAt = with(density) { CLOSE_DRAG.toPx() } / px
+                // The finger's own position, unclamped; the split follows it inside the limits and
+                // gives a little (a quarter of the way, at most MAX_GIVE) beyond them.
+                var raw by remember { mutableFloatStateOf(0f) }
+                var before by remember { mutableFloatStateOf(0f) }
+                fun follow() {
+                    split.fraction = when {
+                        raw < minF -> minF - ((minF - raw) * 0.25f).coerceAtMost(give)
+                        raw > maxF -> maxF + ((raw - maxF) * 0.25f).coerceAtMost(give)
+                        else -> raw
+                    }
+                    val p = ((raw - maxF) / closeAt).coerceIn(0f, 1f)
+                    if ((p >= 1f) != (closeProgress >= 1f)) {
+                        haptics.performHapticFeedback(if (p >= 1f) HapticFeedbackType.GestureThresholdActivate else HapticFeedbackType.SegmentTick)
+                    }
+                    closeProgress = p
+                }
                 VerticalDragHandle(
                     interactionSource = drag,
                     modifier = Modifier
@@ -172,13 +212,19 @@ private class TwoPaneScene<T : Any>(
                             layout(p.width, p.height) { p.place((listWidth + PANE_GUTTER / 2).roundToPx() - p.width / 2, 0) }
                         }
                         .draggable(
-                            rememberDraggableState { dx ->
-                                val px = with(density) { full.toPx() }
-                                split.fraction = (split.fraction + dx / px).coerceIn(0.3f, 0.7f)
-                            },
+                            rememberDraggableState { dx -> raw += dx / px; follow() },
                             Orientation.Horizontal,
                             interactionSource = drag,
-                            onDragStopped = { split.settle() },
+                            onDragStarted = { before = fraction; raw = fraction },
+                            onDragStopped = {
+                                if (closeProgress >= 1f) {
+                                    // Dragged well past the post column's minimum: it closes (as
+                                    // Back does), and the split goes back to what it was, unsaved.
+                                    onBack()
+                                    split.fraction = before
+                                } else split.settle(minF, maxF)
+                                closeProgress = 0f
+                            },
                         ),
                 )
             }
@@ -188,3 +234,12 @@ private class TwoPaneScene<T : Any>(
 
 /** Space between the list and detail columns, holding the drag handle. */
 private val PANE_GUTTER = 16.dp
+
+/** The narrowest either column gets: about the cover screen's width, where post buttons fit. */
+private val MIN_PANE = 360.dp
+
+/** How far a column gives past its minimum while the divider is dragged on. */
+private val MAX_GIVE = 24.dp
+
+/** Dragging this far past the post column's minimum closes it on release. */
+private val CLOSE_DRAG = 64.dp

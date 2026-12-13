@@ -10,12 +10,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * X's live pipeline, as x.com uses it (captured December 2026): one server-sent event stream
@@ -79,7 +82,7 @@ object LiveEvents {
  */
 class LivePipeline(private val api: XApiClient) {
 
-    private val _connected = kotlinx.coroutines.flow.MutableStateFlow(false)
+    private val _connected = MutableStateFlow(false)
     val connected: StateFlow<Boolean> = _connected
 
     fun engagements(watched: StateFlow<Set<String>>): Flow<LiveEvents.Engagement> = channelFlow {
@@ -96,7 +99,7 @@ class LivePipeline(private val api: XApiClient) {
             try {
                 coroutineScope {
                     // The read below blocks: closing the response is what ends it when we stop.
-                    val closer = launch { try { kotlinx.coroutines.awaitCancellation() } finally { response.close() } }
+                    val closer = launch { try { awaitCancellation() } finally { response.close() } }
                     val config = CompletableDeferred<LiveEvents.Config>()
                     // Subscriptions: whatever is watched, renewed before the session's lifetime ends.
                     val upkeep = launch {
@@ -145,7 +148,7 @@ class LivePipeline(private val api: XApiClient) {
                         closer.cancel()
                     }
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 // Dropped connection: reopen after a pause.
@@ -157,7 +160,9 @@ class LivePipeline(private val api: XApiClient) {
             delay(backoff)
         }
         awaitClose()
-    }
+    // Closing a response (an HTTP/2 reset) writes to the socket: never on the main thread, which
+    // is where this is collected from (it crashed with NetworkOnMainThreadException).
+    }.flowOn(Dispatchers.IO)
 
     private companion object {
         const val MAX_BACKOFF_MS = 60_000L

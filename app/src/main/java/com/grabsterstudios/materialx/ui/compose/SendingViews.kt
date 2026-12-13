@@ -1,11 +1,10 @@
 package com.grabsterstudios.materialx.ui.compose
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.grabsterstudios.materialx.designsystem.revealOut
+import com.grabsterstudios.materialx.designsystem.revealIn
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +27,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.withFrameMillis
@@ -51,7 +49,8 @@ import com.grabsterstudios.materialx.ui.post.cardShape
 import java.io.File
 
 /** Still on its way: waiting out undo, uploading or posting (not finished or failed). */
-private val Outgoing.active get() = state is SendState.Waiting || state is SendState.Uploading || state is SendState.Posting
+private val Outgoing.active get() =
+    state is SendState.Waiting || state is SendState.Uploading || state is SendState.Posting || state is SendState.Scheduling
 
 /** What an outgoing post is doing, in a few words. */
 private fun label(state: SendState, now: Long): String = when (state) {
@@ -62,6 +61,8 @@ private fun label(state: SendState, now: Long): String = when (state) {
         else -> "Uploading media…"
     }
     is SendState.Posting -> if (state.of > 1) "Posting ${state.part} of ${state.of}…" else "Posting…"
+    SendState.Scheduling -> "Scheduling…"
+    is SendState.Scheduled -> "Scheduled for ${scheduleLabel(state.at)}"
     is SendState.Done -> "Posted"
     is SendState.Failed -> "Couldn't post"
 }
@@ -84,7 +85,7 @@ private fun SendProgress(state: SendState, now: Long, modifier: Modifier = Modif
         }
         is SendState.Uploading -> state.fraction?.let { f -> LinearWavyProgressIndicator(progress = { f }, modifier = m) }
             ?: LinearWavyProgressIndicator(modifier = m)
-        is SendState.Posting -> LinearWavyProgressIndicator(modifier = m)
+        is SendState.Posting, SendState.Scheduling -> LinearWavyProgressIndicator(modifier = m)
         else -> Unit
     }
 }
@@ -104,14 +105,14 @@ fun editOutgoing(container: AppContainer, compose: ComposeController, id: String
 fun SendingPill(modifier: Modifier = Modifier) {
     val container = LocalAppContainer.current
     val compose = LocalCompose.current
-    val outgoing by container.sender.outgoing.collectAsState()
-    val viewer by container.viewer.collectAsState()
+    val outgoing by container.sender.outgoing.collectAsStateWithLifecycle()
+    val viewer by container.viewer.collectAsStateWithLifecycle()
     val active = outgoing.filter { it.active }
     val o = active.firstOrNull()
     AnimatedVisibility(
         visible = o != null,
-        enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
-        exit = shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+        enter = revealIn(),
+        exit = revealOut(),
         modifier = modifier,
     ) {
         // Kept through the exit animation.
@@ -163,7 +164,7 @@ fun LazyListScope.ownSending(outgoing: List<Outgoing>, sent: List<Post>, present
 fun PendingPostCard(o: Outgoing, modifier: Modifier = Modifier) {
     val container = LocalAppContainer.current
     val compose = LocalCompose.current
-    val viewer by container.viewer.collectAsState()
+    val viewer by container.viewer.collectAsStateWithLifecycle()
     val now by frameClock()
     val parts = o.draft.remaining
     val first = parts.firstOrNull() ?: return

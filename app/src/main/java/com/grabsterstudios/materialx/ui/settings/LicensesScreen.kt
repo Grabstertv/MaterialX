@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.settings
 
+import com.grabsterstudios.materialx.designsystem.revealIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 
 private data class License(val name: String, val holder: String, val license: String, val asset: String?)
 
@@ -89,8 +92,8 @@ private fun LicenseCard(l: License) {
                 TextButton(onClick = { open = !open }, modifier = Modifier.padding(top = 4.dp)) { Text(if (open) "Hide licence" else "Show licence") }
                 AnimatedVisibility(
                     open,
-                    enter = androidx.compose.animation.expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + androidx.compose.animation.fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
-                    exit = androidx.compose.animation.shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + androidx.compose.animation.fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+                    enter = revealIn(),
+                    exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
                 ) {
                     Text(text, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), modifier = Modifier.padding(top = 8.dp))
                 }

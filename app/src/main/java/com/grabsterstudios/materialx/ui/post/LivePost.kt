@@ -1,8 +1,8 @@
 package com.grabsterstudios.materialx.ui.post
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -21,7 +21,7 @@ fun livePost(post: Post): Post {
         live.watch(post)
         onDispose { live.unwatch(post) }
     }
-    val all = live.counts.collectAsState()
+    val all = live.counts.collectAsStateWithLifecycle()
     val mine by remember(post.id) { derivedStateOf { all.value[post.id] } }
     return post.withLive(mine)
 }

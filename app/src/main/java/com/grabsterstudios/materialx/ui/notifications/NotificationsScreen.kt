@@ -1,25 +1,21 @@
 package com.grabsterstudios.materialx.ui.notifications
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.network.XRepository.NotificationTab
 import com.grabsterstudios.materialx.ui.nav.LocalBottomInset
@@ -29,6 +25,16 @@ import com.grabsterstudios.materialx.ui.timeline.TimelineList
 import com.grabsterstudios.materialx.ui.timeline.fastScrollToTop
 import com.grabsterstudios.materialx.ui.timeline.rememberTimeline
 import kotlinx.coroutines.launch
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.app.NotificationManagerCompat
+import com.grabsterstudios.materialx.data.NotificationTimes
+import com.grabsterstudios.materialx.designsystem.ContentTabs
+import com.grabsterstudios.materialx.model.TimelineItem
+import com.grabsterstudios.materialx.ui.nav.LocalNavigator
 
 /** Notifications: All · Verified · Mentions, like X. */
 @Composable
@@ -43,11 +49,11 @@ fun NotificationsScreen() {
     // What's on screen here has been seen: it never pops up later as a system notification, and
     // any that are showing go away.
     val container = LocalAppContainer.current
-    val context = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(Unit) { androidx.core.app.NotificationManagerCompat.from(context).cancelAll() }
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { NotificationManagerCompat.from(context).cancelAll() }
     LaunchedEffect(vms) {
         kotlinx.coroutines.flow.merge(*vms.map { vm -> vm.state }.toTypedArray()).collect { s ->
-            com.grabsterstudios.materialx.data.NotificationTimes.newest(s.items)?.let { container.settings.advanceNotificationsWatermark(it) }
+            NotificationTimes.newest(s.items)?.let { container.settings.advanceNotificationsWatermark(it) }
         }
     }
 
@@ -59,16 +65,16 @@ fun NotificationsScreen() {
     Column(Modifier.fillMaxSize()) {
         // Mark all read: clears MaterialX's own unread marks and tells X you've seen everything
         // (its "New" markers and badge clear everywhere), then reloads.
-        val localUnread by container.localUnread.collectAsState()
+        val localUnread by container.localUnread.collectAsStateWithLifecycle()
         val all = vms[NotificationTab.All.ordinal]
-        val allState by all.state.collectAsState()
-        val anyUnread = localUnread.isNotEmpty() || allState.items.any { (it as? com.grabsterstudios.materialx.model.TimelineItem.Notification)?.xUnread == true }
-        val nav = com.grabsterstudios.materialx.ui.nav.LocalNavigator.current
+        val allState by all.state.collectAsStateWithLifecycle()
+        val anyUnread = localUnread.isNotEmpty() || allState.items.any { (it as? TimelineItem.Notification)?.xUnread == true }
+        val nav = LocalNavigator.current
         TopAppBar(
-            title = { Text("Notifications", style = androidx.compose.material3.MaterialTheme.typography.headlineMediumEmphasized) },
+            title = { Text("Notifications", style = MaterialTheme.typography.headlineMediumEmphasized) },
             actions = {
                 if (anyUnread) {
-                    androidx.compose.material3.IconButton(onClick = {
+                    IconButton(onClick = {
                         scope.launch {
                             container.settings.clearLocalUnread()
                             val seen = all.topCursor?.let { c -> runCatching { repo.markNotificationsSeen(c) }.isSuccess } ?: true
@@ -76,18 +82,18 @@ fun NotificationsScreen() {
                             all.refresh()
                             runCatching { repo.badgeCounts() }.onSuccess { container.unreadNotifications.value = it.notifications }
                         }
-                    }) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.DoneAll, "Mark all as read") }
+                    }) { Icon(Icons.Outlined.DoneAll, "Mark all as read") }
                 }
             },
         )
-        com.grabsterstudios.materialx.designsystem.ContentTabs(
+        ContentTabs(
             options = tabs, selected = tabs[pager.targetPage],
             onSelect = { t -> scope.launch { if (pager.currentPage == t.ordinal) lists[t.ordinal].fastScrollToTop() else pager.animateScrollToPage(t.ordinal) } },
             label = { if (it == NotificationTab.Priority) "Verified" else it.name },
             pager = pager,
         )
         HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
-            TimelineList(vms[page], lists[page], contentPadding = PaddingValues(top = 4.dp, bottom = LocalBottomInset.current), emptyText = "Nothing here yet.")
+            TimelineList(vms[page], lists[page], contentPadding = PaddingValues(bottom = LocalBottomInset.current), emptyText = "Nothing here yet.")
         }
     }
 }

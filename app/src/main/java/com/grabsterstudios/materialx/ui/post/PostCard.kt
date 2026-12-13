@@ -1,5 +1,7 @@
 package com.grabsterstudios.materialx.ui.post
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
@@ -37,7 +39,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.animation.animateContentSize
@@ -54,6 +55,22 @@ import com.grabsterstudios.materialx.model.Post
 import com.grabsterstudios.materialx.ui.common.RichText
 import com.grabsterstudios.materialx.ui.nav.LocalNavigator
 import com.grabsterstudios.materialx.ui.nav.PostKey
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateSetOf
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import com.grabsterstudios.materialx.LocalAppContainer
+import com.grabsterstudios.materialx.model.User
+import com.grabsterstudios.materialx.ui.nav.LocalPaneRole
+import com.grabsterstudios.materialx.ui.nav.LocalSelectedPostId
+import com.grabsterstudios.materialx.ui.nav.PaneRole
+import com.grabsterstudios.materialx.ui.nav.ProfileKey
+import com.grabsterstudios.materialx.ui.slop.SlopVeiled
+import com.grabsterstudios.materialx.ui.slop.rememberSlopInfo
 
 /** Where a card sits in a connected group (an M3E segmented list): drives its corner radii. */
 enum class CardPosition { Single, First, Middle, Last }
@@ -85,21 +102,22 @@ fun PostCard(
     val nav = LocalNavigator.current
     // Live numbers while it's on screen (pushed by X as they change).
     val shown = livePost(post.repostOf ?: post)
-    remember(shown.id) { PostCache.put(shown) }
-    val role = com.grabsterstudios.materialx.ui.nav.LocalPaneRole.current
-    val selected = role == com.grabsterstudios.materialx.ui.nav.PaneRole.List && com.grabsterstudios.materialx.ui.nav.LocalSelectedPostId.current == shown.id
+    // Known to other screens from the moment it's drawn (a tapped profile or post opens filled in).
+    SideEffect { PostCache.put(shown) }
+    val role = LocalPaneRole.current
+    val selected = role == PaneRole.List && LocalSelectedPostId.current == shown.id
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val motion = MaterialTheme.motionScheme
     val outer by animateDpAsState(if (pressed) 18.dp else if (selected) 36.dp else OUTER, motion.fastSpatialSpec(), label = "corner")
     // The post open on the right is lifted and tinted in the feed, so the two columns read as one.
-    val color by androidx.compose.animation.animateColorAsState(
+    val color by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.primaryContainer else containerColor, motion.defaultEffectsSpec(), label = "selected",
     )
     val lift by animateDpAsState(if (selected) 6.dp else 0.dp, motion.defaultSpatialSpec(), label = "lift")
 
     Surface(
-        onClick = { nav.open(PostKey(shown.id, inList = role == com.grabsterstudios.materialx.ui.nav.PaneRole.List)) },
+        onClick = { nav.open(PostKey(shown.id, inList = role == PaneRole.List)) },
         shape = cardShape(position, outer),
         color = color,
         shadowElevation = lift,
@@ -119,19 +137,19 @@ fun PostCard(
                 // Reposts carry a tertiary edge so they read differently from originals at a glance.
                 .then(if (reposted) Modifier.drawBehind {
                     val w = 4.dp.toPx()
-                    drawRoundRect(accent, androidx.compose.ui.geometry.Offset(0f, 28.dp.toPx()), androidx.compose.ui.geometry.Size(w, size.height - 56.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(w, w))
+                    drawRoundRect(accent, Offset(0f, 28.dp.toPx()), Size(w, size.height - 56.dp.toPx()), CornerRadius(w, w))
                 } else Modifier)
-                .padding(top = 14.dp, bottom = 10.dp),
+                .padding(top = 14.dp, bottom = 8.dp),
         ) {
             when {
                 reposted -> RepostHeader(post.author)
                 socialContext != null -> ContextChip(if (socialContext.contains("Pinned", true)) Icons.Filled.PushPin else null, socialContext)
             }
             PostHeader(shown, Modifier.padding(start = 16.dp, end = 4.dp))
-            val slop = com.grabsterstudios.materialx.ui.slop.rememberSlopInfo(shown)
-            com.grabsterstudios.materialx.ui.slop.SlopVeiled(shown, slop) { PostBody(shown, Modifier.padding(horizontal = 16.dp), collapsible = true) }
+            val slop = rememberSlopInfo(shown)
+            SlopVeiled(shown, slop) { PostBody(shown, Modifier.padding(horizontal = 16.dp), collapsible = true) }
             StatsLine(shown, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
-            ActionRow(shown, Modifier.padding(start = 12.dp, end = 8.dp, top = 8.dp))
+            ActionRow(shown, Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp))
         }
     }
 }
@@ -144,8 +162,8 @@ fun PostBody(
     collapsible: Boolean = false,
 ) {
     val nav = LocalNavigator.current
-    val container = com.grabsterstudios.materialx.LocalAppContainer.current
-    val shorten = collapsible && container.shortenLongPosts.collectAsState().value
+    val container = LocalAppContainer.current
+    val shorten = collapsible && container.shortenLongPosts.collectAsStateWithLifecycle().value
     val expanded = post.id in expandedPosts
     var cut by remember(post.id) { mutableStateOf(false) }
     val motion = MaterialTheme.motionScheme
@@ -171,9 +189,9 @@ fun PostBody(
                     onOverflow = { if (!expanded) cut = it },
                 )
                 if (shorten && (cut || expanded)) {
-                    androidx.compose.material3.TextButton(
+                    TextButton(
                         onClick = { if (expanded) expandedPosts.remove(post.id) else expandedPosts.add(post.id) },
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp),
+                        contentPadding = PaddingValues(horizontal = 0.dp),
                         modifier = Modifier.heightIn(min = 40.dp),
                     ) { Text(if (expanded) "Show less" else "Show more", style = MaterialTheme.typography.labelLarge) }
                 }
@@ -183,23 +201,23 @@ fun PostBody(
         post.poll?.let { PollView(it) }
         if (post.media.isEmpty() && post.quoted == null) post.card?.let { LinkCardView(it) }
         post.quoted?.let { QuoteCard(it) }
-        post.communityNote?.let { CommunityNoteView(it, post.communityNoteUrl, links = post.communityNoteLinks) }
+        post.communityNote?.let { CommunityNoteView(it, url = post.communityNoteUrl, links = post.communityNoteLinks) }
     }
 }
 
 /** "Name reposted": a tertiary clover badge with the repost icon, the reposter's face and name. */
 @Composable
-private fun RepostHeader(reposter: com.grabsterstudios.materialx.model.User) {
+private fun RepostHeader(reposter: User) {
     val nav = LocalNavigator.current
     Row(
         Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
-            .clip(RoundedCornerShape(50)).clickable { nav.open(com.grabsterstudios.materialx.ui.nav.ProfileKey(reposter.handle)) }
+            .clip(RoundedCornerShape(50)).clickable { nav.open(ProfileKey(reposter.handle)) }
             .padding(end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
             color = MaterialTheme.colorScheme.tertiary, contentColor = MaterialTheme.colorScheme.onTertiary,
-            shape = androidx.compose.material3.MaterialShapes.Clover4Leaf.toShape(), modifier = Modifier.size(28.dp),
+            shape = MaterialShapes.Clover4Leaf.toShape(), modifier = Modifier.size(28.dp),
         ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.Repeat, null, Modifier.size(16.dp)) } }
         Avatar(reposter, 22.dp, Modifier.padding(start = 8.dp), clickable = false)
         Text(
@@ -263,4 +281,4 @@ private fun ContextChip(icon: ImageVector?, text: String) {
 private const val COLLAPSED_LINES = 8
 
 /** Posts opened with "Show more" this session, so scrolling away and back keeps them open. */
-private val expandedPosts = androidx.compose.runtime.mutableStateSetOf<String>()
+private val expandedPosts = mutableStateSetOf<String>()

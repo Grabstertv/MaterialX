@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.timeline
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.compose.animation.core.AnimationState
@@ -9,7 +10,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.filter
 import java.util.WeakHashMap
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import android.graphics.RenderEffect
 
 /** Jump straight to this item first; only the last stretch is animated. */
 private const val JUMP_TO_ITEM = 6
@@ -132,7 +133,7 @@ suspend fun LazyListState.fastScrollToTop() {
  */
 @Composable
 fun Modifier.scrollMotionBlur(state: LazyListState): Modifier {
-    val on by LocalAppContainer.current.motionBlur.collectAsState()
+    val on by LocalAppContainer.current.motionBlur.collectAsStateWithLifecycle()
     val b = remember(state) { state.blur() }
     val measure = remember(b) {
         object : NestedScrollConnection {
@@ -170,7 +171,7 @@ fun Modifier.scrollMotionBlur(state: LazyListState): Modifier {
             r <= 0.5f -> null
             smear != null && Build.VERSION.SDK_INT >= 33 -> {
                 smear.setFloatUniform("radius", r)
-                android.graphics.RenderEffect.createRuntimeShaderEffect(smear, "content").asComposeRenderEffect()
+                RenderEffect.createRuntimeShaderEffect(smear, "content").asComposeRenderEffect()
             }
             else -> BlurEffect(0f, r, TileMode.Decal)
         }

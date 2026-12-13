@@ -18,8 +18,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryScrollableTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -32,7 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -43,6 +40,17 @@ import com.grabsterstudios.materialx.ui.nav.LocalNavigator
 import com.grabsterstudios.materialx.ui.timeline.TimelineList
 import com.grabsterstudios.materialx.ui.timeline.rememberTimeline
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.Button
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import com.grabsterstudios.materialx.designsystem.ContentTabs
+import com.grabsterstudios.materialx.network.XRepository
+import com.grabsterstudios.materialx.ui.nav.PostKey
+import kotlinx.coroutines.CancellationException
 
 private val TABS = listOf(SearchTab.Top, SearchTab.Latest, SearchTab.People, SearchTab.Media)
 
@@ -56,8 +64,8 @@ fun SearchScreen(initialQuery: String?, isRoot: Boolean) {
     val focus = LocalFocusManager.current
     var text by rememberSaveable { mutableStateOf(initialQuery.orEmpty()) }
     var query by rememberSaveable { mutableStateOf(initialQuery.orEmpty()) }
-    val pager = androidx.compose.foundation.pager.rememberPagerState { TABS.size }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val pager = rememberPagerState { TABS.size }
+    val scope = rememberCoroutineScope()
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         TextField(
@@ -80,7 +88,7 @@ fun SearchScreen(initialQuery: String?, isRoot: Boolean) {
                 focus.clearFocus()
                 // A pasted post link (x.com, twitter.com or an embed host) opens that post.
                 val postId = POST_LINK.find(text)?.groupValues?.get(1)
-                if (postId != null) nav.open(com.grabsterstudios.materialx.ui.nav.PostKey(postId)) else query = text.trim()
+                if (postId != null) nav.open(PostKey(postId)) else query = text.trim()
             }),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         )
@@ -89,13 +97,13 @@ fun SearchScreen(initialQuery: String?, isRoot: Boolean) {
             return@Column
         }
         // Swipe between Top / Latest / People / Media, or tap a tab; each keeps its own results.
-        com.grabsterstudios.materialx.designsystem.ContentTabs(
+        ContentTabs(
             TABS, TABS[pager.targetPage], { t -> scope.launch { pager.animateScrollToPage(TABS.indexOf(t)) } }, { it.name },
             scrollable = true, pager = pager,
         )
         val repo = LocalAppContainer.current.repo
         val q = query
-        androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize(), key = { TABS[it].name }) { page ->
+        HorizontalPager(pager, Modifier.fillMaxSize(), key = { TABS[it].name }) { page ->
             val t = TABS[page]
             val vm = rememberTimeline("search-$q-${t.name}") { cursor -> repo.search(q, t, cursor) }
             TimelineList(
@@ -108,7 +116,7 @@ fun SearchScreen(initialQuery: String?, isRoot: Boolean) {
 }
 
 /** Explore's tabs, loaded once per process (they rarely change). */
-private object ExploreTabsCache { var tabs: List<com.grabsterstudios.materialx.network.XRepository.ExploreTab>? = null }
+private object ExploreTabsCache { var tabs: List<XRepository.ExploreTab>? = null }
 
 /**
  * Explore, before anything is searched: X's own tabs (For you, Trending, News, Sports,
@@ -117,39 +125,39 @@ private object ExploreTabsCache { var tabs: List<com.grabsterstudios.materialx.n
 @Composable
 private fun Explore() {
     val repo = LocalAppContainer.current.repo
-    var tabs by androidx.compose.runtime.remember { mutableStateOf(ExploreTabsCache.tabs) }
-    var failed by androidx.compose.runtime.remember { mutableStateOf(false) }
-    var attempt by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var tabs by remember { mutableStateOf(ExploreTabsCache.tabs) }
+    var failed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
     androidx.compose.runtime.LaunchedEffect(attempt) {
         if (tabs != null) return@LaunchedEffect
         failed = false
         runCatching { repo.exploreTabs() }
             .onSuccess { t -> if (t.isEmpty()) failed = true else { ExploreTabsCache.tabs = t; tabs = t } }
-            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; failed = true }
+            .onFailure { if (it is CancellationException) throw it; failed = true }
     }
     val list = tabs
     if (list == null) {
         Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) {
-            if (!failed) androidx.compose.material3.LoadingIndicator()
+            if (!failed) LoadingIndicator()
             else Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Explore couldn't load.", textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                androidx.compose.material3.Button(onClick = { attempt++ }, modifier = Modifier.padding(top = 12.dp)) { Text("Try again") }
+                Button(onClick = { attempt++ }, modifier = Modifier.padding(top = 12.dp)) { Text("Try again") }
             }
         }
         return
     }
-    val pager = androidx.compose.foundation.pager.rememberPagerState { list.size }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    com.grabsterstudios.materialx.designsystem.ContentTabs(
+    val pager = rememberPagerState { list.size }
+    val scope = rememberCoroutineScope()
+    ContentTabs(
         list, list[pager.targetPage.coerceIn(0, list.lastIndex)], { t -> scope.launch { pager.animateScrollToPage(list.indexOf(t)) } }, { it.label },
         scrollable = true, pager = pager,
     )
-    androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize(), key = { list[it].id }) { page ->
+    HorizontalPager(pager, Modifier.fillMaxSize(), key = { list[it].id }) { page ->
         val t = list[page]
         val vm = rememberTimeline("explore-${t.id}", root = true) { cursor -> repo.exploreTimeline(t.id, cursor) }
         TimelineList(
             vm, rememberLazyListState(),
-            contentPadding = PaddingValues(top = 4.dp, bottom = LocalBottomInset.current),
+            contentPadding = PaddingValues(bottom = LocalBottomInset.current),
             emptyText = "Nothing trending here right now.",
         )
     }

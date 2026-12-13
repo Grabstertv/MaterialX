@@ -125,6 +125,18 @@ class AccountStore(context: Context, private val crypto: CryptoBox = CryptoBox()
         }
     }
 
+    /**
+     * One account's session on its own (a scheduled post going out from an account that isn't
+     * the active one): rotated cookies are kept for that account, and the active one stays.
+     */
+    fun sessionStoreFor(id: String): SessionStore = object : SessionStore {
+        override suspend fun load(): XSession? = mutex.withLock { ensureLoaded(); _state.value.accounts.firstOrNull { it.id == id }?.session }
+        override suspend fun save(session: XSession?) {
+            if (session == null) return
+            mutate { st -> st.copy(accounts = st.accounts.map { if (it.id == id) it.copy(session = session) else it }) }
+        }
+    }
+
     /** Caches the switcher's name/handle/avatar for [id]. */
     suspend fun updateProfile(id: String, name: String, handle: String, avatarUrl: String?) = mutate { st ->
         st.copy(accounts = st.accounts.map { if (it.id == id) it.copy(name = name, handle = handle, avatarUrl = avatarUrl) else it })

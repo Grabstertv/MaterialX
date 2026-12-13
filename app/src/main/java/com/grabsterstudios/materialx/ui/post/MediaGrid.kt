@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.post
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,13 +28,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.carousel.CarouselItemScope
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,7 +72,11 @@ import com.grabsterstudios.materialx.model.MediaType
 import com.grabsterstudios.materialx.ui.common.durationLabel
 import com.grabsterstudios.materialx.ui.nav.LocalMediaViewer
 import kotlinx.coroutines.launch
-import kotlin.math.abs
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
+import com.grabsterstudios.materialx.ui.media.AltTextSheet
+import com.grabsterstudios.materialx.ui.slop.SlopMediaChip
 
 /** Posts with this many items or more use the symmetric carousel. */
 internal const val SYMMETRIC_MIN = 3
@@ -104,8 +107,8 @@ fun MediaGrid(media: List<Media>, sensitive: Boolean, modifier: Modifier = Modif
     val shape = RoundedCornerShape(corner)
     val gap = 4.dp
     val container = LocalAppContainer.current
-    val actual by container.mediaActual.collectAsState()
-    val carousel = media.size > 1 && container.mediaCarousel.collectAsState().value
+    val actual by container.mediaActual.collectAsStateWithLifecycle()
+    val carousel = media.size > 1 && container.mediaCarousel.collectAsStateWithLifecycle().value
     val density = LocalDensity.current
     val maxHeight = with(density) { (LocalWindowInfo.current.containerSize.height * MAX_HEIGHT_SHARE).toDp() }
     BoxWithConstraints(modifier.fillMaxWidth().clip(shape)) {
@@ -259,8 +262,8 @@ private fun Modifier.carouselWindow(
     val width = vr - vl
     out.rect = Rect(left, 0f, left + width, size.height)
     val radius = corner.toPx().coerceAtMost(width / 2f)
-    val window = androidx.compose.ui.graphics.Path().apply {
-        addRoundRect(androidx.compose.ui.geometry.RoundRect(left, 0f, left + width, size.height, androidx.compose.ui.geometry.CornerRadius(radius)))
+    val window = Path().apply {
+        addRoundRect(RoundRect(left, 0f, left + width, size.height, CornerRadius(radius)))
     }
     clipPath(window) {
         val dx = left + width / 2f - w / 2f
@@ -332,7 +335,7 @@ private fun MediaCell(
             }
             MediaType.Photo -> if (!m.altText.isNullOrBlank()) AltChip(m.altText!!, Modifier.align(Alignment.BottomStart))
         }
-        com.grabsterstudios.materialx.ui.slop.SlopMediaChip(m.previewUrl, Modifier.align(Alignment.TopStart))
+        SlopMediaChip(m.previewUrl, Modifier.align(Alignment.TopStart))
     }
 }
 
@@ -351,7 +354,7 @@ private fun AltChip(alt: String, modifier: Modifier) {
             modifier = Modifier.padding(8.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
         )
     }
-    if (open) com.grabsterstudios.materialx.ui.media.AltTextSheet(alt) { open = false }
+    if (open) AltTextSheet(alt) { open = false }
 }
 
 @Composable

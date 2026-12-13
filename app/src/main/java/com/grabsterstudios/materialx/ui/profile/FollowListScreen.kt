@@ -1,8 +1,8 @@
 package com.grabsterstudios.materialx.ui.profile
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,13 +22,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.grabsterstudios.materialx.LocalAppContainer
-import com.grabsterstudios.materialx.designsystem.ConnectedChoiceGroup
 import com.grabsterstudios.materialx.network.XRepository.FollowKind
 import com.grabsterstudios.materialx.ui.nav.LocalBottomInset
 import com.grabsterstudios.materialx.ui.nav.LocalNavigator
 import com.grabsterstudios.materialx.ui.timeline.TimelineList
 import com.grabsterstudios.materialx.ui.timeline.rememberTimeline
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalUriHandler
+import com.grabsterstudios.materialx.designsystem.ContentTabs
+import com.grabsterstudios.materialx.model.TimelineItem
+import com.grabsterstudios.materialx.ui.slop.REGISTRY_URL
 
 private val FollowKind.label get() = when (this) {
     FollowKind.Following -> "Following"
@@ -40,11 +48,11 @@ private val FollowKind.label get() = when (this) {
 @Composable
 fun FollowListScreen(userId: String, handle: String, initial: FollowKind) {
     val nav = LocalNavigator.current
-    val zeroSlopOn = com.grabsterstudios.materialx.LocalAppContainer.current.zeroSlopSettings.collectAsState().value.enabled
+    val zeroSlopOn = LocalAppContainer.current.zeroSlopSettings.collectAsStateWithLifecycle().value.enabled
     val repo = LocalAppContainer.current.repo
     val kinds = listOf(FollowKind.Following, FollowKind.Followers, FollowKind.Verified)
-    val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = kinds.indexOf(initial).coerceAtLeast(0)) { kinds.size }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val pager = rememberPagerState(initialPage = kinds.indexOf(initial).coerceAtLeast(0)) { kinds.size }
+    val scope = rememberCoroutineScope()
     Scaffold(
         topBar = {
             TopAppBar(
@@ -54,15 +62,15 @@ fun FollowListScreen(userId: String, handle: String, initial: FollowKind) {
                 },
             )
         },
-        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
+        contentWindowInsets = WindowInsets(0),
     ) { padding ->
         Column(Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize()) {
-            com.grabsterstudios.materialx.designsystem.ContentTabs(
+            ContentTabs(
                 kinds, kinds[pager.targetPage], { k -> scope.launch { pager.animateScrollToPage(kinds.indexOf(k)) } }, { it.label },
                 pager = pager,
             )
             // Swipe between the lists, or tap a tab.
-            androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize(), key = { kinds[it].name }) { page ->
+            HorizontalPager(pager, Modifier.fillMaxSize(), key = { kinds[it].name }) { page ->
                 val k = kinds[page]
                 // Each list keeps its own pages and scroll position.
                 val vm = rememberTimeline("follow:$userId:${k.name}") { cursor -> repo.followList(k, userId, cursor) }
@@ -77,11 +85,11 @@ fun FollowListScreen(userId: String, handle: String, initial: FollowKind) {
                     header = {
                         // Zero Slop: check this whole list against the registry, on its site.
                         if (zeroSlopOn) item("zeroslop-audit") {
-                            val st by vm.state.collectAsState()
-                            val handles = st.items.filterIsInstance<com.grabsterstudios.materialx.model.TimelineItem.UserItem>().map { it.user.handle }
-                            val uri = androidx.compose.ui.platform.LocalUriHandler.current
-                            androidx.compose.material3.OutlinedButton(
-                                onClick = { uri.openUri(com.grabsterstudios.materialx.ui.slop.REGISTRY_URL + "?audit=" + handles.take(200).joinToString(",")) },
+                            val st by vm.state.collectAsStateWithLifecycle()
+                            val handles = st.items.filterIsInstance<TimelineItem.UserItem>().map { it.user.handle }
+                            val uri = LocalUriHandler.current
+                            OutlinedButton(
+                                onClick = { uri.openUri(REGISTRY_URL + "?audit=" + handles.take(200).joinToString(",")) },
                                 enabled = handles.isNotEmpty(),
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 48.dp),
                             ) { Text("Audit this list in Zero Slop") }

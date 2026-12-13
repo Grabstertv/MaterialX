@@ -1,10 +1,10 @@
 package com.grabsterstudios.materialx.ui.settings
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,13 +19,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DragIndicator
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.FilledIconToggleButton
-import androidx.compose.material3.FloatingToolbarDefaults
-import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -36,7 +31,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -47,7 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -62,6 +55,8 @@ import com.grabsterstudios.materialx.ui.post.CardPosition
 import com.grabsterstudios.materialx.ui.post.cardShape
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.grabsterstudios.materialx.ui.shell.BottomNavBar
 
 private val ROW_HEIGHT = 76.dp
 
@@ -74,7 +69,7 @@ fun NavBarSettingsScreen(onBack: () -> Unit) {
     val container = LocalAppContainer.current
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
-    val saved by container.settings.tabs.collectAsState(null)
+    val saved by container.settings.tabs.collectAsStateWithLifecycle(null)
     val order = remember { mutableStateListOf<Tab>() }
     LaunchedEffect(saved) { saved?.let { if (order.isEmpty() || it != order.toList()) { order.clear(); order.addAll(it) } } }
     fun persist() = scope.launch { container.settings.setTabs(order.toList()) }
@@ -82,7 +77,7 @@ fun NavBarSettingsScreen(onBack: () -> Unit) {
     var dragging by remember { mutableStateOf<Tab?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val rowPx = with(LocalDensity.current) { (ROW_HEIGHT + 2.dp).toPx() }
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val listState = rememberLazyListState()
 
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
@@ -203,7 +198,7 @@ private fun TabBadge(t: Tab, inBar: Boolean) {
 /** The real navigation bar, rendered with the current choice (first tab selected). */
 @Composable
 private fun Preview(order: List<Tab>) {
-    com.grabsterstudios.materialx.ui.shell.BottomNavBar(
+    BottomNavBar(
         tabs = order, selected = order.firstOrNull(), onSelect = {}, preview = true,
         modifier = Modifier.padding(bottom = 8.dp).clip(MaterialTheme.shapes.extraLarge),
     )

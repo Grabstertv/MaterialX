@@ -16,6 +16,45 @@ import okhttp3.Cache
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.TimeUnit
+import android.app.Activity
+import android.content.ComponentCallbacks2
+import android.os.Bundle
+import android.util.Log
+import android.webkit.WebSettings
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.navigation3.runtime.NavKey
+import com.grabsterstudios.materialx.data.Diagnostics
+import com.grabsterstudios.materialx.data.LiveCounts
+import com.grabsterstudios.materialx.data.MediaDownloader
+import com.grabsterstudios.materialx.data.PostInteractions
+import com.grabsterstudios.materialx.data.PrivacySettings
+import com.grabsterstudios.materialx.data.VideoPlayers
+import com.grabsterstudios.materialx.data.XNotifications
+import com.grabsterstudios.materialx.data.ZeroSlopRegistry
+import com.grabsterstudios.materialx.data.ZeroSlopSettings
+import com.grabsterstudios.materialx.data.drafts.DraftStore
+import com.grabsterstudios.materialx.data.send.PhoneScheduler
+import com.grabsterstudios.materialx.data.send.Poster
+import com.grabsterstudios.materialx.data.send.Sender
+import com.grabsterstudios.materialx.data.send.XPoster
+import com.grabsterstudios.materialx.model.User
+import com.grabsterstudios.materialx.model.Verification
+import com.grabsterstudios.materialx.network.EmbedLinks
+import com.grabsterstudios.materialx.network.LinkCleaner
+import com.grabsterstudios.materialx.network.LivePipeline
+import com.grabsterstudios.materialx.ui.common.BackgroundAccessReason
+import com.grabsterstudios.materialx.ui.login.clearWebCookies
+import com.grabsterstudios.materialx.ui.login.syncWebCookies
+import com.grabsterstudios.materialx.ui.report.CurrentScreen
+import com.grabsterstudios.materialx.ui.web.WebViewCache
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 
 /** Manual dependency graph (no codegen, see DECISIONS.md D9). */
 class AppContainer(app: Application) {
@@ -26,7 +65,7 @@ class AppContainer(app: Application) {
         .build()
 
     /** Recent calls, responses and the last crash, for problem reports (memory only). */
-    val diagnostics = com.grabsterstudios.materialx.data.Diagnostics(app.filesDir)
+    val diagnostics = Diagnostics(app.filesDir)
 
     val settings = SettingsRepository(app)
     val accounts = AccountStore(app)
@@ -35,102 +74,130 @@ class AppContainer(app: Application) {
         discovery = WebConfigDiscovery(http),
         configStore = FileWebConfigStore(app),
         sessionStore = accounts,
-        logger = { if (com.grabsterstudios.materialx.BuildConfig.DEBUG) android.util.Log.d("XApi", it) },
+        logger = { if (BuildConfig.DEBUG) Log.d("XApi", it) },
         onCall = { diagnostics.record(it) },
     )
     val repo = XRepository(api)
-    val downloads by lazy { com.grabsterstudios.materialx.data.MediaDownloader(app, http, appScope) }
-    val videos by lazy { com.grabsterstudios.materialx.data.VideoPlayers(app, http) }
+    val downloads by lazy { MediaDownloader(app, http, appScope) }
+    val videos by lazy { VideoPlayers(app, http) }
 
     /** Lives as long as the process: optimistic writes must finish even if the screen closes. */
-    val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
-    val interactions = com.grabsterstudios.materialx.data.PostInteractions(repo, appScope)
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val interactions = PostInteractions(repo, appScope)
 
     /** Undo send, in seconds (Composer settings). */
-    val undoSendSeconds: kotlinx.coroutines.flow.StateFlow<Int> =
-        settings.undoSendSeconds.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, 5)
+    val undoSendSeconds: StateFlow<Int> =
+        settings.undoSendSeconds.stateIn(appScope, SharingStarted.Eagerly, 5)
 
     /** Drafts kept on the phone (D61); any left mid-send by a closed app become failed ones. */
-    val drafts = com.grabsterstudios.materialx.data.drafts.DraftStore(java.io.File(app.filesDir, "drafts")).also { it.recoverInterrupted() }
+    val drafts = DraftStore(File(app.filesDir, "drafts")).also { it.recoverInterrupted() }
+
+    /** Posts saved to start from again (D62): drafts of their own, in another folder. */
+    val templates = DraftStore(File(app.filesDir, "templates"))
+
+    /** Set to ask for notifications + no battery limits together (D63); the shell shows the dialog. */
+    val backgroundAccessAsk = MutableStateFlow<BackgroundAccessReason?>(null)
+
+    /** Posts the phone holds until their time (what X's own scheduler won't take, D62). */
+    val phoneScheduler by lazy { PhoneScheduler(app, drafts) }
 
     /** Sends posts, replies, quotes and threads in the background, with undo and progress. */
-    val sender: com.grabsterstudios.materialx.data.send.Sender by lazy {
-        com.grabsterstudios.materialx.data.send.Sender(
+    val sender: Sender by lazy {
+        Sender(
             drafts,
-            com.grabsterstudios.materialx.data.send.XPoster(app, repo) {
-                viewer.value?.verification?.let { it != com.grabsterstudios.materialx.model.Verification.None } == true
+            XPoster(app, repo) {
+                viewer.value?.verification?.let { it != Verification.None } == true
             },
             appScope,
             undoMs = { undoSendSeconds.value * 1000L },
+            posterFor = { id -> posterFor(app, id) },
         )
     }
 
+    /**
+     * A poster for the signed-in account [id] when it isn't the active one (a held post going out
+     * from the account that wrote it); null for the active account. Formatting is left out: its
+     * Premium status isn't known without loading it.
+     */
+    private suspend fun posterFor(app: Application, id: String): Poster? {
+        accounts.load() // makes sure the accounts are read in (a worker may run before anything else)
+        if (accounts.state.value.activeId == id) return null
+        if (accounts.state.value.accounts.none { it.id == id }) throw IllegalStateException("That account is no longer signed in")
+        val client = XApiClient(
+            http = http,
+            discovery = WebConfigDiscovery(http),
+            configStore = FileWebConfigStore(app),
+            sessionStore = accounts.sessionStoreFor(id),
+        )
+        return XPoster(app, XRepository(client)) { false }
+    }
+
     /** Privacy switches, kept hot so link handling can read them synchronously. */
-    val privacy: kotlinx.coroutines.flow.StateFlow<com.grabsterstudios.materialx.data.PrivacySettings> =
-        settings.privacy.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, com.grabsterstudios.materialx.data.PrivacySettings())
+    val privacy: StateFlow<PrivacySettings> =
+        settings.privacy.stateIn(appScope, SharingStarted.Eagerly, PrivacySettings())
 
     /** "Shorten long posts" (Show more), kept hot for list rendering. */
-    val shortenLongPosts: kotlinx.coroutines.flow.StateFlow<Boolean> =
-        settings.shortenLongPosts.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, true)
+    val shortenLongPosts: StateFlow<Boolean> =
+        settings.shortenLongPosts.stateIn(appScope, SharingStarted.Eagerly, true)
 
     /** Feed display switches, kept hot for list rendering. */
-    val autoplayGifs: kotlinx.coroutines.flow.StateFlow<Boolean> =
-        settings.autoplayGifs.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, true)
-    val mediaCarousel: kotlinx.coroutines.flow.StateFlow<Boolean> =
-        settings.mediaCarousel.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, true)
-    val mediaActual: kotlinx.coroutines.flow.StateFlow<Boolean> =
-        settings.mediaActual.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, false)
+    val autoplayGifs: StateFlow<Boolean> =
+        settings.autoplayGifs.stateIn(appScope, SharingStarted.Eagerly, true)
+    val mediaCarousel: StateFlow<Boolean> =
+        settings.mediaCarousel.stateIn(appScope, SharingStarted.Eagerly, true)
+    val mediaActual: StateFlow<Boolean> =
+        settings.mediaActual.stateIn(appScope, SharingStarted.Eagerly, false)
 
     /** Motion blur on fast scrolls (D57). */
-    val motionBlur: kotlinx.coroutines.flow.StateFlow<Boolean> =
-        settings.motionBlur.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, false)
+    val motionBlur: StateFlow<Boolean> =
+        settings.motionBlur.stateIn(appScope, SharingStarted.Eagerly, false)
 
     /** Picture-in-picture for a playing video when leaving the app (D57). */
-    val videoPip: kotlinx.coroutines.flow.StateFlow<Boolean> =
-        settings.videoPip.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, false)
-    val embedHost: kotlinx.coroutines.flow.StateFlow<String> =
-        settings.embedHost.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, com.grabsterstudios.materialx.network.EmbedLinks.DEFAULT_HOST)
+    val videoPip: StateFlow<Boolean> =
+        settings.videoPip.stateIn(appScope, SharingStarted.Eagerly, false)
+    val embedHost: StateFlow<String> =
+        settings.embedHost.stateIn(appScope, SharingStarted.Eagerly, EmbedLinks.DEFAULT_HOST)
 
     /** Zero Slop settings, kept hot for list rendering. */
-    val zeroSlopSettings: kotlinx.coroutines.flow.StateFlow<com.grabsterstudios.materialx.data.ZeroSlopSettings> =
-        settings.zeroSlop.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, com.grabsterstudios.materialx.data.ZeroSlopSettings())
+    val zeroSlopSettings: StateFlow<ZeroSlopSettings> =
+        settings.zeroSlop.stateIn(appScope, SharingStarted.Eagerly, ZeroSlopSettings())
 
     /** The Zero Slop community registry (labels, votes); idle unless turned on. */
-    val zeroSlop = com.grabsterstudios.materialx.data.ZeroSlopRegistry(http, app.filesDir, appScope, zeroSlopSettings)
+    val zeroSlop = ZeroSlopRegistry(http, app.filesDir, appScope, zeroSlopSettings)
 
     /** [url] without tracking parameters, if the user has link cleaning on (the default). */
     fun cleanLink(url: String): String =
-        if (privacy.value.cleanLinks) com.grabsterstudios.materialx.network.LinkCleaner.clean(url) else url
+        if (privacy.value.cleanLinks) LinkCleaner.clean(url) else url
 
     /** True while any of the app's screens is visible (no system notifications then; feeds poll). */
-    val foreground = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val foreground = MutableStateFlow(false)
 
     /** Live numbers for the posts on screen, pushed by X while the app is in use (D48). */
     val liveCounts by lazy {
-        com.grabsterstudios.materialx.data.LiveCounts(com.grabsterstudios.materialx.network.LivePipeline(api), interactions, foreground, appScope)
+        LiveCounts(LivePipeline(api), interactions, foreground, appScope)
     }
 
     /** Notifications marked unread in the app (MaterialX only), kept hot for the list and the badge. */
-    val localUnread: kotlinx.coroutines.flow.StateFlow<Set<String>> =
-        settings.localUnread.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptySet())
+    val localUnread: StateFlow<Set<String>> =
+        settings.localUnread.stateIn(appScope, SharingStarted.Eagerly, emptySet())
 
     /** Unread X notifications (the Notifications tab badge), from the badge count endpoint. */
-    val unreadNotifications = kotlinx.coroutines.flow.MutableStateFlow(0)
+    val unreadNotifications = MutableStateFlow(0)
 
     /** Posts deleted this session: hidden everywhere at once. */
-    val deletedPosts = kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet())
+    val deletedPosts = MutableStateFlow<Set<String>>(emptySet())
 
     /** Posts published from the app, so an open thread can refresh to show a new reply. */
-    val createdPosts = kotlinx.coroutines.flow.MutableSharedFlow<Pair<com.grabsterstudios.materialx.model.Post?, String?>>(extraBufferCapacity = 8)
+    val createdPosts = MutableSharedFlow<Pair<com.grabsterstudios.materialx.model.Post?, String?>>(extraBufferCapacity = 8)
 
     /** Places to open from outside the app (a tapped system notification). */
-    val deepLinks = kotlinx.coroutines.flow.MutableSharedFlow<androidx.navigation3.runtime.NavKey>(replay = 1, extraBufferCapacity = 4)
+    val deepLinks = MutableSharedFlow<NavKey>(replay = 1, extraBufferCapacity = 4)
 
     /** Bumped after the user edits their profile, so open profile screens reload. */
-    val profileEdits = kotlinx.coroutines.flow.MutableStateFlow(0)
+    val profileEdits = MutableStateFlow(0)
 
     /** The signed-in account, loaded once per session. */
-    val viewer = kotlinx.coroutines.flow.MutableStateFlow<com.grabsterstudios.materialx.model.User?>(null)
+    val viewer = MutableStateFlow<User?>(null)
 
     /** Makes [id] the active account: API session, WebView cookies, and per-account state. */
     suspend fun switchAccount(id: String) {
@@ -138,9 +205,9 @@ class AppContainer(app: Application) {
         interactions.reset()
         liveCounts.reset()
         viewer.value = null
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { com.grabsterstudios.materialx.ui.web.WebViewCache.clear() }
+        withContext(Dispatchers.Main) { WebViewCache.clear() }
         api.setSession(target.session)
-        com.grabsterstudios.materialx.ui.login.syncWebCookies(target.session)
+        syncWebCookies(target.session)
     }
 
     /** Signs the active account out. Returns true if another account took its place. */
@@ -148,20 +215,20 @@ class AppContainer(app: Application) {
         interactions.reset()
         liveCounts.reset()
         viewer.value = null
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { com.grabsterstudios.materialx.ui.web.WebViewCache.clear() }
+        withContext(Dispatchers.Main) { WebViewCache.clear() }
         api.setSession(null)
-        val next = accounts.state.value.active ?: run { com.grabsterstudios.materialx.ui.login.clearWebCookies(); return false }
+        val next = accounts.state.value.active ?: run { clearWebCookies(); return false }
         switchAccount(next.id)
         return true
     }
 }
 
 /** Lets any composable reach the graph without threading it through every call. */
-val LocalAppContainer = androidx.compose.runtime.staticCompositionLocalOf<AppContainer> { error("No AppContainer") }
+val LocalAppContainer = staticCompositionLocalOf<AppContainer> { error("No AppContainer") }
 
 /** The WebView's UA without the "; wv" / "Version/4.0" markers = a normal Chrome UA of the same version. */
 private fun android.content.Context.chromeUserAgent(): String =
-    runCatching { android.webkit.WebSettings.getDefaultUserAgent(this) }.getOrNull()
+    runCatching { WebSettings.getDefaultUserAgent(this) }.getOrNull()
         ?.replace("; wv", "")
         ?.replace(Regex("""Version/\d+(\.\d+)* """), "")
         ?: WebConfigDiscovery.USER_AGENT
@@ -175,22 +242,25 @@ class MaterialXApp : Application(), SingletonImageLoader.Factory {
         WebConfigDiscovery.USER_AGENT = chromeUserAgent()
         container = AppContainer(this)
         // The last crash is kept for the next problem report (the person decides whether to send it).
-        container.diagnostics.installCrashHandler { "screen=" + com.grabsterstudios.materialx.ui.report.CurrentScreen.route }
-        com.grabsterstudios.materialx.data.XNotifications.createChannels(this)
+        container.diagnostics.installCrashHandler { "screen=" + CurrentScreen.route }
+        XNotifications.createChannels(this)
+        PhoneScheduler.createChannel(this)
+        // Alarms don't survive a force stop or an update; the held posts' work does. Re-arm both.
+        container.phoneScheduler.rearmAll()
         // Started activities, counted: the app is "in use" while at least one is on screen.
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             private var started = 0
-            override fun onActivityStarted(a: android.app.Activity) { started++; container.foreground.value = true }
-            override fun onActivityStopped(a: android.app.Activity) { started = (started - 1).coerceAtLeast(0); container.foreground.value = started > 0 }
-            override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
-            override fun onActivityResumed(a: android.app.Activity) {}
-            override fun onActivityPaused(a: android.app.Activity) {}
-            override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
-            override fun onActivityDestroyed(a: android.app.Activity) {}
+            override fun onActivityStarted(a: Activity) { started++; container.foreground.value = true }
+            override fun onActivityStopped(a: Activity) { started = (started - 1).coerceAtLeast(0); container.foreground.value = started > 0 }
+            override fun onActivityCreated(a: Activity, b: Bundle?) {}
+            override fun onActivityResumed(a: Activity) {}
+            override fun onActivityPaused(a: Activity) {}
+            override fun onActivitySaveInstanceState(a: Activity, b: Bundle) {}
+            override fun onActivityDestroyed(a: Activity) {}
         })
         // The background check follows the setting (on by default).
         container.appScope.launch {
-            container.settings.pushNotifications.collect { com.grabsterstudios.materialx.data.XNotifications.schedule(this@MaterialXApp, it) }
+            container.settings.pushNotifications.collect { XNotifications.schedule(this@MaterialXApp, it) }
         }
     }
 
@@ -199,8 +269,8 @@ class MaterialXApp : Application(), SingletonImageLoader.Factory {
         super.onTrimMemory(level)
         @Suppress("DEPRECATION")
         when {
-            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> SingletonImageLoader.get(this).memoryCache?.clear()
-            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ->
+            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> SingletonImageLoader.get(this).memoryCache?.clear()
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ->
                 SingletonImageLoader.get(this).memoryCache?.let { it.trimToSize(it.maxSize / 2) }
         }
     }

@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.settings
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -25,7 +26,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -67,12 +67,12 @@ fun FeedSettingsScreen(onBack: () -> Unit) {
     val container = LocalAppContainer.current
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
-    val shortenLong by container.shortenLongPosts.collectAsState()
-    val newPosts by container.settings.newPostsButton.collectAsState(true)
-    val autoplayGifs by container.autoplayGifs.collectAsState()
-    val carousel by container.mediaCarousel.collectAsState()
-    val actual by container.mediaActual.collectAsState()
-    val pip by container.videoPip.collectAsState()
+    val shortenLong by container.shortenLongPosts.collectAsStateWithLifecycle()
+    val newPosts by container.settings.newPostsButton.collectAsStateWithLifecycle(true)
+    val autoplayGifs by container.autoplayGifs.collectAsStateWithLifecycle()
+    val carousel by container.mediaCarousel.collectAsStateWithLifecycle()
+    val actual by container.mediaActual.collectAsStateWithLifecycle()
+    val pip by container.videoPip.collectAsStateWithLifecycle()
     SettingsPage("Feed", "What you see while scrolling", onBack) {
         item { GroupLabel("Posts") }
         item {

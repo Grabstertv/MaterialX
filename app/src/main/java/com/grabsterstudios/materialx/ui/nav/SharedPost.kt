@@ -15,6 +15,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import com.grabsterstudios.materialx.designsystem.Motion
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import java.util.WeakHashMap
 
 /**
  * Opening a post on compact screens (D41, D54): the card in the list *is* the post at the top of
@@ -87,14 +92,14 @@ private fun morphs(id: String): Boolean =
         LocalMorphingPost.current == id
 
 /** Id of the post whose page is opening or closing in this tab (null otherwise); see [sharedPost]. */
-val LocalMorphingPost = androidx.compose.runtime.compositionLocalOf<String?> { null }
+val LocalMorphingPost = compositionLocalOf<String?> { null }
 
 /** The visible area (in window coordinates) of the list a post card sits in; see [sharedPost]. */
-val LocalListViewport = androidx.compose.runtime.compositionLocalOf<androidx.compose.runtime.State<Rect>?> { null }
+val LocalListViewport = compositionLocalOf<androidx.compose.runtime.State<Rect>?> { null }
 
 /** Which list each morphing post's card was in, so its page's post can go back into that area. */
 private object ListViewports {
-    val byPost = java.util.WeakHashMap<String, androidx.compose.runtime.State<Rect>>()
+    val byPost = WeakHashMap<String, androidx.compose.runtime.State<Rect>>()
 }
 
 /** Clips the overlaid morph to a list's top and bottom edges (full width). */
@@ -103,10 +108,10 @@ private class ViewportClip(private val area: () -> Rect?) : SharedTransitionScop
     override fun getClipPath(
         sharedContentState: SharedTransitionScope.SharedContentState,
         bounds: Rect,
-        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
-        density: androidx.compose.ui.unit.Density,
-    ): androidx.compose.ui.graphics.Path? {
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Path? {
         val r = area()?.takeIf { it.height > 0f } ?: return null
-        return androidx.compose.ui.graphics.Path().apply { addRect(Rect(-100_000f, r.top, 100_000f, r.bottom)) }
+        return Path().apply { addRect(Rect(-100_000f, r.top, 100_000f, r.bottom)) }
     }
 }

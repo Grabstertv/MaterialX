@@ -20,7 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -37,9 +36,26 @@ import com.grabsterstudios.materialx.ui.login.LoginScreen
 import com.grabsterstudios.materialx.ui.login.syncWebCookies
 import androidx.compose.runtime.key
 import kotlinx.coroutines.launch
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.core.content.ContextCompat
+import androidx.navigation3.runtime.NavKey
+import com.grabsterstudios.materialx.data.XNotifications
+import com.grabsterstudios.materialx.model.XLink
+import com.grabsterstudios.materialx.model.XLinks
+import com.grabsterstudios.materialx.ui.nav.CommunityKey
+import com.grabsterstudios.materialx.ui.nav.HomeKey
+import com.grabsterstudios.materialx.ui.nav.NotificationsKey
+import com.grabsterstudios.materialx.ui.nav.PostKey
+import com.grabsterstudios.materialx.ui.nav.ProfileKey
+import com.grabsterstudios.materialx.ui.nav.SearchKey
+import com.grabsterstudios.materialx.ui.nav.WebKey
+import com.grabsterstudios.materialx.ui.web.WebViewCache
 
 class MainActivity : ComponentActivity() {
-    override fun onNewIntent(intent: android.content.Intent) {
+    override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleDeepLink(intent)
     }
@@ -48,12 +64,11 @@ class MainActivity : ComponentActivity() {
         val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
         window.isNavigationBarContrastEnforced = false
-        window.isStatusBarContrastEnforced = false
     }
 
     /** The play / pause button of the picture-in-picture window (D57). */
-    private val pipToggle = object : android.content.BroadcastReceiver() {
-        override fun onReceive(context: android.content.Context, intent: android.content.Intent) { MediaWindow.toggle?.invoke() }
+    private val pipToggle = object : BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: Intent) { MediaWindow.toggle?.invoke() }
     }
 
     override fun onDestroy() {
@@ -68,8 +83,8 @@ class MainActivity : ComponentActivity() {
         val container = (application as MaterialXApp).container
         if (savedInstanceState == null) handleDeepLink(intent)
         addOnPictureInPictureModeChangedListener { MediaWindow.inPip = it.isInPictureInPictureMode }
-        androidx.core.content.ContextCompat.registerReceiver(
-            this, pipToggle, android.content.IntentFilter(MediaWindow.ACTION_TOGGLE), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        ContextCompat.registerReceiver(
+            this, pipToggle, IntentFilter(MediaWindow.ACTION_TOGGLE), ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         setContent {
             val theme by container.settings.theme.collectAsStateWithLifecycle(ThemeSettings())
@@ -79,7 +94,7 @@ class MainActivity : ComponentActivity() {
             // Folding or unfolding moves the window to the other screen, and the system then resets
             // the icon colours to the phone's own mode: apply them again on every configuration
             // change, and once more a moment later in case the reset lands after it.
-            val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+            val configuration = LocalConfiguration.current
             LaunchedEffect(dark, configuration) {
                 applySystemBars(dark)
                 kotlinx.coroutines.delay(BAR_REAPPLY_MS)
@@ -99,12 +114,12 @@ class MainActivity : ComponentActivity() {
  * are removed after use, and a relaunch from Recents (which replays the activity's first intent)
  * is ignored, so reopening the app never jumps back to an old notification's page.
  */
-private fun ComponentActivity.handleDeepLink(intent: android.content.Intent?) {
+private fun ComponentActivity.handleDeepLink(intent: Intent?) {
     val container = (application as MaterialXApp).container
     val i = intent ?: return
-    val n = com.grabsterstudios.materialx.data.XNotifications
+    val n = XNotifications
     val key = deepLinkTarget(i.flags, i.getStringExtra(n.EXTRA_POST), i.getStringExtra(n.EXTRA_PROFILE), i.getStringExtra(n.EXTRA_TAB))
-        ?: i.data?.takeIf { i.action == android.content.Intent.ACTION_VIEW && i.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 }
+        ?: i.data?.takeIf { i.action == Intent.ACTION_VIEW && i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 }
             ?.let { linkTarget(it.toString()) }
     i.removeExtra(n.EXTRA_POST); i.removeExtra(n.EXTRA_PROFILE); i.removeExtra(n.EXTRA_TAB)
     i.data = null
@@ -113,24 +128,24 @@ private fun ComponentActivity.handleDeepLink(intent: android.content.Intent?) {
 }
 
 /** The screen for an X link opened from another app (D53). */
-internal fun linkTarget(url: String): androidx.navigation3.runtime.NavKey? {
-    return when (val link = com.grabsterstudios.materialx.model.XLinks.parse(url) ?: return null) {
-        is com.grabsterstudios.materialx.model.XLink.Post -> com.grabsterstudios.materialx.ui.nav.PostKey(link.id)
-        is com.grabsterstudios.materialx.model.XLink.Profile -> com.grabsterstudios.materialx.ui.nav.ProfileKey(link.handle)
-        is com.grabsterstudios.materialx.model.XLink.Search -> com.grabsterstudios.materialx.ui.nav.SearchKey(link.query)
-        is com.grabsterstudios.materialx.model.XLink.Community -> com.grabsterstudios.materialx.ui.nav.CommunityKey(link.id)
-        com.grabsterstudios.materialx.model.XLink.Notifications -> com.grabsterstudios.materialx.ui.nav.NotificationsKey
-        com.grabsterstudios.materialx.model.XLink.Home -> com.grabsterstudios.materialx.ui.nav.HomeKey
-        is com.grabsterstudios.materialx.model.XLink.Web -> com.grabsterstudios.materialx.ui.nav.WebKey(link.url, "X")
+internal fun linkTarget(url: String): NavKey? {
+    return when (val link = XLinks.parse(url) ?: return null) {
+        is XLink.Post -> PostKey(link.id)
+        is XLink.Profile -> ProfileKey(link.handle)
+        is XLink.Search -> SearchKey(link.query)
+        is XLink.Community -> CommunityKey(link.id)
+        XLink.Notifications -> NotificationsKey
+        XLink.Home -> HomeKey
+        is XLink.Web -> WebKey(link.url, "X")
     }
 }
 
 /** Where a launch intent points, or null (none, or a replay from Recents). */
-internal fun deepLinkTarget(flags: Int, post: String?, profile: String?, tab: String?): androidx.navigation3.runtime.NavKey? {
-    if (flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
-    return post?.let { com.grabsterstudios.materialx.ui.nav.PostKey(it) }
-        ?: profile?.let { com.grabsterstudios.materialx.ui.nav.ProfileKey(it) }
-        ?: tab?.let { com.grabsterstudios.materialx.ui.nav.NotificationsKey }
+internal fun deepLinkTarget(flags: Int, post: String?, profile: String?, tab: String?): NavKey? {
+    if (flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+    return post?.let { PostKey(it) }
+        ?: profile?.let { ProfileKey(it) }
+        ?: tab?.let { NotificationsKey }
 }
 
 private enum class Root { Loading, Login, AddAccount, Main }
@@ -157,7 +172,7 @@ private fun AppRoot(container: AppContainer) {
                 onLoggedIn = { session ->
                     scope.launch {
                         container.interactions.reset()
-                        com.grabsterstudios.materialx.ui.web.WebViewCache.clear()
+                        WebViewCache.clear()
                         container.viewer.value = null
                         container.api.setSession(session)
                         root = Root.Main

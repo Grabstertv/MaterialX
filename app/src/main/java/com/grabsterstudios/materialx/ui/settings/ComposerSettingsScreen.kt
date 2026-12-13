@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.settings
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Pin
 import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Undo
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -23,7 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -33,6 +33,7 @@ import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.ui.post.CardPosition
 import com.grabsterstudios.materialx.ui.post.cardShape
 import kotlinx.coroutines.launch
+import androidx.compose.material3.ToggleButtonDefaults
 
 /** The undo send choices, in seconds (0 = off). */
 private val UNDO_CHOICES = listOf(0, 5, 10, 20, 30)
@@ -44,9 +45,9 @@ fun ComposerSettingsScreen(onBack: () -> Unit) {
     val container = LocalAppContainer.current
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
-    val countText by container.settings.composerCountText.collectAsState(true)
-    val undo by container.undoSendSeconds.collectAsState()
-    val askPublic by container.settings.confirmPublic.collectAsState(false)
+    val countText by container.settings.composerCountText.collectAsStateWithLifecycle(true)
+    val undo by container.undoSendSeconds.collectAsStateWithLifecycle()
+    val askPublic by container.settings.confirmPublic.collectAsStateWithLifecycle(false)
     SettingsPage("Composer", "Writing posts and replies", onBack) {
         item { GroupLabel("Writing") }
         item {
@@ -63,7 +64,7 @@ fun ComposerSettingsScreen(onBack: () -> Unit) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Surface(color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer, shape = MaterialShapes.Pill.toShape(), modifier = Modifier.size(48.dp)) {
-                            Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Undo, null) }
+                            Box(contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Outlined.Undo, null) }
                         }
                         Column(Modifier.weight(1f).padding(start = 16.dp)) {
                             Text("Undo send", style = MaterialTheme.typography.titleMediumEmphasized)
@@ -86,7 +87,7 @@ fun ComposerSettingsScreen(onBack: () -> Unit) {
                                     UNDO_CHOICES.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                                 },
-                                colors = androidx.compose.material3.ToggleButtonDefaults.colors(containerColor = scheme.surfaceContainerHighest),
+                                colors = ToggleButtonDefaults.colors(containerColor = scheme.surfaceContainerHighest),
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             ) { Text(if (s == 0) "Off" else "${s}s", maxLines = 1) }
                         }
@@ -96,7 +97,7 @@ fun ComposerSettingsScreen(onBack: () -> Unit) {
         }
         item {
             SwitchRow(
-                Icons.Outlined.Public, "Ask before posting", "A \"This will be public\" check before anything goes out",
+                Icons.Outlined.Public, "Ask before posting", null,
                 scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Last,
                 checked = askPublic,
             ) { v -> scope.launch { container.settings.setConfirmPublic(v) } }

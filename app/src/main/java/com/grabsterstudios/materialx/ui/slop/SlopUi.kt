@@ -1,5 +1,7 @@
 package com.grabsterstudios.materialx.ui.slop
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.grabsterstudios.materialx.designsystem.revealIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -19,7 +21,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -49,7 +50,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +85,10 @@ import com.grabsterstudios.materialx.slop.Tone
 import com.grabsterstudios.materialx.slop.Veil
 import com.grabsterstudios.materialx.ui.nav.LocalNavigator
 import com.grabsterstudios.materialx.ui.nav.PostKey
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.scaleOut
+import com.grabsterstudios.materialx.slop.ProfileStats
 
 /** Where the registry lives (and its network map for an account). */
 const val REGISTRY_URL = "https://woodrock.github.io/zero-slop"
@@ -108,14 +112,14 @@ data class SlopInfo(val badges: List<SlopBadge>, val top: SlopBadge?, val veil: 
 @Composable
 fun rememberSlopInfo(post: Post): SlopInfo? {
     val c = LocalAppContainer.current
-    val cfg by c.zeroSlopSettings.collectAsState()
+    val cfg by c.zeroSlopSettings.collectAsStateWithLifecycle()
     if (!cfg.enabled) return null
     LaunchedEffect(post.id) { c.zeroSlop.lookup(listOf(post)) }
-    val accounts by c.zeroSlop.accounts.collectAsState()
-    val suspects by c.zeroSlop.suspects.collectAsState()
-    val posts by c.zeroSlop.posts.collectAsState()
-    val images by c.zeroSlop.images.collectAsState()
-    val mine by c.zeroSlop.mine.collectAsState()
+    val accounts by c.zeroSlop.accounts.collectAsStateWithLifecycle()
+    val suspects by c.zeroSlop.suspects.collectAsStateWithLifecycle()
+    val posts by c.zeroSlop.posts.collectAsStateWithLifecycle()
+    val images by c.zeroSlop.images.collectAsStateWithLifecycle()
+    val mine by c.zeroSlop.mine.collectAsStateWithLifecycle()
     return remember(post.id, accounts, suspects, posts, images, mine, cfg) {
         val handle = SlopRules.accountId(post.author.handle)
         val badges = buildList {
@@ -156,7 +160,7 @@ fun SlopPill(label: String, tone: Tone, onClick: () -> Unit, modifier: Modifier 
             label, color = c, maxLines = 1,
             style = (if (large) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium).copy(fontWeight = FontWeight.SemiBold),
         )
-        if (large) Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = c)
+        if (large) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = c)
     }
 }
 
@@ -183,7 +187,7 @@ private val revealed = mutableStateListOf<String>()
 fun SlopVeiled(post: Post, info: SlopInfo?, content: @Composable () -> Unit) {
     val veil = info?.veil
     val c = LocalAppContainer.current
-    val action = c.zeroSlopSettings.collectAsState().value.action
+    val action = c.zeroSlopSettings.collectAsStateWithLifecycle().value.action
     if (veil == null) { content(); return }
     // Revealing animates in place, from the same layout, so nothing jumps: the note folds away as
     // the post unfolds (Hide), or the blur clears and the pill fades (Blur).
@@ -206,11 +210,11 @@ fun SlopVeiled(post: Post, info: SlopInfo?, content: @Composable () -> Unit) {
             AnimatedVisibility(open, enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()), exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec())) { content() }
         }
         else -> Box {
-            val blur by androidx.compose.animation.core.animateDpAsState(if (open) 0.dp else 14.dp, motion.slowEffectsSpec(), label = "unblur")
-            val dim by androidx.compose.animation.core.animateFloatAsState(if (open) 1f else 0.55f, motion.slowEffectsSpec(), label = "undim")
+            val blur by animateDpAsState(if (open) 0.dp else 14.dp, motion.slowEffectsSpec(), label = "unblur")
+            val dim by animateFloatAsState(if (open) 1f else 0.55f, motion.slowEffectsSpec(), label = "undim")
             Box(Modifier.then(if (blur > 0.dp) Modifier.blur(blur) else Modifier).graphicsLayer { alpha = dim }) { content() }
             // The blurred body ignores taps; the pill reveals it.
-            AnimatedVisibility(!open, Modifier.matchParentSize(), enter = fadeIn(motion.fastEffectsSpec()), exit = fadeOut(motion.fastEffectsSpec()) + androidx.compose.animation.scaleOut(motion.fastSpatialSpec(), targetScale = 0.8f)) {
+            AnimatedVisibility(!open, Modifier.matchParentSize(), enter = fadeIn(motion.fastEffectsSpec()), exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.8f)) {
                 Box(Modifier.fillMaxSize().clickable(enabled = true, onClick = { revealed += post.id }), contentAlignment = Alignment.Center) {
                     Surface(
                         shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest, shadowElevation = 2.dp,
@@ -230,7 +234,7 @@ fun SlopVeiled(post: Post, info: SlopInfo?, content: @Composable () -> Unit) {
 @Composable
 fun ProfileSlopAlert(user: User, modifier: Modifier = Modifier) {
     val c = LocalAppContainer.current
-    val cfg by c.zeroSlopSettings.collectAsState()
+    val cfg by c.zeroSlopSettings.collectAsStateWithLifecycle()
     if (!cfg.enabled || !cfg.profileAlerts) return
     val nav = LocalNavigator.current
     val uri = LocalUriHandler.current
@@ -238,9 +242,9 @@ fun ProfileSlopAlert(user: User, modifier: Modifier = Modifier) {
     val handle = SlopRules.accountId(user.handle)
     var dismissed by rememberSaveable(handle) { mutableStateOf(handle in dismissedAlerts) }
     LaunchedEffect(handle) { c.zeroSlop.lookupAccount(user.handle) }
-    val accounts by c.zeroSlop.accounts.collectAsState()
-    val suspects by c.zeroSlop.suspects.collectAsState()
-    val stats by produceState<com.grabsterstudios.materialx.slop.ProfileStats?>(null, handle) { value = c.zeroSlop.profileStats(user.handle) }
+    val accounts by c.zeroSlop.accounts.collectAsStateWithLifecycle()
+    val suspects by c.zeroSlop.suspects.collectAsStateWithLifecycle()
+    val stats by produceState<ProfileStats?>(null, handle) { value = c.zeroSlop.profileStats(user.handle) }
     val account = accounts[handle]?.label
     val suspect = suspects[handle]
     val (tone, title, text) = when {
@@ -252,7 +256,7 @@ fun ProfileSlopAlert(user: User, modifier: Modifier = Modifier) {
     }
     AnimatedVisibility(
         !dismissed,
-        enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+        enter = revealIn(),
         exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
     ) {
         Surface(
@@ -341,7 +345,7 @@ private fun rememberContribute(): ((onFailed: () -> Unit) -> Long) -> Unit {
 
 @Composable
 private fun VoteRow(key: String, up: Long, down: Long, vote: (Boolean) -> Unit) {
-    val mine by LocalAppContainer.current.zeroSlop.mine.collectAsState()
+    val mine by LocalAppContainer.current.zeroSlop.mine.collectAsStateWithLifecycle()
     val voted = mine.votes[key]
     Text(
         if (up + down == 0L) "No community votes yet" else "Community: $up agree · $down disagree",
@@ -370,7 +374,7 @@ private fun PostSection(post: Post, close: () -> Unit) {
     val c = LocalAppContainer.current
     val info = rememberSlopInfo(post)
     val contribute = rememberContribute()
-    val mine by c.zeroSlop.mine.collectAsState()
+    val mine by c.zeroSlop.mine.collectAsStateWithLifecycle()
     val badges = info?.badges.orEmpty().filter { it !is SlopBadge.Mine }
     if (badges.isEmpty()) {
         Text("Nothing known about this post yet.", style = MaterialTheme.typography.bodyLarge)
@@ -459,9 +463,9 @@ private fun AccountSection(user: User, close: () -> Unit) {
     val contribute = rememberContribute()
     val handle = SlopRules.accountId(user.handle)
     LaunchedEffect(handle) { c.zeroSlop.lookupAccount(user.handle) }
-    val accounts by c.zeroSlop.accounts.collectAsState()
-    val suspects by c.zeroSlop.suspects.collectAsState()
-    val mine by c.zeroSlop.mine.collectAsState()
+    val accounts by c.zeroSlop.accounts.collectAsStateWithLifecycle()
+    val suspects by c.zeroSlop.suspects.collectAsStateWithLifecycle()
+    val mine by c.zeroSlop.mine.collectAsStateWithLifecycle()
     val record: AccountRecord? = accounts[handle]
     val label = record?.label
     if (label != null) {
@@ -521,10 +525,10 @@ private fun RegistryFooter() {
 @Composable
 fun SlopMediaChip(previewUrl: String, modifier: Modifier = Modifier) {
     val c = LocalAppContainer.current
-    val cfg by c.zeroSlopSettings.collectAsState()
+    val cfg by c.zeroSlopSettings.collectAsStateWithLifecycle()
     if (!cfg.enabled || !cfg.imageLabels) return
     val id = remember(previewUrl) { SlopRules.mediaIdFor(previewUrl) } ?: return
-    val score = c.zeroSlop.images.collectAsState().value[id]?.takeIf { SlopRules.showImage(it) } ?: return
+    val score = c.zeroSlop.images.collectAsStateWithLifecycle().value[id]?.takeIf { SlopRules.showImage(it) } ?: return
     val tone = SlopRules.imageTone(score.percent)
     Row(
         modifier.padding(8.dp).background(Color.Black.copy(alpha = 0.7f), CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),

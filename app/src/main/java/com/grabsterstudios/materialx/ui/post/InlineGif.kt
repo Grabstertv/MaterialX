@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.post
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Box
@@ -7,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,18 +16,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.grabsterstudios.materialx.LocalAppContainer
 import kotlin.math.abs
+import android.view.LayoutInflater
+import androidx.compose.ui.platform.LocalDensity
+import com.grabsterstudios.materialx.R
+import com.grabsterstudios.materialx.ui.nav.LocalMediaViewer
 
 /** How long a GIF must hold focus before it starts, so a fling past GIFs starts none of them. */
 private const val SETTLE_MS = 150L
@@ -42,11 +44,11 @@ private const val SETTLE_MS = 150L
 @Composable
 fun InlineGif(videoUrl: String, modifier: Modifier = Modifier) {
     val container = LocalAppContainer.current
-    val enabled by container.autoplayGifs.collectAsState()
-    val foreground by container.foreground.collectAsState()
-    val viewer = com.grabsterstudios.materialx.ui.nav.LocalMediaViewer.current
+    val enabled by container.autoplayGifs.collectAsStateWithLifecycle()
+    val foreground by container.foreground.collectAsStateWithLifecycle()
+    val viewer = LocalMediaViewer.current
     val window = LocalWindowInfo.current.containerSize
-    val hysteresis = with(androidx.compose.ui.platform.LocalDensity.current) { 48.dp.toPx() }
+    val hysteresis = with(LocalDensity.current) { 48.dp.toPx() }
     val owner = remember { Any() }
     DisposableEffect(owner) { onDispose { GifFocus.leave(owner, hysteresis) } }
     val wants = enabled && foreground && !viewer.showing && GifFocus.focused === owner
@@ -93,7 +95,7 @@ private fun GifPlayer(url: String) {
     // visible underneath until the first frame lands.
     AndroidView(
         factory = {
-            (android.view.LayoutInflater.from(it).inflate(com.grabsterstudios.materialx.R.layout.texture_player_view, null) as PlayerView).apply {
+            (LayoutInflater.from(it).inflate(R.layout.texture_player_view, android.widget.FrameLayout(it), false) as PlayerView).apply {
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 useController = false
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM

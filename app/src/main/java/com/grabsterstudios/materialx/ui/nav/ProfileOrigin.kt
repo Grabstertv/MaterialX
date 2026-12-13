@@ -1,7 +1,6 @@
 package com.grabsterstudios.materialx.ui.nav
 
 import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -9,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
+import androidx.compose.animation.EnterExitState
 
 /**
  * Where the last profile was opened from, so the profile can expand out of that spot (and shrink
@@ -49,7 +49,7 @@ fun Modifier.sharedProfileAvatar(handle: String, active: Boolean): Modifier {
     val scope = LocalNavAnimatedContentScope.current
     // Opening only: on the way back the profile shrinks toward the avatar and fades as a whole
     // (with the avatar flying separately the page was hidden almost at once).
-    if (scope.transition.targetState == androidx.compose.animation.EnterExitState.PostExit) return this
+    if (scope.transition.targetState == EnterExitState.PostExit) return this
     return with(shared) {
         this@sharedProfileAvatar.sharedElement(rememberSharedContentState("profile-avatar:$handle"), animatedVisibilityScope = scope)
     }

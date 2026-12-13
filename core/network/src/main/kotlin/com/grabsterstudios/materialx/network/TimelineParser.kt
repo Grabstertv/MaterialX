@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.network
 
+import java.net.URLDecoder
 import com.grabsterstudios.materialx.model.Community
 import com.grabsterstudios.materialx.model.TextStyleSpan
 import com.grabsterstudios.materialx.model.CommunityRule
@@ -21,6 +22,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.longOrNull
+import com.grabsterstudios.materialx.model.ScheduledTweet
+import com.grabsterstudios.materialx.model.TextLink
+import java.math.BigInteger
 
 /**
  * Parses X's URT ("Unified Rich Timeline") responses into [TimelinePage]s.
@@ -35,7 +39,7 @@ object TimelineParser {
         var top: String? = null
         var bottom: String? = null
         // Notifications: X says which entries are unread (sort index above a mark).
-        var unreadAbove: java.math.BigInteger? = null
+        var unreadAbove: BigInteger? = null
         val sortIndex = HashMap<String, String>()
         for (ins in instructions.objects()) {
             val entries = when (ins.s("type") ?: ins.s("__typename")) {
@@ -124,7 +128,7 @@ object TimelineParser {
     /** The `query` of a trend link such as `twitter://search/?query=%23Foo&src=trend_click`. */
     internal fun trendQuery(url: String?): String? {
         val q = url?.substringAfter('?', "")?.split('&')?.firstOrNull { it.startsWith("query=") }?.removePrefix("query=") ?: return null
-        return runCatching { java.net.URLDecoder.decode(q, "UTF-8") }.getOrNull()?.takeIf { it.isNotBlank() }
+        return runCatching { URLDecoder.decode(q, "UTF-8") }.getOrNull()?.takeIf { it.isNotBlank() }
     }
 
     /**
@@ -235,6 +239,7 @@ object TimelineParser {
             inReplyToHandle = legacy.s("in_reply_to_screen_name"),
             inReplyToId = legacy.s("in_reply_to_status_id_str"),
             replyLimit = replyLimit(resultIn, legacy, author.handle),
+            replyControl = com.grabsterstudios.materialx.model.ReplyControl.fromWire(legacy.obj("conversation_control")?.s("policy")),
             conversationId = legacy.s("conversation_id_str"),
             styles = styles,
             communityNote = result.obj("birdwatch_pivot")?.obj("subtitle")?.s("text"),
@@ -432,6 +437,28 @@ object TimelineParser {
         return Typeahead(users, tags)
     }
 
+    /**
+     * X's scheduled posts (`FetchScheduledTweets`: `viewer.scheduled_tweet_list`), soonest first.
+     * `execute_at` comes in seconds or milliseconds depending on the client version; both are read.
+     */
+    fun parseScheduled(data: JsonObject): List<ScheduledTweet> =
+        data.obj("viewer")?.arr("scheduled_tweet_list").objects().mapNotNull { t ->
+            val id = t.s("rest_id") ?: return@mapNotNull null
+            val at = t.obj("scheduling_info")?.l("execute_at") ?: 0L
+            val req = t.obj("tweet_create_request")
+            val urls = t.arr("media_entities").objects().mapNotNull { m ->
+                val info = m.obj("media_info")
+                info?.s("original_img_url") ?: info?.obj("preview_image")?.s("original_img_url") ?: m.s("media_url_https")
+            }
+            ScheduledTweet(
+                id = id,
+                executeAt = if (at in 1 until 100_000_000_000L) at * 1000 else at,
+                text = req?.s("status").orEmpty(),
+                mediaIds = req?.arr("media_ids")?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty(),
+                mediaUrls = urls,
+            )
+        }.sortedBy { it.executeAt }
+
     // --- tiny JSON helpers -------------------------------------------------
     private fun JsonObject.obj(k: String) = this[k] as? JsonObject
     private fun JsonObject.arr(k: String) = this[k] as? JsonArray
@@ -444,12 +471,12 @@ object TimelineParser {
      * A note's links: `subtitle.entities` with a `ref.url`, over `subtitle.text` (which shows each
      * one shortened). Ranges that don't fit the text are dropped.
      */
-    internal fun noteLinks(subtitle: JsonObject): List<com.grabsterstudios.materialx.model.TextLink> {
+    internal fun noteLinks(subtitle: JsonObject): List<TextLink> {
         val text = subtitle.s("text") ?: return emptyList()
         return subtitle.arr("entities").objects().mapNotNull { e ->
             val url = e.obj("ref")?.s("url")?.takeIf { it.startsWith("http") } ?: return@mapNotNull null
             val from = e.l("fromIndex").toInt(); val to = e.l("toIndex").toInt()
-            if (from < 0 || to <= from || to > text.length) null else com.grabsterstudios.materialx.model.TextLink(from, to, url)
+            if (from < 0 || to <= from || to > text.length) null else TextLink(from, to, url)
         }.sortedBy { it.start }
     }
 

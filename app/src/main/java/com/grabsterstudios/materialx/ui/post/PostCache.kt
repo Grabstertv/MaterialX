@@ -2,6 +2,10 @@ package com.grabsterstudios.materialx.ui.post
 
 import android.util.LruCache
 import com.grabsterstudios.materialx.model.Post
+import com.grabsterstudios.materialx.model.User
+import com.grabsterstudios.materialx.ui.compose.ComposerText
+import com.grabsterstudios.materialx.ui.compose.EntityKind
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Posts recently drawn on screen, by id. Opening one shows it straight away from here while its
@@ -9,7 +13,7 @@ import com.grabsterstudios.materialx.model.Post
  */
 object PostCache {
     private val posts = LruCache<String, Post>(600)
-    private val users = LruCache<String, com.grabsterstudios.materialx.model.User>(400)
+    private val users = LruCache<String, User>(400)
 
     fun put(post: Post) {
         posts.put(post.id, post)
@@ -20,11 +24,11 @@ object PostCache {
 
     // Hashtags seen in posts on screen, with how often: the composer suggests them (X no longer
     // answers hashtag typeahead). Case-insensitive; the spelling seen most recently is kept.
-    private val tags = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Int>>()
+    private val tags = ConcurrentHashMap<String, Pair<String, Int>>()
     private fun countTags(text: String) {
         if ('#' !in text) return
-        com.grabsterstudios.materialx.ui.compose.ComposerText.entities(text)
-            .filter { it.kind == com.grabsterstudios.materialx.ui.compose.EntityKind.Hashtag }
+        ComposerText.entities(text)
+            .filter { it.kind == EntityKind.Hashtag }
             .forEach { e ->
                 val tag = text.substring(e.start, e.end)
                 tags.merge(tag.lowercase(), tag to 1) { old, _ -> tag to old.second + 1 }
@@ -40,7 +44,7 @@ object PostCache {
     }
 
     /** Accounts seen on screen whose handle or name starts with [prefix] (no @). */
-    fun users(prefix: String, limit: Int = 8): List<com.grabsterstudios.materialx.model.User> {
+    fun users(prefix: String, limit: Int = 8): List<User> {
         val p = prefix.lowercase()
         return users.snapshot().values.filter { it.handle.lowercase().startsWith(p) || it.name.lowercase().startsWith(p) }.take(limit)
     }
@@ -48,7 +52,7 @@ object PostCache {
     operator fun get(id: String): Post? = posts.get(id)
 
     /** Accounts seen on screen, by handle: a profile opens with them at once while it loads. */
-    fun putUser(user: com.grabsterstudios.materialx.model.User) { if (user.handle.isNotBlank()) users.put(user.handle.lowercase(), user) }
+    fun putUser(user: User) { if (user.handle.isNotBlank()) users.put(user.handle.lowercase(), user) }
 
-    fun user(handle: String): com.grabsterstudios.materialx.model.User? = users.get(handle.lowercase())
+    fun user(handle: String): User? = users.get(handle.lowercase())
 }

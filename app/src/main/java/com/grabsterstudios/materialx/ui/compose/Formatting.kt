@@ -4,6 +4,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import com.grabsterstudios.materialx.model.TextStyleSpan
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.ui.graphics.Color
 
 /** Which formatting a span carries; spans in the composer hold exactly one. */
 enum class Format { Bold, Italic }
@@ -91,8 +93,8 @@ object Formatting {
      * mentions, hashtags and links in [entityColor] as x.com's composer does. [spans] is read
      * when drawing, so formatting changes show at once.
      */
-    fun output(spans: () -> List<TextStyleSpan>, entityColor: androidx.compose.ui.graphics.Color) =
-        androidx.compose.foundation.text.input.OutputTransformation {
+    fun output(spans: () -> List<TextStyleSpan>, entityColor: Color) =
+        OutputTransformation {
             val text = asCharSequence().toString()
             ComposerText.entities(text).forEach { addStyle(SpanStyle(color = entityColor), it.start, it.end) }
             spans().filter { it.end <= text.length && it.start < it.end }.forEach {

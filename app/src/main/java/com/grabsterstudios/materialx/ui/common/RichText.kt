@@ -1,11 +1,11 @@
 package com.grabsterstudios.materialx.ui.common
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -23,6 +23,27 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import com.grabsterstudios.materialx.LocalAppContainer
+import com.grabsterstudios.materialx.model.TextLink
+import com.grabsterstudios.materialx.slop.BaitRules
+import com.grabsterstudios.materialx.slop.BaitSpan
+import com.grabsterstudios.materialx.ui.nav.Navigator
+import com.grabsterstudios.materialx.ui.slop.LocalSlopSheet
+import com.grabsterstudios.materialx.ui.slop.SlopTarget
+import com.grabsterstudios.materialx.ui.web.nativeRouteFor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val TOKEN = Regex("""(https?://[^\s]+)|(?<![\w@])@(\w{1,15})|(?<![\w#&])#(\w*\p{L}\w*)""")
 
@@ -50,22 +71,22 @@ fun RichText(
     /** Told whether [maxLines] cut the text off, after each layout. */
     onOverflow: ((Boolean) -> Unit)? = null,
     /** Links over words that don't look like URLs (a note's shortened sources). */
-    extraLinks: List<com.grabsterstudios.materialx.model.TextLink> = emptyList(),
+    extraLinks: List<TextLink> = emptyList(),
 ) {
     val uri = LocalUriHandler.current
     val linkColor = MaterialTheme.colorScheme.primary
-    val container = com.grabsterstudios.materialx.LocalAppContainer.current
-    val highlight = bait && container.zeroSlopSettings.collectAsState().value.let { it.enabled && it.highlightBait }
-    val sheet = com.grabsterstudios.materialx.ui.slop.LocalSlopSheet.current
-    val baitSpans = remember(text, highlight) { if (highlight) com.grabsterstudios.materialx.slop.BaitRules.match(text) else emptyList() }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val container = LocalAppContainer.current
+    val highlight = bait && container.zeroSlopSettings.collectAsStateWithLifecycle().value.let { it.enabled && it.highlightBait }
+    val sheet = LocalSlopSheet.current
+    val baitSpans = remember(text, highlight) { if (highlight) BaitRules.match(text) else emptyList() }
+    val scope = rememberCoroutineScope()
     val annotated = remember(text, linkColor, styles, baitSpans, extraLinks) {
-        annotate(text, linkColor, links, styles, baitSpans, extraLinks, onBait = { sheet.target = com.grabsterstudios.materialx.ui.slop.SlopTarget.OfBait(it) }) { url ->
+        annotate(text, linkColor, links, styles, baitSpans, extraLinks, onBait = { sheet.target = SlopTarget.OfBait(it) }) { url ->
             // x.com links to posts, profiles and communities stay in the app. A bare t.co link (a
             // note's sources) is looked up first, so an x.com one behind it opens here too.
             fun go(u: String) {
-                val route = com.grabsterstudios.materialx.ui.web.nativeRouteFor(u)
-                if (route != null && links is com.grabsterstudios.materialx.ui.nav.Navigator) links.open(route) else uri.openUri(container.cleanLink(u))
+                val route = nativeRouteFor(u)
+                if (route != null && links is Navigator) links.open(route) else uri.openUri(container.cleanLink(u))
             }
             if (TCO.matches(url)) scope.launch { go(resolveShortLink(container.http, url) ?: url) } else go(url)
         }
@@ -80,8 +101,8 @@ fun RichText(
     // Strong bait gets a red wavy underline (and a faint tint), weaker hype an amber dotted one.
     val red = com.grabsterstudios.materialx.slop.Tone.Red.color()
     val amber = com.grabsterstudios.materialx.slop.Tone.Amber.color()
-    var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
-    val density = androidx.compose.ui.platform.LocalDensity.current
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val density = LocalDensity.current
     Text(
         annotated,
         modifier.drawBehind {
@@ -102,8 +123,8 @@ fun RichText(
                     val left = minOf(x0, x1); val right = maxOf(x0, x1)
                     val y = l.getLineBaseline(line) + gap * 1.5f
                     if (strong) {
-                        drawRect(tint.copy(alpha = 0.10f), androidx.compose.ui.geometry.Offset(left, l.getLineTop(line)), androidx.compose.ui.geometry.Size(right - left, l.getLineBottom(line) - l.getLineTop(line)))
-                        val path = androidx.compose.ui.graphics.Path()
+                        drawRect(tint.copy(alpha = 0.10f), Offset(left, l.getLineTop(line)), Size(right - left, l.getLineBottom(line) - l.getLineTop(line)))
+                        val path = Path()
                         val w = gap * 2
                         path.moveTo(left, y)
                         var x = left; var up = true
@@ -112,12 +133,12 @@ fun RichText(
                             path.quadraticTo((x + nx) / 2, if (up) y - gap else y + gap, nx, y)
                             x = nx; up = !up
                         }
-                        drawPath(path, tint, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+                        drawPath(path, tint, style = Stroke(stroke))
                     } else {
                         drawLine(
-                            tint, androidx.compose.ui.geometry.Offset(left, y), androidx.compose.ui.geometry.Offset(right, y), stroke,
-                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(stroke, stroke * 2)),
-                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                            tint, Offset(left, y), Offset(right, y), stroke,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(stroke, stroke * 2)),
+                            cap = StrokeCap.Round,
                         )
                     }
                 }
@@ -133,9 +154,9 @@ private const val BAIT_TAG = "bait"
 private fun annotate(
     text: String, color: Color, links: LinkHandler,
     formatting: List<com.grabsterstudios.materialx.model.TextStyleSpan> = emptyList(),
-    bait: List<com.grabsterstudios.materialx.slop.BaitSpan> = emptyList(),
-    extra: List<com.grabsterstudios.materialx.model.TextLink> = emptyList(),
-    onBait: (com.grabsterstudios.materialx.slop.BaitSpan) -> Unit = {},
+    bait: List<BaitSpan> = emptyList(),
+    extra: List<TextLink> = emptyList(),
+    onBait: (BaitSpan) -> Unit = {},
     openUrl: (String) -> Unit,
 ): AnnotatedString =
     buildAnnotatedString {
@@ -151,7 +172,7 @@ private fun annotate(
             .map { it.range.first to it as Any }.toList()
         val all = (explicit.map { it.start to it as Any } + found).sortedBy { it.first }
         for ((_, item) in all) {
-            if (item is com.grabsterstudios.materialx.model.TextLink) {
+            if (item is TextLink) {
                 if (item.start < last) continue
                 append(text, last, item.start)
                 withLink(LinkAnnotation.Clickable("url", styles) { openUrl(item.url) }) { append(text, item.start, item.end) }
@@ -198,8 +219,8 @@ private fun annotate(
             val a = out(f.start); val b = out(f.end)
             if (a < b) addStyle(
                 SpanStyle(
-                    fontWeight = if (f.bold) androidx.compose.ui.text.font.FontWeight.Bold else null,
-                    fontStyle = if (f.italic) androidx.compose.ui.text.font.FontStyle.Italic else null,
+                    fontWeight = if (f.bold) FontWeight.Bold else null,
+                    fontStyle = if (f.italic) FontStyle.Italic else null,
                 ), a, b,
             )
         }
@@ -209,7 +230,7 @@ private val TCO = Regex("""^https?://t\.co/\w+$""")
 
 /** Where a t.co link points (its redirect), without following it; null if that can't be read. */
 private suspend fun resolveShortLink(http: okhttp3.OkHttpClient, url: String): String? =
-    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    withContext(Dispatchers.IO) {
         runCatching {
             http.newBuilder().followRedirects(false).followSslRedirects(false).build()
                 .newCall(okhttp3.Request.Builder().url(url).head().build()).execute()

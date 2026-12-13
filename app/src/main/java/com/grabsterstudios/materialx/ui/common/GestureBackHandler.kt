@@ -14,8 +14,13 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import kotlin.math.min
 import kotlinx.coroutines.launch
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.dp
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 
 /**
  * A predictive back handler on the same dispatcher NavDisplay uses. While [enabled], a back
@@ -59,18 +64,18 @@ fun GestureBackHandler(
 private fun ease(p: Float): Float { val q = 1f - p; return 1f - q * q * q }
 
 /** True while the app drawer is open (or opening); page back handlers then leave Back to it. */
-val LocalDrawerOpen = androidx.compose.runtime.compositionLocalOf { false }
+val LocalDrawerOpen = compositionLocalOf { false }
 
 /**
  * A value that follows a back gesture (D54). The finger's progress is written straight into it
  * from the gesture callback, so it moves on that very frame (launching a coroutine per event to
  * snap an Animatable put it a frame behind). Cancel and commit animate on from wherever it is.
  */
-@androidx.compose.runtime.Stable
-class GestureProgress internal constructor(private val scope: kotlinx.coroutines.CoroutineScope) {
-    var value by androidx.compose.runtime.mutableFloatStateOf(0f)
+@Stable
+class GestureProgress internal constructor(private val scope: CoroutineScope) {
+    var value by mutableFloatStateOf(0f)
         private set
-    private var job: kotlinx.coroutines.Job? = null
+    private var job: Job? = null
 
     /** The gesture moved: take its progress as is. */
     fun follow(p: Float) { job?.cancel(); value = p }
@@ -78,7 +83,7 @@ class GestureProgress internal constructor(private val scope: kotlinx.coroutines
     fun snap(p: Float) = follow(p)
 
     /** Animate from the current value to [target], then run [then]. */
-    fun animateTo(target: Float, spec: androidx.compose.animation.core.AnimationSpec<Float>, then: () -> Unit = {}) {
+    fun animateTo(target: Float, spec: AnimationSpec<Float>, then: () -> Unit = {}) {
         job?.cancel()
         job = scope.launch {
             androidx.compose.animation.core.animate(value, target, animationSpec = spec) { v, _ -> value = v }
@@ -89,6 +94,6 @@ class GestureProgress internal constructor(private val scope: kotlinx.coroutines
 
 @Composable
 fun rememberGestureProgress(): GestureProgress {
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
     return remember { GestureProgress(scope) }
 }

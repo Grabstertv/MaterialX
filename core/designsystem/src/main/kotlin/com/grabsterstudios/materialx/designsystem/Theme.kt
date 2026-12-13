@@ -15,6 +15,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.materialkolor.PaletteStyle
 import com.materialkolor.rememberDynamicColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 
 /**
  * Dynamic and Seed are the MaterialX palettes; X and the two Twitters are the brands' own looks.
@@ -88,10 +91,10 @@ fun MaterialXTheme(settings: ThemeSettings = ThemeSettings(), content: @Composab
         typography = alloTypography(settings.fontShape),
     ) {
         // Text size: scales on top of the system font scale, everywhere in the app.
-        val density = androidx.compose.ui.platform.LocalDensity.current
-        val scaled = androidx.compose.ui.unit.Density(density.density, density.fontScale * settings.textScale.coerceIn(0.8f, 1.2f))
-        androidx.compose.runtime.CompositionLocalProvider(
-            androidx.compose.ui.platform.LocalDensity provides scaled,
+        val density = LocalDensity.current
+        val scaled = Density(density.density, density.fontScale * settings.textScale.coerceIn(0.8f, 1.2f))
+        CompositionLocalProvider(
+            LocalDensity provides scaled,
             LocalBrandInk provides (if (settings.source == ColorSource.X) BrandSchemes.xInk(dark) else null),
             content = content,
         )

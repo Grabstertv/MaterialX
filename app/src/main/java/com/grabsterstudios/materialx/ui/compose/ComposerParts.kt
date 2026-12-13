@@ -61,6 +61,12 @@ import com.grabsterstudios.materialx.network.Typeahead
 import com.grabsterstudios.materialx.ui.post.Avatar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import android.webkit.MimeTypeMap
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.withFrameNanos
+import androidx.core.content.FileProvider
+import com.grabsterstudios.materialx.model.User
+import java.io.File
 
 /** A photo, video or GIF attached to a post being written. */
 internal data class Attachment(val uri: Uri, val mime: String, val alt: String = "")
@@ -82,11 +88,11 @@ internal fun SnapshotStateList<Attachment>.attach(a: Attachment): Boolean {
  */
 internal suspend fun importShared(context: android.content.Context, uri: Uri, mime: String): Uri? = withContext(Dispatchers.IO) {
     runCatching {
-        val ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"
-        val dir = java.io.File(context.cacheDir, "camera").apply { mkdirs() }
-        val file = java.io.File(dir, "shared-${System.currentTimeMillis()}-${uri.hashCode().toUInt()}.$ext")
+        val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"
+        val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+        val file = File(dir, "shared-${System.currentTimeMillis()}-${uri.hashCode().toUInt()}.$ext")
         context.contentResolver.openInputStream(uri)!!.use { input -> file.outputStream().use { input.copyTo(it) } }
-        androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file)
+        FileProvider.getUriForFile(context, context.packageName + ".files", file)
     }.getOrNull()
 }
 
@@ -110,7 +116,7 @@ internal fun MediaRow(media: SnapshotStateList<Attachment>, onAlt: (Int) -> Unit
     val scheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     val haptics = LocalHapticFeedback.current
-    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    val list = rememberLazyListState()
     val edge = with(LocalDensity.current) { 48.dp.toPx() }
     var held by remember { mutableStateOf<String?>(null) }
     // Finger position in the row, and where on the thumbnail it took hold.
@@ -137,7 +143,7 @@ internal fun MediaRow(media: SnapshotStateList<Attachment>, onAlt: (Int) -> Unit
     LaunchedEffect(held) {
         if (held == null) return@LaunchedEffect
         while (true) {
-            androidx.compose.runtime.withFrameNanos { }
+            withFrameNanos { }
             val width = list.layoutInfo.viewportSize.width
             val speed = when {
                 finger < edge -> -(edge - finger) / 3f
@@ -226,7 +232,7 @@ internal fun SuggestionStrip(token: Token?, results: Typeahead?, onPick: (String
     val users = if (token?.sigil == '@') results?.users.orEmpty().take(8) else emptyList()
     val tags = if (token?.sigil == '#') results?.hashtags.orEmpty().take(10) else emptyList()
     // Kept while the strip slides away, so it doesn't empty first.
-    val last = remember { arrayOfNulls<Pair<List<com.grabsterstudios.materialx.model.User>, List<String>>>(1) }
+    val last = remember { arrayOfNulls<Pair<List<User>, List<String>>>(1) }
     val visible = users.isNotEmpty() || tags.isNotEmpty()
     if (visible) last[0] = users to tags
     AnimatedVisibility(
@@ -235,7 +241,7 @@ internal fun SuggestionStrip(token: Token?, results: Typeahead?, onPick: (String
         exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
         modifier = modifier,
     ) {
-        val (shownUsers, shownTags) = last[0] ?: (emptyList<com.grabsterstudios.materialx.model.User>() to emptyList())
+        val (shownUsers, shownTags) = last[0] ?: (emptyList<User>() to emptyList())
         LazyRow(
             Modifier.fillMaxWidth().padding(vertical = 6.dp),
             contentPadding = PaddingValues(horizontal = 12.dp),
@@ -274,4 +280,4 @@ internal fun SuggestionStrip(token: Token?, results: Typeahead?, onPick: (String
 
 /** A file extension for [mime] ("jpg", "mp4"…), for copies of picked media. */
 internal fun mediaExtension(mime: String): String =
-    android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"
+    MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"

@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.compose
 
+import androidx.core.graphics.scale
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -50,7 +51,7 @@ object MediaPrep {
         } else source.width to (source.width / ratio).toInt()
         val crop = Bitmap.createBitmap(source, (source.width - w) / 2, (source.height - h) / 2, w, h)
         val outW = minOf(maxWidth, w)
-        val scaled = Bitmap.createScaledBitmap(crop, outW, (outW / ratio).toInt(), true)
+        val scaled = crop.scale(outW, (outW / ratio).toInt())
         return ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, 92, it) }.toByteArray()
     }
 }

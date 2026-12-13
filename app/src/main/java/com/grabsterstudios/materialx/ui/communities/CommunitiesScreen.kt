@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.communities
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -30,13 +31,11 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +50,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -62,14 +60,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.grabsterstudios.materialx.LocalAppContainer
-import com.grabsterstudios.materialx.designsystem.ConnectedChoiceGroup
 import com.grabsterstudios.materialx.model.Community
 import com.grabsterstudios.materialx.model.TimelineItem
 import com.grabsterstudios.materialx.network.XRepository.CommunityTab
@@ -84,6 +80,9 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.fillMaxSize
 import java.text.DateFormat
 import java.util.Date
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import com.grabsterstudios.materialx.designsystem.ContentTabs
 
 private enum class CommunitiesTab(val label: String) { Home("Home"), Explore("Explore") }
 
@@ -96,9 +95,9 @@ fun CommunitiesScreen(isRoot: Boolean) {
     val nav = LocalNavigator.current
     val container = LocalAppContainer.current
     val repo = container.repo
-    val me by container.viewer.collectAsState()
+    val me by container.viewer.collectAsStateWithLifecycle()
     val tabs = CommunitiesTab.entries
-    val pager = androidx.compose.foundation.pager.rememberPagerState { tabs.size }
+    val pager = rememberPagerState { tabs.size }
     val scope = rememberCoroutineScope()
     val home = rememberTimeline("communities-home", root = isRoot) { c -> repo.communitiesHome(c) }
     val explore = rememberTimeline("communities-explore", root = isRoot) { c -> repo.communitiesExplore(c) }
@@ -121,11 +120,11 @@ fun CommunitiesScreen(isRoot: Boolean) {
         contentWindowInsets = WindowInsets(0),
     ) { padding ->
         Column(Modifier.padding(top = padding.calculateTopPadding())) {
-            com.grabsterstudios.materialx.designsystem.ContentTabs(
+            ContentTabs(
                 tabs, tabs[pager.targetPage], { t -> scope.launch { pager.animateScrollToPage(t.ordinal) } }, { it.label },
                 pager = pager,
             )
-            androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+            HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
             when (tabs[page]) {
                 CommunitiesTab.Home -> TimelineList(
                     home, homeList,
@@ -204,7 +203,7 @@ fun CommunityScreen(id: String) {
                     }
                 }
                 item("tabs") {
-                    com.grabsterstudios.materialx.designsystem.ContentTabs(CommunityTab.entries, tab, { tab = it }, { it.name })
+                    ContentTabs(CommunityTab.entries, tab, { tab = it }, { it.name })
                 }
             },
         )
@@ -237,7 +236,7 @@ private fun CommunityHeader(initial: Community, onAbout: () -> Unit) {
         Column(Modifier.padding(horizontal = 20.dp).padding(top = 8.dp)) {
             Text(c.name, style = MaterialTheme.typography.headlineMediumEmphasized)
             Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Facepile(c.facepile, 28.dp, Modifier.padding(end = 8.dp))
+                Facepile(c.facepile, Modifier.padding(end = 8.dp))
                 Text(memberLine(c), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (!c.isOpen) Icon(Icons.Outlined.Lock, "Joining needs approval", Modifier.padding(start = 6.dp).size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -253,7 +252,7 @@ private fun CommunityHeader(initial: Community, onAbout: () -> Unit) {
                     !c.isOpen && !member -> FilledTonalButton(
                         onClick = { nav.open(WebKey("https://x.com/i/communities/${c.id}", c.name)) },
                         shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp),
-                    ) { Icon(Icons.Outlined.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.size(8.dp)); Text("Ask to join") }
+                    ) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.size(8.dp)); Text("Ask to join") }
                     else -> ToggleButton(
                         checked = member,
                         onCheckedChange = { join ->

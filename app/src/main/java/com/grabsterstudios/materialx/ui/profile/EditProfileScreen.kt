@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.profile
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -43,7 +44,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +66,11 @@ import com.grabsterstudios.materialx.ui.nav.LocalNavigator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.CancellationException
 
 /**
  * Edit the signed-in account's banner, avatar, name, bio, location and website, natively.
@@ -78,7 +83,7 @@ fun EditProfileScreen() {
     val nav = LocalNavigator.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val me by container.viewer.collectAsState()
+    val me by container.viewer.collectAsStateWithLifecycle()
     val user = me ?: run {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
         return
@@ -129,7 +134,7 @@ fun EditProfileScreen() {
                 nav.showMessage("Profile updated")
                 nav.back()
             }.onFailure { e ->
-                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (e is CancellationException) throw e
                 nav.showMessage("Couldn't update your profile: ${e.message ?: "something went wrong"}")
             }
         }
@@ -153,7 +158,7 @@ fun EditProfileScreen() {
                 },
             )
         },
-        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
+        contentWindowInsets = WindowInsets(0),
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()), contentAlignment = Alignment.TopCenter) {
             Column(
@@ -169,7 +174,7 @@ fun EditProfileScreen() {
                         modifier = Modifier.fillMaxWidth().aspectRatio(3f),
                     ) { pickBanner.launch(images) }
                     if (bannerModel != null) {
-                        androidx.compose.material3.FilledTonalIconButton(
+                        FilledTonalIconButton(
                             onClick = { banner = null; removeBanner = user.bannerUrl != null },
                             shapes = IconButtonDefaults.shapes(),
                             modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).size(48.dp),
@@ -211,7 +216,7 @@ fun EditProfileScreen() {
 
 /** A picture you can tap to replace, with a camera badge so it reads as editable. */
 @Composable
-private fun PictureSlot(model: Any?, label: String, shape: androidx.compose.ui.graphics.Shape, modifier: Modifier, onClick: () -> Unit) {
+private fun PictureSlot(model: Any?, label: String, shape: Shape, modifier: Modifier, onClick: () -> Unit) {
     Box(modifier.clip(shape).background(MaterialTheme.colorScheme.primaryContainer).clickable(onClickLabel = label, onClick = onClick)) {
         if (model != null) AsyncImage(model, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)))
@@ -227,7 +232,7 @@ private fun Field(label: String, value: String, max: Int, minLines: Int = 1, key
         value = value,
         onValueChange = { onChange(if (minLines == 1) it.replace("\n", "") else it) },
         label = { Text(label) },
-        supportingText = { Text("${value.length} / $max", modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.End) },
+        supportingText = { Text("${value.length} / $max", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End) },
         isError = value.length > max,
         singleLine = minLines == 1,
         minLines = minLines,

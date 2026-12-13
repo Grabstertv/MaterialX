@@ -23,6 +23,14 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.TabIndicatorScope
+import androidx.compose.material3.TabPosition
+import androidx.compose.ui.graphics.Color
 
 /**
  * M3 Expressive *connected button group* (replaces segmented buttons): single-select, equal widths,
@@ -108,15 +116,15 @@ fun <T> ContentTabs(
     onSelect: (T) -> Unit,
     label: (T) -> String,
     modifier: Modifier = Modifier,
-    pager: androidx.compose.foundation.pager.PagerState? = null,
+    pager: PagerState? = null,
     scrollable: Boolean = false,
-    containerColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surface,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
 ) {
     val haptics = LocalHapticFeedback.current
     val index = options.indexOf(selected).coerceAtLeast(0)
     val color = MaterialTheme.colorScheme.primary
-    val indicator: @Composable androidx.compose.material3.TabIndicatorScope.() -> Unit = {
-        val shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)
+    val indicator: @Composable TabIndicatorScope.() -> Unit = {
+        val shape = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)
         // Scrollable rows: Material places it (its tab positions there don't match our own maths,
         // which put the line right of the label); it glides to the new tab once a swipe settles.
         val base = if (pager == null || scrollable) Modifier.tabIndicatorOffset(index, matchContentSize = true)
@@ -127,13 +135,13 @@ fun <T> ContentTabs(
             val j = (i + 1).coerceAtMost(positions.lastIndex)
             val f = p - i
             val a = positions[i]; val b = positions[j]
-            fun start(t: androidx.compose.material3.TabPosition) = t.left + (t.width - t.contentWidth) / 2
+            fun start(t: TabPosition) = t.left + (t.width - t.contentWidth) / 2
             val w = (a.contentWidth + (b.contentWidth - a.contentWidth) * f).roundToPx()
             val x = (start(a) + (start(b) - start(a)) * f).roundToPx()
             val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
             layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(x, constraints.maxHeight - placeable.height) }
         }
-        androidx.compose.foundation.layout.Box(
+        Box(
             base.height(3.dp).background(color, shape),
         )
     }
@@ -154,12 +162,12 @@ fun <T> ContentTabs(
         }
     }
     if (scrollable) {
-        androidx.compose.material3.PrimaryScrollableTabRow(
+        PrimaryScrollableTabRow(
             selectedTabIndex = index, modifier = modifier, containerColor = containerColor,
             edgePadding = 8.dp, indicator = indicator, tabs = tabs,
         )
     } else {
-        androidx.compose.material3.PrimaryTabRow(
+        PrimaryTabRow(
             selectedTabIndex = index, modifier = modifier, containerColor = containerColor,
             indicator = indicator, tabs = tabs,
         )

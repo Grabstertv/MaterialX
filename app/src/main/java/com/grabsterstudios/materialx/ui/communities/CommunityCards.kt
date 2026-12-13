@@ -56,7 +56,7 @@ fun CommunityBanner(c: Community, modifier: Modifier = Modifier, shape: Shape) {
 
 /** Overlapping member avatars. */
 @Composable
-fun Facepile(urls: List<String>, size: Dp = 28.dp, modifier: Modifier = Modifier) {
+fun Facepile(urls: List<String>, modifier: Modifier = Modifier, size: Dp = 28.dp) {
     if (urls.isEmpty()) return
     Box(modifier.width(size + (size * 0.65f) * (urls.size - 1))) {
         urls.forEachIndexed { i, url ->
@@ -85,7 +85,7 @@ fun CommunityRow(c: Community, modifier: Modifier = Modifier) {
             Column(Modifier.weight(1f).padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(c.name, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Facepile(c.facepile.take(3), 20.dp, Modifier.padding(end = 6.dp))
+                    Facepile(c.facepile.take(3), Modifier.padding(end = 6.dp), size = 20.dp)
                     Text(memberLine(c), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 c.description?.let {

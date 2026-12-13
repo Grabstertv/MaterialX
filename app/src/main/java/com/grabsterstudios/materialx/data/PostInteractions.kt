@@ -29,8 +29,28 @@ class PostInteractions(private val repo: XRepository, private val scope: Corouti
     private val _follows = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     val follows: StateFlow<Map<String, Boolean>> = _follows
 
+    private val _replyControls = MutableStateFlow<Map<String, com.grabsterstudios.materialx.model.ReplyControl>>(emptyMap())
+    val replyControls: StateFlow<Map<String, com.grabsterstudios.materialx.model.ReplyControl>> = _replyControls
+
     /** Optimistic state belongs to one account: drop it when switching. */
-    fun reset() { _posts.value = emptyMap(); _follows.value = emptyMap() }
+    fun reset() { _posts.value = emptyMap(); _follows.value = emptyMap(); _replyControls.value = emptyMap() }
+
+    fun replyControlOf(post: Post): com.grabsterstudios.materialx.model.ReplyControl = _replyControls.value[post.id] ?: post.replyControl
+
+    /** Who can reply to the viewer's own [post], changed at once and put back if X refuses. */
+    fun setReplyControl(post: Post, control: com.grabsterstudios.materialx.model.ReplyControl, onDone: (() -> Unit)? = null) {
+        val before = replyControlOf(post)
+        if (before == control) return
+        _replyControls.update { it + (post.id to control) }
+        scope.launch {
+            runCatching { repo.setReplyControl(post.id, control) }
+                .onSuccess { onDone?.invoke() }
+                .onFailure {
+                    _replyControls.update { m -> m + (post.id to before) }
+                    _errors.tryEmit(Failure("Couldn't change who can reply") { setReplyControl(post, control, onDone) })
+                }
+        }
+    }
 
     /** Something that didn't go through; [retry] tries it again (offered as Retry). */
     data class Failure(val text: String, val retry: (() -> Unit)? = null)

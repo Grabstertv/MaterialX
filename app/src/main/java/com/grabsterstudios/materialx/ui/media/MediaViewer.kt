@@ -1,5 +1,7 @@
 package com.grabsterstudios.materialx.ui.media
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.grabsterstudios.materialx.designsystem.ValueSlider
 import android.content.Intent
 import android.view.ViewGroup
 import androidx.annotation.OptIn
@@ -19,7 +21,6 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -51,7 +52,6 @@ import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
@@ -102,11 +102,9 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.navigationevent.NavigationEvent
@@ -117,7 +115,6 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import coil3.compose.AsyncImage
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.data.MediaDownloader
-import androidx.compose.runtime.collectAsState
 import com.grabsterstudios.materialx.model.Media
 import com.grabsterstudios.materialx.model.MediaType
 import com.grabsterstudios.materialx.ui.common.durationLabel
@@ -127,6 +124,21 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.os.SystemClock
+import android.util.Rational
+import android.view.LayoutInflater
+import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.style.TextOverflow
+import com.grabsterstudios.materialx.R
+import com.grabsterstudios.materialx.ui.common.rememberGestureProgress
 
 private val THUMB_CORNER = 20.dp
 /** Stalls shorter than this pass without a loading indicator, so it never flickers. */
@@ -144,7 +156,7 @@ fun MediaViewer(state: MediaViewerState) {
     val progress = remember { Animatable(0f) }
     val dragY = remember { Animatable(0f) }
     // Predictive back, written straight from the gesture (no coroutine per event).
-    val backGesture = com.grabsterstudios.materialx.ui.common.rememberGestureProgress()
+    val backGesture = rememberGestureProgress()
     // A fling that closed the viewer: its speed carries into the closing animation.
     val flingClose = remember { floatArrayOf(0f) }
     val chrome = remember { mutableStateOf(true) }
@@ -297,7 +309,7 @@ fun MediaViewer(state: MediaViewerState) {
                 var sheet by remember(alt) { mutableStateOf(false) }
                 Text(
                     alt, color = Color.White, style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    maxLines = 3, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f))))
                         .clickable(onClickLabel = "Read image description") { sheet = true }
@@ -311,13 +323,13 @@ fun MediaViewer(state: MediaViewerState) {
 }
 
 /** The video's shape for its PiP window, within what Android allows (2.39:1 either way). */
-private fun pipRatio(m: Media): android.util.Rational {
-    if (m.width <= 0 || m.height <= 0) return android.util.Rational(16, 9)
+private fun pipRatio(m: Media): Rational {
+    if (m.width <= 0 || m.height <= 0) return Rational(16, 9)
     val r = m.width.toFloat() / m.height
     return when {
-        r > 2.39f -> android.util.Rational(239, 100)
-        r < 1 / 2.39f -> android.util.Rational(100, 239)
-        else -> android.util.Rational(m.width, m.height)
+        r > 2.39f -> Rational(239, 100)
+        r < 1 / 2.39f -> Rational(100, 239)
+        else -> Rational(m.width, m.height)
     }
 }
 
@@ -369,7 +381,7 @@ private fun DownloadButton(current: Media, chromeShown: Boolean, snackbar: Snack
     // Not tied to the job: clearing it must not cut the snackbar or the tick short.
     val scope = rememberCoroutineScope()
     val motion = MaterialTheme.motionScheme
-    val jobs by container.downloads.jobs.collectAsState()
+    val jobs by container.downloads.jobs.collectAsStateWithLifecycle()
     val job = jobs[current.url]
     var saved by remember(current.url) { mutableStateOf(false) }
     // Finished while this item is showing: say so here and let the job go.
@@ -406,7 +418,7 @@ private fun DownloadButton(current: Media, chromeShown: Boolean, snackbar: Snack
         else -> SaveStep.Idle
     }
     val shown = chromeShown || step != SaveStep.Idle
-    val alpha by androidx.compose.animation.core.animateFloatAsState(
+    val alpha by animateFloatAsState(
         when { !shown -> 0f; chromeShown -> 1f; else -> FAINT_ALPHA }, motion.defaultEffectsSpec(), label = "downloadAlpha",
     )
     if (alpha == 0f && !shown) return
@@ -438,7 +450,7 @@ private fun DownloadButton(current: Media, chromeShown: Boolean, snackbar: Snack
                 }
             },
         ) {
-            androidx.compose.animation.AnimatedContent(
+            AnimatedContent(
                 step,
                 transitionSpec = {
                     (fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.6f)) togetherWith
@@ -462,7 +474,7 @@ private fun DownloadButton(current: Media, chromeShown: Boolean, snackbar: Snack
             val f = if (step == SaveStep.Saved) 1f else running?.fraction
             if (f == null) CircularWavyProgressIndicator(Modifier.size(48.dp), color = Color.White, trackColor = Color.White.copy(alpha = 0.2f))
             else {
-                val ring by androidx.compose.animation.core.animateFloatAsState(f, motion.defaultEffectsSpec(), label = "download")
+                val ring by animateFloatAsState(f, motion.defaultEffectsSpec(), label = "download")
                 CircularWavyProgressIndicator(progress = { ring }, modifier = Modifier.size(48.dp), color = Color.White, trackColor = Color.White.copy(alpha = 0.2f))
             }
         }
@@ -474,7 +486,7 @@ private fun ZoomableImage(m: Media, onZoom: (Boolean) -> Unit, onTap: () -> Unit
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     val onZoomNow by rememberUpdatedState(onZoom)
-    val transform = rememberTransformableState { zoom, pan, _ ->
+    val transform = rememberTransformableState { _, zoom, pan, _ ->
         scale = (scale * zoom).coerceIn(1f, 5f)
         offset = if (scale == 1f) Offset.Zero else offset + pan
         onZoomNow(scale > 1f)
@@ -508,11 +520,11 @@ private fun ZoomableImage(m: Media, onZoom: (Boolean) -> Unit, onTap: () -> Unit
 @Composable
 private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) {
     val container = LocalAppContainer.current
-    val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+    val window = LocalWindowInfo.current.containerSize
     val item = remember(m.url) { container.videos.item(m, window.width, window.height) }
         ?: return ZoomableImage(m, onZoom = {}, onTap = { chrome.value = !chrome.value })
     val gif = m.type == MediaType.Gif
-    val startedAt = remember(m.url) { android.os.SystemClock.elapsedRealtime() }
+    val startedAt = remember(m.url) { SystemClock.elapsedRealtime() }
     val player = remember(m.url) {
         container.videos.player().apply {
             setMediaItem(item)
@@ -531,7 +543,7 @@ private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) 
         val l = object : Player.Listener {
             override fun onPlaybackStateChanged(s: Int) { buffering = s == Player.STATE_BUFFERING || s == Player.STATE_IDLE }
             override fun onRenderedFirstFrame() {
-                container.api.note("video ttff ${android.os.SystemClock.elapsedRealtime() - startedAt} ms ${if (item.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8) "hls" else "mp4"}")
+                container.api.note("video ttff ${SystemClock.elapsedRealtime() - startedAt} ms ${if (item.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8) "hls" else "mp4"}")
             }
         }
         player.addListener(l)
@@ -549,7 +561,7 @@ private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) 
 
     // Leaving the app pauses the video (D57), unless it carries on in picture-in-picture; coming
     // back resumes it only if it was playing when you left.
-    val foreground by container.foreground.collectAsState()
+    val foreground by container.foreground.collectAsStateWithLifecycle()
     val inPip = MediaWindow.inPip
     var resume by remember(player) { mutableStateOf(false) }
     LaunchedEffect(foreground, inPip) {
@@ -564,8 +576,8 @@ private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) 
 
     // Picture-in-picture (setting, off by default): a playing video goes into a small window when
     // you leave the app, with a play / pause button there.
-    val pipOn by container.videoPip.collectAsState()
-    val activity = androidx.activity.compose.LocalActivity.current
+    val pipOn by container.videoPip.collectAsStateWithLifecycle()
+    val activity = LocalActivity.current
     val bounds = remember { android.graphics.Rect() }
     DisposableEffect(player, active) {
         if (active) MediaWindow.toggle = { player.playWhenReady = !player.playWhenReady }
@@ -574,23 +586,23 @@ private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) 
     DisposableEffect(activity, pipOn, active, playing, inPip, gif) {
         val a = activity
         if (a == null || !pipOn || !active || gif) return@DisposableEffect onDispose {}
-        val pi = android.app.PendingIntent.getBroadcast(
+        val pi = PendingIntent.getBroadcast(
             a, 0, Intent(MediaWindow.ACTION_TOGGLE).setPackage(a.packageName),
-            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val label = if (playing) "Pause" else "Play"
-        val action = android.app.RemoteAction(
-            android.graphics.drawable.Icon.createWithResource(a, if (playing) com.grabsterstudios.materialx.R.drawable.ic_pip_pause else com.grabsterstudios.materialx.R.drawable.ic_pip_play),
+        val action = RemoteAction(
+            android.graphics.drawable.Icon.createWithResource(a, if (playing) R.drawable.ic_pip_pause else R.drawable.ic_pip_play),
             label, label, pi,
         )
-        val params = android.app.PictureInPictureParams.Builder()
+        val params = PictureInPictureParams.Builder()
             .setAutoEnterEnabled(playing || inPip)
             .setAspectRatio(pipRatio(m))
             .setActions(listOf(action))
             .apply { if (!bounds.isEmpty) setSourceRectHint(bounds) }
             .build()
         runCatching { a.setPictureInPictureParams(params) }
-        onDispose { runCatching { a.setPictureInPictureParams(android.app.PictureInPictureParams.Builder().setAutoEnterEnabled(false).build()) } }
+        onDispose { runCatching { a.setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(false).build()) } }
     }
     DisposableEffect(player) {
         val l = object : Player.Listener {
@@ -611,7 +623,7 @@ private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) 
 
     // The screen stays on while a video plays here (not for silent GIF loops), and goes back to
     // the user's timeout as soon as it pauses, ends or the page changes.
-    val view = androidx.compose.ui.platform.LocalView.current
+    val view = LocalView.current
     DisposableEffect(view, active, playing, gif) {
         if (active && playing && !gif) {
             view.keepScreenOn = true
@@ -638,14 +650,14 @@ private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) 
         if (!firstFrame) {
             coil3.compose.AsyncImage(
                 model = m.previewUrl, contentDescription = null,
-                contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(),
             )
         }
         // A TextureView-backed PlayerView: a SurfaceView ignores graphicsLayer scale and clip, which
         // made videos fade in full-size instead of growing out of their thumbnail.
         AndroidView(
             factory = {
-                (android.view.LayoutInflater.from(it).inflate(com.grabsterstudios.materialx.R.layout.texture_player_view, null) as PlayerView).apply {
+                (LayoutInflater.from(it).inflate(R.layout.texture_player_view, android.widget.FrameLayout(it), false) as PlayerView).apply {
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                     useController = false
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -682,7 +694,7 @@ private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) 
             exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleOut(MaterialTheme.motionScheme.fastSpatialSpec(), targetScale = 0.6f),
             modifier = Modifier.align(Alignment.Center),
         ) {
-            androidx.compose.material3.ContainedLoadingIndicator(
+            ContainedLoadingIndicator(
                 Modifier.size(64.dp).semantics { contentDescription = "Loading video" },
             )
         }
@@ -704,7 +716,7 @@ private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) 
                         .navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 40.dp, bottom = 12.dp),
                 ) {
                     val total = max(duration, 1L).toFloat()
-                    Slider(
+                    ValueSlider(
                         value = scrubbing ?: (position / total).coerceIn(0f, 1f),
                         onValueChange = { scrubbing = it },
                         onValueChangeFinished = { scrubbing?.let { player.seekTo((it * total).toLong()) }; scrubbing = null },

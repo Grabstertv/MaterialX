@@ -18,6 +18,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import com.grabsterstudios.materialx.ui.nav.Tab
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import com.grabsterstudios.materialx.designsystem.FontShape
+import com.grabsterstudios.materialx.network.EmbedLinks
+import kotlinx.serialization.Serializable
 
 private val Context.dataStore by preferencesDataStore("settings")
 
@@ -32,21 +38,21 @@ class SettingsRepository(private val context: Context) {
         val contrast = doublePreferencesKey("theme_contrast")
         val expressive = booleanPreferencesKey("theme_expressive")
         val fontShape = stringPreferencesKey("theme_font_shape")
-        val textScale = androidx.datastore.preferences.core.floatPreferencesKey("theme_text_scale")
+        val textScale = floatPreferencesKey("theme_text_scale")
         val filters = stringPreferencesKey("filters_json")
         val tabs = stringPreferencesKey("nav_items")
         val cleanLinks = booleanPreferencesKey("privacy_clean_links")
         val blockTrackers = booleanPreferencesKey("privacy_block_trackers")
         val push = booleanPreferencesKey("notifications_push")
-        val split = androidx.datastore.preferences.core.floatPreferencesKey("layout_split")
+        val split = floatPreferencesKey("layout_split")
         val zeroSlop = stringPreferencesKey("zeroslop_json")
-        val seenNotifications = androidx.datastore.preferences.core.stringSetPreferencesKey("notifications_seen")
+        val seenNotifications = stringSetPreferencesKey("notifications_seen")
         val shortenLong = booleanPreferencesKey("feed_shorten_long")
         val countText = booleanPreferencesKey("composer_count_text")
-        val undoSend = androidx.datastore.preferences.core.intPreferencesKey("composer_undo_send_seconds")
+        val undoSend = intPreferencesKey("composer_undo_send_seconds")
         val confirmPublic = booleanPreferencesKey("composer_confirm_public")
         val draftsNotice = booleanPreferencesKey("composer_drafts_notice_shown")
-        val localUnread = androidx.datastore.preferences.core.stringSetPreferencesKey("notifications_local_unread")
+        val localUnread = stringSetPreferencesKey("notifications_local_unread")
         val unreadHint = booleanPreferencesKey("notifications_unread_hint")
         val embedHost = stringPreferencesKey("share_embed_host")
         val autoplayGifs = booleanPreferencesKey("feed_autoplay_gifs")
@@ -55,7 +61,7 @@ class SettingsRepository(private val context: Context) {
         val motionBlur = booleanPreferencesKey("feed_motion_blur")
         val videoPip = booleanPreferencesKey("video_pip")
         val newPosts = booleanPreferencesKey("feed_new_posts_button")
-        val notificationsWatermark = androidx.datastore.preferences.core.longPreferencesKey("notifications_watermark")
+        val notificationsWatermark = longPreferencesKey("notifications_watermark")
     }
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -132,7 +138,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     /** Host for "Copy embed link" (fixupx.com by default, or one the user typed). */
-    val embedHost: Flow<String> = context.dataStore.data.map { it[K.embedHost] ?: com.grabsterstudios.materialx.network.EmbedLinks.DEFAULT_HOST }
+    val embedHost: Flow<String> = context.dataStore.data.map { it[K.embedHost] ?: EmbedLinks.DEFAULT_HOST }
 
     suspend fun setEmbedHost(host: String) { context.dataStore.edit { it[K.embedHost] = host } }
 
@@ -242,7 +248,7 @@ class SettingsRepository(private val context: Context) {
             style = this[K.style]?.let { runCatching { PaletteStyle.valueOf(it) }.getOrNull() } ?: d.style,
             contrast = this[K.contrast] ?: d.contrast,
             expressiveMotion = this[K.expressive] ?: d.expressiveMotion,
-            fontShape = this[K.fontShape]?.let { runCatching { com.grabsterstudios.materialx.designsystem.FontShape.valueOf(it) }.getOrNull() } ?: d.fontShape,
+            fontShape = this[K.fontShape]?.let { runCatching { FontShape.valueOf(it) }.getOrNull() } ?: d.fontShape,
             textScale = this[K.textScale] ?: d.textScale,
         )
     }
@@ -260,7 +266,7 @@ data class PrivacySettings(
 enum class SlopAction { Label, Blur, Hide }
 
 /** Zero Slop (D37): community labels for AI slop and engagement farming. Off by default. */
-@kotlinx.serialization.Serializable
+@Serializable
 data class ZeroSlopSettings(
     val enabled: Boolean = false,
     val imageLabels: Boolean = true,

@@ -23,6 +23,7 @@ import com.grabsterstudios.materialx.R
 import com.grabsterstudios.materialx.model.TimelineItem
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
+import com.grabsterstudios.materialx.network.XRepository
 
 /**
  * System notifications for new X notifications. X has no push for third-party clients, so a
@@ -61,8 +62,24 @@ object XNotifications {
         wm.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP, request)
     }
 
-    fun canPost(context: Context) =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    /**
+     * Whether the app may post notifications. Android 13 added a permission for it; before that
+     * (Android 12, the app's minimum) checking that permission always says no, so ask whether the
+     * person left notifications on.
+     */
+    fun canPost(context: Context): Boolean =
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        } else {
+            NotificationManagerCompat.from(context).areNotificationsEnabled()
+        }
+
+    /** Shows [notification] as [id] when the app may post notifications; otherwise nothing happens. */
+    @android.annotation.SuppressLint("MissingPermission") // checked just above, in canPost (it differs below Android 13)
+    fun post(context: Context, id: Int, notification: android.app.Notification) {
+        if (!canPost(context)) return
+        runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
+    }
 
     internal fun channelFor(icon: String?, hasPost: Boolean): Channel = when {
         icon == null -> if (hasPost) Channel.Mentions else Channel.Other
@@ -74,7 +91,6 @@ object XNotifications {
     /** Shows [items] (newest first) as individual notifications plus a group summary. */
     fun show(context: Context, items: List<TimelineItem.Notification>, mentions: List<TimelineItem.PostItem>) {
         if (!canPost(context)) return
-        val nm = NotificationManagerCompat.from(context)
         var shown = 0
         fun post(id: String, channel: Channel, title: String, text: String, intent: Intent) {
             val pi = PendingIntent.getActivity(
@@ -91,7 +107,7 @@ object XNotifications {
                 .setGroup(GROUP)
                 .setContentIntent(pi)
                 .build()
-            runCatching { nm.notify(id.hashCode(), n) }
+            XNotifications.post(context, id.hashCode(), n)
             shown++
         }
         mentions.take(5).forEach { m ->
@@ -119,7 +135,7 @@ object XNotifications {
                 .setContentTitle("$shown new notifications")
                 .setGroup(GROUP).setGroupSummary(true).setAutoCancel(true).setContentIntent(pi)
                 .build()
-            runCatching { nm.notify(GROUP.hashCode(), summary) }
+            XNotifications.post(context, GROUP.hashCode(), summary)
         }
     }
 }
@@ -164,7 +180,7 @@ class NotificationWorker(context: Context, params: WorkerParameters) : Coroutine
             // Nothing unread and a baseline exists: done, without fetching the timeline.
             if (unread == 0 && mark != null) return Result.success()
             val all = container.repo.notifications().items.filterIsInstance<TimelineItem.Notification>()
-            val mentions = container.repo.notifications(com.grabsterstudios.materialx.network.XRepository.NotificationTab.Mentions)
+            val mentions = container.repo.notifications(XRepository.NotificationTab.Mentions)
                 .items.filterIsInstance<TimelineItem.PostItem>()
             val newest = NotificationTimes.newest(all + mentions)
             if (mark != null && !container.foreground.value) {

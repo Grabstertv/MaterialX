@@ -15,6 +15,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import android.os.SystemClock
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 
 /**
  * One paged timeline (home, profile tab, search tab, detail, bookmarks...). [loader] fetches a page
@@ -51,7 +54,7 @@ class TimelineViewModel(
     private var newerJob: Job? = null
 
     /** When [checkNewer] last ran (elapsed ms), so polling resumes on schedule after a pause. */
-    var lastNewerCheck: Long = android.os.SystemClock.elapsedRealtime()
+    var lastNewerCheck: Long = SystemClock.elapsedRealtime()
         private set
 
     init { load(refresh = true) }
@@ -70,7 +73,7 @@ class TimelineViewModel(
         val s = _state.value
         val cursor = topCursor ?: return
         if (s.initialLoading || s.refreshing || newerJob?.isActive == true) return
-        lastNewerCheck = android.os.SystemClock.elapsedRealtime()
+        lastNewerCheck = SystemClock.elapsedRealtime()
         newerJob = viewModelScope.launch {
             val page = runCatching { TimelineFilter(filters.first()).apply((newer ?: loader)(cursor)) }.getOrNull() ?: return@launch
             page.topCursor?.let { topCursor = it }
@@ -110,7 +113,7 @@ class TimelineViewModel(
                 val newCursor = page.bottomCursor
                 val stalled = !refresh && (newCursor == null || newCursor == bottomCursor)
                 bottomCursor = newCursor
-                if (refresh) { topCursor = page.topCursor; newerJob?.cancel(); lastNewerCheck = android.os.SystemClock.elapsedRealtime() }
+                if (refresh) { topCursor = page.topCursor; newerJob?.cancel(); lastNewerCheck = SystemClock.elapsedRealtime() }
                 _state.update { s ->
                     val base = if (refresh) emptyList() else s.items
                     val seen = base.mapTo(HashSet()) { it.key }
@@ -125,7 +128,7 @@ class TimelineViewModel(
                     )
                 }
             }.onFailure { e ->
-                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (e is CancellationException) throw e
                 _state.update {
                     it.copy(initialLoading = false, refreshing = false, appending = false, error = e.userMessage())
                 }
@@ -137,7 +140,7 @@ class TimelineViewModel(
 fun Throwable.userMessage(): String = when (this) {
     is NotLoggedInException -> "Your session expired. Log in again."
     is RateLimitedException -> "X is rate limiting requests. Try again in a few minutes."
-    is java.io.IOException -> "Can't reach X. Check your connection."
+    is IOException -> "Can't reach X. Check your connection."
     else -> message?.take(160) ?: "Something went wrong."
 }
 

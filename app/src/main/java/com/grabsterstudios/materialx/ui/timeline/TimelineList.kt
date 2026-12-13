@@ -1,5 +1,7 @@
 package com.grabsterstudios.materialx.ui.timeline
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.SideEffect
 import com.grabsterstudios.materialx.ui.compose.ownSending
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.contentDescription
@@ -31,7 +33,6 @@ import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -40,13 +41,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,6 +84,34 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
+import com.grabsterstudios.materialx.data.send.SendState
+import com.grabsterstudios.materialx.designsystem.LocalBrandInk
+import com.grabsterstudios.materialx.ui.communities.CommunityRow
+import com.grabsterstudios.materialx.ui.nav.LocalListViewport
+import com.grabsterstudios.materialx.ui.nav.LocalSelectedPostId
+import com.grabsterstudios.materialx.ui.post.PostCache
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Renders a [TimelineViewModel] state: pull-to-refresh with the expressive indicator, infinite
@@ -99,9 +132,9 @@ fun TimelineList(
     ownPosts: Boolean = false,
     header: (LazyListScope.() -> Unit)? = null,
 ) {
-    val state by vm.state.collectAsState()
+    val state by vm.state.collectAsStateWithLifecycle()
     // Posts deleted from the app drop out of every list immediately.
-    val deleted by LocalAppContainer.current.deletedPosts.collectAsState()
+    val deleted by LocalAppContainer.current.deletedPosts.collectAsStateWithLifecycle()
     val s = if (deleted.isEmpty()) state else state.copy(items = state.items.mapNotNull { item ->
         when (item) {
             is TimelineItem.PostItem -> item.takeUnless { it.post.id in deleted || it.post.repostOf?.id in deleted }
@@ -120,7 +153,7 @@ fun TimelineList(
     // A refresh replaces the list: land on the newest post instead of wherever the old offset falls.
     // Only for a refresh that happened since this list last showed: coming back to the list (from
     // a post, another tab) must keep the reader's place.
-    var shownGeneration by androidx.compose.runtime.saveable.rememberSaveable(vm) { androidx.compose.runtime.mutableIntStateOf(state.generation) }
+    var shownGeneration by rememberSaveable(vm) { mutableIntStateOf(state.generation) }
     LaunchedEffect(listState, vm) {
         snapshotFlow { vm.state.value.generation }.distinctUntilChanged().collect { g ->
             if (g > shownGeneration) { shownGeneration = g; listState.scrollToItem(0) }
@@ -129,9 +162,9 @@ fun TimelineList(
 
     // Two-pane: the post just opened on the right stays exactly where it was while this column
     // narrows (its text reflows, so without this it would drift off under the finger).
-    val selected = com.grabsterstudios.materialx.ui.nav.LocalSelectedPostId.current
+    val selected = LocalSelectedPostId.current
     val anchor = remember { arrayOfNulls<Pair<Any, Int>>(1) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
     LaunchedEffect(selected) {
         anchor[0] = selected?.let { id ->
             val key = s.items.firstOrNull { it is TimelineItem.PostItem && it.post.id == id || it is TimelineItem.Thread && it.posts.any { p -> p.id == id } }?.key
@@ -140,7 +173,7 @@ fun TimelineList(
     }
     // Only a finger on the list cancels the anchor (our own scrollToItem also counts as scrolling).
     LaunchedEffect(listState) {
-        listState.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) anchor[0] = null }
+        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) anchor[0] = null }
     }
     val keepAnchor = Modifier.onSizeChanged {
         val (key, offset) = anchor[0] ?: return@onSizeChanged
@@ -151,12 +184,12 @@ fun TimelineList(
 
     // Where this list shows on screen: a post morphing out of or back into one of its cards is
     // clipped to it, so it never passes over the header above the list (see sharedPost).
-    val viewport = remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val viewport = remember { mutableStateOf(Rect.Zero) }
     val sender = LocalAppContainer.current.sender
-    val outgoing by sender.outgoing.collectAsState()
-    val sentPosts by sender.sent.collectAsState()
+    val outgoing by sender.outgoing.collectAsStateWithLifecycle()
+    val sentPosts by sender.sent.collectAsStateWithLifecycle()
     // A post of yours going out (or just out) while you're at the top: shown, not slipped in above.
-    val newestOwn = if (!ownPosts) null else outgoing.firstOrNull { it.draft.replyToId == null && it.state !is com.grabsterstudios.materialx.data.send.SendState.Failed }?.draft?.id
+    val newestOwn = if (!ownPosts) null else outgoing.firstOrNull { it.draft.replyToId == null && it.state !is SendState.Failed }?.draft?.id
         ?: sentPosts.firstOrNull()?.id
     LaunchedEffect(newestOwn) {
         if (newestOwn != null && listState.firstVisibleItemIndex <= 2) listState.animateScrollToItem(0)
@@ -171,16 +204,18 @@ fun TimelineList(
         }.toSet()
     }
     val list = @Composable {
-        androidx.compose.runtime.CompositionLocalProvider(com.grabsterstudios.materialx.ui.nav.LocalListViewport provides viewport) {
+        CompositionLocalProvider(LocalListViewport provides viewport) {
         LazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().then(keepAnchor).scrollMotionBlur(listState)
             .onGloballyPositioned { viewport.value = it.boundsInWindow() }, verticalArrangement = Arrangement.Top) {
             header?.invoke(this)
+            // With the cards' own 4dp, the first one sits 12dp down: the same as its sides.
+            item("top-gap", contentType = "top-gap") { Spacer(Modifier.height(8.dp)) }
             if (ownPosts) ownSending(outgoing, sentPosts.filter { it.id !in deleted }, present) { p ->
                 TimelineRow(TimelineItem.PostItem("sent-${p.id}", p), isAncestor = false, firstAncestor = false, isFocal = false, hasAncestors = false, focalContent = null)
             }
             when {
                 s.initialLoading -> item("loading") { CenterBox { LoadingIndicator() } }
-                s.items.isEmpty() && s.error != null -> item("error") { ErrorBox(s.error!!) { vm.retry() } }
+                s.items.isEmpty() && s.error != null -> item("error") { ErrorBox(s.error) { vm.retry() } }
                 s.items.isEmpty() -> item("empty") {
                     CenterBox { Text(emptyText, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center) }
                 }
@@ -198,7 +233,7 @@ fun TimelineList(
                     s.appending -> item("append") { Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { LoadingIndicator() } }
                     s.error != null -> item("append-error") {
                         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(s.error!!, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            Text(s.error, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                             OutlinedButton(onClick = { vm.retry() }) { Text("Retry") }
                         }
                     }
@@ -239,7 +274,7 @@ private fun TimelineRow(
         is TimelineItem.UserItem -> UserRow(item.user)
         is TimelineItem.Trend -> TrendRow(item)
         is TimelineItem.Notification -> NotificationRow(item)
-        is TimelineItem.CommunityItem -> com.grabsterstudios.materialx.ui.communities.CommunityRow(item.community)
+        is TimelineItem.CommunityItem -> CommunityRow(item.community)
         is TimelineItem.Unsupported -> Unit
     }
 }
@@ -247,7 +282,7 @@ private fun TimelineRow(
 @Composable
 fun UserRow(user: User, modifier: Modifier = Modifier) {
     val nav = LocalNavigator.current
-    androidx.compose.runtime.remember(user.handle) { com.grabsterstudios.materialx.ui.post.PostCache.putUser(user) }
+    SideEffect { PostCache.putUser(user) }
     Surface(
         onClick = { nav.open(ProfileKey(user.handle)) },
         shape = MaterialTheme.shapes.extraLarge,
@@ -277,16 +312,16 @@ fun UserRow(user: User, modifier: Modifier = Modifier) {
 @Composable
 fun FollowButton(user: User, modifier: Modifier = Modifier) {
     val interactions = LocalAppContainer.current.interactions
-    val follows by interactions.follows.collectAsState()
+    val follows by interactions.follows.collectAsStateWithLifecycle()
     val following = follows[user.id] ?: user.following
-    androidx.compose.material3.ToggleButton(
+    ToggleButton(
         checked = following,
         onCheckedChange = { interactions.toggleFollow(user) },
         // "Follow" is the call to action (filled primary, or X's ink on the X palette); "Following"
         // settles into a tonal, squarer chip.
-        colors = androidx.compose.material3.ToggleButtonDefaults.colors(
-            containerColor = com.grabsterstudios.materialx.designsystem.LocalBrandInk.current?.container ?: MaterialTheme.colorScheme.primary,
-            contentColor = com.grabsterstudios.materialx.designsystem.LocalBrandInk.current?.onContainer ?: MaterialTheme.colorScheme.onPrimary,
+        colors = ToggleButtonDefaults.colors(
+            containerColor = LocalBrandInk.current?.container ?: MaterialTheme.colorScheme.primary,
+            contentColor = LocalBrandInk.current?.onContainer ?: MaterialTheme.colorScheme.onPrimary,
             checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
             checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
         ),
@@ -327,7 +362,7 @@ private fun TrendRow(t: TimelineItem.Trend) {
                         Box(Modifier.padding(end = 8.dp)) {
                             t.faces.take(3).forEachIndexed { i, url ->
                                 coil3.compose.AsyncImage(
-                                    url, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    url, null, contentScale = ContentScale.Crop,
                                     modifier = Modifier.padding(start = (i * 14).dp).size(22.dp).clip(CircleShape)
                                         .border(1.5.dp, scheme.surfaceContainer, CircleShape).background(scheme.surfaceContainerHighest),
                                 )
@@ -342,7 +377,7 @@ private fun TrendRow(t: TimelineItem.Trend) {
             t.imageUrl?.let { url ->
                 Spacer(Modifier.width(12.dp))
                 coil3.compose.AsyncImage(
-                    url.replace("name=orig", "name=small"), null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    url.replace("name=orig", "name=small"), null, contentScale = ContentScale.Crop,
                     modifier = Modifier.size(84.dp).clip(MaterialTheme.shapes.large).background(scheme.surfaceContainerHighest),
                 )
             }
@@ -355,7 +390,7 @@ private fun TrendRow(t: TimelineItem.Trend) {
 private fun NotificationRow(n: TimelineItem.Notification) {
     val nav = LocalNavigator.current
     val scheme = MaterialTheme.colorScheme
-    data class Badge(val icon: ImageVector, val shape: androidx.compose.ui.graphics.Shape, val bg: Color, val fg: Color)
+    data class Badge(val icon: ImageVector, val shape: Shape, val bg: Color, val fg: Color)
     val badge = when {
         n.icon?.contains("heart") == true -> Badge(Icons.Filled.Favorite, MaterialShapes.Cookie9Sided.toShape(), scheme.tertiaryContainer, scheme.onTertiaryContainer)
         n.icon?.contains("retweet") == true -> Badge(Icons.Filled.Repeat, MaterialShapes.Clover4Leaf.toShape(), scheme.secondaryContainer, scheme.onSecondaryContainer)
@@ -366,13 +401,13 @@ private fun NotificationRow(n: TimelineItem.Notification) {
     }
     // Marked unread in the app (long-press): a dot and a tinted card until it's opened again.
     val container = LocalAppContainer.current
-    val unread = n.unreadKey in container.localUnread.collectAsState().value
+    val unread = n.unreadKey in container.localUnread.collectAsStateWithLifecycle().value
     // New on X (unread there): a small "New" chip and a lighter tint, until you open it.
-    var opened by androidx.compose.runtime.saveable.rememberSaveable(n.unreadKey) { androidx.compose.runtime.mutableStateOf(false) }
+    var opened by rememberSaveable(n.unreadKey) { mutableStateOf(false) }
     val xNew = n.xUnread && !opened
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    var menu by remember { mutableStateOf(false) }
     fun setUnread(value: Boolean) = scope.launch {
         container.settings.setLocalUnread(n.unreadKey, value)
         if (value && container.settings.takeUnreadHint()) {
@@ -390,13 +425,13 @@ private fun NotificationRow(n: TimelineItem.Notification) {
                     opened = true
                     n.post?.let { nav.open(PostKey(it.id)) } ?: n.users.firstOrNull()?.let { nav.open(ProfileKey(it.handle)) }
                 },
-                onLongClick = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menu = true },
+                onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menu = true },
                 onLongClickLabel = if (unread) "Mark as read" else "Mark as unread",
             ),
     ) {
         Box {
-        androidx.compose.material3.DropdownMenu(menu, { menu = false }, shape = MaterialTheme.shapes.large) {
-            androidx.compose.material3.DropdownMenuItem(
+        DropdownMenu(menu, { menu = false }, shape = MaterialTheme.shapes.large) {
+            DropdownMenuItem(
                 text = { Text(if (unread) "Mark as read" else "Mark as unread") },
                 leadingIcon = { Icon(if (unread) Icons.Filled.Notifications else Icons.Outlined.NotificationsActive, null) },
                 onClick = { menu = false; setUnread(!unread) },
@@ -460,7 +495,7 @@ private fun ErrorBox(message: String, onRetry: () -> Unit) {
 suspend fun showPendingAndJump(vm: TimelineViewModel, list: LazyListState) {
     val before = list.layoutInfo.totalItemsCount
     vm.showPending()
-    kotlinx.coroutines.withTimeoutOrNull(1_000) {
+    withTimeoutOrNull(1_000) {
         snapshotFlow { list.layoutInfo.totalItemsCount }.first { it != before }
     }
     list.fastScrollToTop()
@@ -473,21 +508,21 @@ suspend fun showPendingAndJump(vm: TimelineViewModel, list: LazyListState) {
  */
 @Composable
 fun NewPostsPill(vm: TimelineViewModel, listState: LazyListState, modifier: Modifier = Modifier, onShow: () -> Unit = {}) {
-    val state by vm.state.collectAsState()
+    val state by vm.state.collectAsStateWithLifecycle()
     val motion = MaterialTheme.motionScheme
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
     // Kept while animating out, so the pill doesn't go blank as it leaves.
     val last = remember { arrayOf<List<TimelineItem>>(emptyList()) }
     if (state.pending.isNotEmpty()) last[0] = state.pending
     val pending = last[0]
-    androidx.compose.animation.AnimatedVisibility(
+    AnimatedVisibility(
         visible = state.pending.isNotEmpty(),
-        enter = androidx.compose.animation.slideInVertically(motion.defaultSpatialSpec()) { -it * 2 } +
-            androidx.compose.animation.scaleIn(motion.defaultSpatialSpec(), initialScale = 0.6f) +
-            androidx.compose.animation.fadeIn(motion.defaultEffectsSpec()),
-        exit = androidx.compose.animation.slideOutVertically(motion.fastSpatialSpec()) { -it * 2 } +
-            androidx.compose.animation.fadeOut(motion.fastEffectsSpec()),
+        enter = slideInVertically(motion.defaultSpatialSpec()) { -it * 2 } +
+            scaleIn(motion.defaultSpatialSpec(), initialScale = 0.6f) +
+            fadeIn(motion.defaultEffectsSpec()),
+        exit = slideOutVertically(motion.fastSpatialSpec()) { -it * 2 } +
+            fadeOut(motion.fastEffectsSpec()),
         modifier = modifier,
     ) {
         val authors = pending.mapNotNull {
@@ -498,34 +533,72 @@ fun NewPostsPill(vm: TimelineViewModel, listState: LazyListState, modifier: Modi
             }
         }.distinctBy { it.id }.take(3)
         val count = pending.size
-        Surface(
-            onClick = {
-                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
-                onShow()
-                scope.launch { showPendingAndJump(vm, listState) }
-            },
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            shadowElevation = 6.dp,
-            modifier = Modifier.heightIn(min = 48.dp),
-        ) {
-            Row(Modifier.padding(start = 8.dp, end = 18.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(androidx.compose.material.icons.Icons.Filled.ArrowUpward, null, Modifier.padding(start = 4.dp, end = 6.dp).size(20.dp))
-                Box {
-                    authors.forEachIndexed { i, u ->
-                        Box(
-                            Modifier.padding(start = (i * 20).dp).size(32.dp).clip(CircleShape)
-                                .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
-                        ) { Avatar(u, 32.dp, clickable = false) }
+        // After a few seconds it tucks into a small arrow + count so it isn't in the way; more
+        // posts arriving open it out again.
+        var compact by remember { mutableStateOf(false) }
+        LaunchedEffect(count) {
+            compact = false
+            delay(NEW_POSTS_COMPACT_MS)
+            compact = true
+        }
+        val scheme = MaterialTheme.colorScheme
+        val color by animateColorAsState(if (compact) scheme.primaryContainer else scheme.primary, motion.defaultEffectsSpec(), label = "pillColor")
+        val content by animateColorAsState(if (compact) scheme.onPrimaryContainer else scheme.onPrimary, motion.defaultEffectsSpec(), label = "pillContent")
+        val shadow by animateDpAsState(if (compact) 3.dp else 6.dp, motion.defaultEffectsSpec(), label = "pillShadow")
+        // The visible pill shrinks to 40dp; the touch area around it stays 48dp.
+        Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+            Surface(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    onShow()
+                    scope.launch { showPendingAndJump(vm, listState) }
+                },
+                shape = CircleShape,
+                color = color,
+                contentColor = content,
+                shadowElevation = shadow,
+                modifier = Modifier.animateContentSize(motion.defaultSpatialSpec()),
+            ) {
+                Row(
+                    Modifier.heightIn(min = if (compact) 40.dp else 48.dp)
+                        .padding(start = if (compact) 10.dp else 8.dp, end = if (compact) 14.dp else 18.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.ArrowUpward, null, Modifier.padding(start = 4.dp, end = 6.dp).size(20.dp))
+                    AnimatedVisibility(
+                        !compact,
+                        enter = fadeIn(motion.defaultEffectsSpec()) + expandHorizontally(motion.defaultSpatialSpec()),
+                        exit = fadeOut(motion.fastEffectsSpec()) + shrinkHorizontally(motion.defaultSpatialSpec()),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box {
+                                authors.forEachIndexed { i, u ->
+                                    Box(
+                                        Modifier.padding(start = (i * 20).dp).size(32.dp).clip(CircleShape)
+                                            .border(2.dp, scheme.primary, CircleShape),
+                                    ) { Avatar(u, 32.dp, clickable = false) }
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                        }
+                    }
+                    // The number stays; the words fold away with the faces.
+                    Text("$count", style = MaterialTheme.typography.labelLargeEmphasized, maxLines = 1, softWrap = false)
+                    AnimatedVisibility(
+                        !compact,
+                        enter = fadeIn(motion.defaultEffectsSpec()) + expandHorizontally(motion.defaultSpatialSpec()),
+                        exit = fadeOut(motion.fastEffectsSpec()) + shrinkHorizontally(motion.defaultSpatialSpec()),
+                    ) {
+                        Text(
+                            if (count == 1) " new post" else " new posts",
+                            style = MaterialTheme.typography.labelLargeEmphasized, maxLines = 1, softWrap = false,
+                        )
                     }
                 }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    if (count == 1) "1 new post" else "$count new posts",
-                    style = MaterialTheme.typography.labelLargeEmphasized,
-                )
             }
         }
     }
 }
+
+/** How long the new posts pill shows in full before tucking into its small form. */
+private const val NEW_POSTS_COMPACT_MS = 4_000L

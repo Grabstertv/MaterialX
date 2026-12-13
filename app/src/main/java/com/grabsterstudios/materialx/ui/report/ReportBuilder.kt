@@ -19,6 +19,10 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import java.text.SimpleDateFormat
+import java.time.Instant
+import java.util.Date
+import java.util.Locale
 
 /** What a report can contain; [default] is what's ticked before the person changes anything. */
 enum class Part(val title: String, val detail: String, val default: Boolean) {
@@ -59,7 +63,7 @@ object ReportBuilder {
             put("what", r.scrub(what))
             put("screen", stackText.lastOrNull() ?: "?")
             put("tab", snap.tab)
-            put("created", java.time.Instant.now().toString())
+            put("created", Instant.now().toString())
             putJsonArray("included") { include.sortedBy { it.ordinal }.forEach { add(JsonPrimitive(it.name)) } }
         }
         if (Part.Device in include) files["device.json"] = buildJsonObject {
@@ -130,7 +134,7 @@ object ReportBuilder {
     fun zip(context: Context, files: Map<String, Any>): File {
         val dir = File(context.cacheDir, "reports").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
-        val out = File(dir, "materialx-report-${java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())}.zip")
+        val out = File(dir, "materialx-report-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())}.zip")
         ZipOutputStream(out.outputStream()).use { zip ->
             files.forEach { (name, v) ->
                 zip.putNextEntry(ZipEntry(name))

@@ -17,6 +17,7 @@ import com.grabsterstudios.materialx.ui.nav.LocalBottomInset
 import com.grabsterstudios.materialx.ui.nav.LocalNavigator
 import com.grabsterstudios.materialx.ui.timeline.TimelineList
 import com.grabsterstudios.materialx.ui.timeline.rememberTimeline
+import androidx.compose.foundation.layout.WindowInsets
 
 @Composable
 fun BookmarksScreen() {
@@ -30,7 +31,7 @@ fun BookmarksScreen() {
                 navigationIcon = { IconButton(onClick = nav::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
             )
         },
-        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
+        contentWindowInsets = WindowInsets(0),
     ) { padding ->
         TimelineList(
             vm, rememberLazyListState(),

@@ -1,13 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Asked with notifications (D63): background checks and posts held on the phone run on time. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:name=".MaterialXApp"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="true"
+        tools:targetApi="33"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -25,8 +30,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <!-- X links from other apps (D53). Android 12+ only sends them here once the user allows
-                 it under Open by default; Settings links there. Keep in step with XLinks.HOSTS. -->
-            <intent-filter>
+                 it under Open by default; Settings links there. Keep in step with XLinks.HOSTS. They can't be verified App Links: the
+                 domains are X's, not ours. -->
+            <intent-filter tools:ignore="AppLinkUrlError,AppLinkWarning">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
@@ -54,5 +60,9 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <!-- A post held on the phone reaching its time (D62). -->
+        <receiver
+            android:name=".data.send.ScheduledAlarmReceiver"
+            android:exported="false" />
     </application>
 </manifest>

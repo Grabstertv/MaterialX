@@ -1,5 +1,8 @@
 package com.grabsterstudios.materialx.ui.post
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material.icons.automirrored.outlined.Reply
+import com.grabsterstudios.materialx.ui.compose.rowLabel
 import android.content.Intent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -9,7 +12,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
@@ -59,15 +61,12 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,12 +82,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -110,8 +109,51 @@ import com.grabsterstudios.materialx.ui.nav.sharedProfileAvatar
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import kotlinx.coroutines.launch
-import kotlin.math.cos
-import kotlin.math.sin
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ButtonShapes
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import com.grabsterstudios.materialx.designsystem.Motion
+import com.grabsterstudios.materialx.model.TextLink
+import com.grabsterstudios.materialx.network.EmbedLinks
+import com.grabsterstudios.materialx.ui.common.RichText
+import com.grabsterstudios.materialx.ui.compose.ComposeRequest
+import com.grabsterstudios.materialx.ui.compose.ComposeSource
+import com.grabsterstudios.materialx.ui.compose.LocalCompose
+import com.grabsterstudios.materialx.ui.compose.ReplyControlSheet
+import com.grabsterstudios.materialx.ui.nav.LocalPaneRole
+import com.grabsterstudios.materialx.ui.nav.PaneRole
+import com.grabsterstudios.materialx.ui.nav.WebKey
+import com.grabsterstudios.materialx.ui.report.LocalReport
+import com.grabsterstudios.materialx.ui.slop.LocalSlopSheet
+import com.grabsterstudios.materialx.ui.slop.SlopPill
+import com.grabsterstudios.materialx.ui.slop.SlopTarget
+import com.grabsterstudios.materialx.ui.slop.rememberSlopInfo
 
 /** Verification badge colors are semantic (they mean the same on X), so they stay fixed. */
 object BadgeColors {
@@ -123,18 +165,18 @@ object BadgeColors {
 fun Post.url() = "https://x.com/${author.handle}/status/$id"
 
 @Composable
-fun Avatar(user: User, size: Dp, modifier: Modifier = Modifier, clickable: Boolean = true, shape: androidx.compose.ui.graphics.Shape? = null) {
+fun Avatar(user: User, size: Dp, modifier: Modifier = Modifier, clickable: Boolean = true, shape: Shape? = null) {
     val nav = LocalNavigator.current
     // Organizations get a rounded square, people a circle (unless the caller picks a shape).
     val shape = shape ?: if (user.verification == Verification.Business) RoundedCornerShape(size / 4) else CircleShape
     // Tapping an avatar records where it sits so the profile expands out of it (and the avatar
     // itself flies into the profile header).
     val id = remember { Any() }
-    var center by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+    var center by remember { mutableStateOf(Offset.Zero) }
+    val window = LocalWindowInfo.current.containerSize
     // Lists show avatars at 32–48 dp: X's 200×200 image is plenty there (400×400 is 4× the
     // pixels). Big ones (profile header) load 400×400 over the smaller copy already in memory.
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val small = user.avatarUrl?.replace("_400x400.", "_200x200.")
     val model = remember(user.avatarUrl, size <= 72.dp) {
         if (size <= 72.dp) small
@@ -202,19 +244,22 @@ fun PostHeader(post: Post, modifier: Modifier = Modifier, avatar: Dp = 44.dp, sh
 /** The post's Zero Slop label (when that's on), opening the Zero Slop sheet. */
 @Composable
 fun SlopLabel(post: Post, modifier: Modifier = Modifier) {
-    val info = com.grabsterstudios.materialx.ui.slop.rememberSlopInfo(post) ?: return
+    val info = rememberSlopInfo(post) ?: return
     val top = info.top ?: return
-    val sheet = com.grabsterstudios.materialx.ui.slop.LocalSlopSheet.current
-    com.grabsterstudios.materialx.ui.slop.SlopPill(top.label, top.tone, { sheet.target = com.grabsterstudios.materialx.ui.slop.SlopTarget.OfPost(post) }, modifier)
+    val sheet = LocalSlopSheet.current
+    SlopPill(top.label, top.tone, { sheet.target = SlopTarget.OfPost(post) }, modifier)
 }
 
 @Composable
 fun PostMenu(post: Post) {
     var open by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<Confirm?>(null) }
+    var replySheet by remember { mutableStateOf(false) }
     val author = (post.repostOf ?: post).author
-    val mine = LocalAppContainer.current.viewer.collectAsState().value?.id == author.id
-    val clipboard = LocalClipboardManager.current
+    val mine = LocalAppContainer.current.viewer.collectAsStateWithLifecycle().value?.id == author.id
+    val clipboard = LocalClipboard.current
+    val clipScope = rememberCoroutineScope()
+    fun copy(text: String) { clipScope.launch { clipboard.setClipEntry(ClipEntry(android.content.ClipData.newPlainText("link", text))) } }
     val container = LocalAppContainer.current
     val uri = LocalUriHandler.current
     val nav = LocalNavigator.current
@@ -241,22 +286,28 @@ fun PostMenu(post: Post) {
         DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.large) {
             DropdownMenuItem(
                 text = { Text("Copy link") }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
-                onClick = { clipboard.setText(AnnotatedString(container.cleanLink(post.url()))); nav.showMessage("Link copied"); open = false },
+                onClick = { copy(container.cleanLink(post.url())); nav.showMessage("Link copied"); open = false },
             )
             // A link that unfurls with the post's media in Discord, Telegram… (host chosen in App Settings).
             DropdownMenuItem(
                 text = { Text("Copy embed link") }, leadingIcon = { Icon(Icons.Outlined.Link, null) },
                 onClick = {
-                    val link = com.grabsterstudios.materialx.network.EmbedLinks.link(post.author.handle, post.id, container.embedHost.value)
-                    clipboard.setText(AnnotatedString(link)); nav.showMessage("Embed link copied"); open = false
+                    val link = EmbedLinks.link(post.author.handle, post.id, container.embedHost.value)
+                    copy(link); nav.showMessage("Embed link copied"); open = false
                 },
             )
             DropdownMenuItem(
                 text = { Text("Open on x.com") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null) },
                 onClick = { uri.openUri(container.cleanLink(post.url())); open = false },
             )
-            androidx.compose.material3.HorizontalDivider()
+            HorizontalDivider()
             if (mine) {
+                // Who can reply: only on a post that starts its conversation (replies follow it).
+                if ((post.repostOf ?: post).inReplyToId == null) DropdownMenuItem(
+                    text = { Text("Change who can reply") },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Reply, null) },
+                    onClick = { open = false; replySheet = true },
+                )
                 DropdownMenuItem(
                     text = { Text("Delete post", color = MaterialTheme.colorScheme.error) },
                     leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) },
@@ -271,14 +322,14 @@ fun PostMenu(post: Post) {
                     text = { Text("Block @${author.handle}") }, leadingIcon = { Icon(Icons.Outlined.Block, null) },
                     onClick = { open = false; confirm = Confirm.Block },
                 )
-                if (container.zeroSlopSettings.collectAsState().value.enabled) {
-                    val sheet = com.grabsterstudios.materialx.ui.slop.LocalSlopSheet.current
+                if (container.zeroSlopSettings.collectAsStateWithLifecycle().value.enabled) {
+                    val sheet = LocalSlopSheet.current
                     DropdownMenuItem(
                         text = { Text("Zero Slop…") }, leadingIcon = { Icon(Icons.Outlined.SmartToy, null) },
-                        onClick = { open = false; sheet.target = com.grabsterstudios.materialx.ui.slop.SlopTarget.OfPost(post.repostOf ?: post) },
+                        onClick = { open = false; sheet.target = SlopTarget.OfPost(post.repostOf ?: post) },
                     )
                 }
-                val reporter = com.grabsterstudios.materialx.ui.report.LocalReport.current
+                val reporter = LocalReport.current
                 DropdownMenuItem(
                     text = { Text("Report a display problem") }, leadingIcon = { Icon(Icons.Outlined.BugReport, null) },
                     onClick = { open = false; reporter.start(post.repostOf ?: post) },
@@ -286,19 +337,33 @@ fun PostMenu(post: Post) {
                 DropdownMenuItem(
                     text = { Text("Report post") }, leadingIcon = { Icon(Icons.Outlined.Flag, null) },
                     // X's report flow is a guided web form: open the post on x.com, where its menu has Report.
-                    onClick = { open = false; nav.open(com.grabsterstudios.materialx.ui.nav.WebKey(post.url(), "Report post")) },
+                    onClick = { open = false; nav.open(WebKey(post.url(), "Report post")) },
                 )
             }
         }
     }
+    if (replySheet) {
+        val target = post.repostOf ?: post
+        container.interactions.replyControls.collectAsStateWithLifecycle().value // follows changes made elsewhere
+        ReplyControlSheet(
+            current = container.interactions.replyControlOf(target),
+            onPick = { c ->
+                replySheet = false
+                container.interactions.setReplyControl(target, c) {
+                    nav.showMessage("${c.rowLabel} now")
+                }
+            },
+            onDismiss = { replySheet = false },
+        )
+    }
     when (confirm) {
-        Confirm.Delete -> androidx.compose.material3.AlertDialog(
+        Confirm.Delete -> AlertDialog(
             onDismissRequest = { confirm = null },
             icon = { Icon(Icons.Outlined.Delete, null) },
             title = { Text("Delete this post?") },
             text = { Text("It will be removed from your profile, the timelines of your followers and search. This can't be undone.") },
             confirmButton = {
-                androidx.compose.material3.TextButton(onClick = {
+                TextButton(onClick = {
                     confirm = null
                     container.appScope.launch {
                         runCatching { container.repo.deletePost(post.id) }
@@ -307,20 +372,20 @@ fun PostMenu(post: Post) {
                     }
                 }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
         )
-        Confirm.Block -> androidx.compose.material3.AlertDialog(
+        Confirm.Block -> AlertDialog(
             onDismissRequest = { confirm = null },
             icon = { Icon(Icons.Outlined.Block, null) },
             title = { Text("Block @${author.handle}?") },
             text = { Text("They won't be able to follow you or see your posts, and you won't see theirs. Any follows between you are removed, and unblocking doesn't bring them back.") },
             confirmButton = {
-                androidx.compose.material3.TextButton(onClick = {
+                TextButton(onClick = {
                     confirm = null
                     moderate("Blocked", "block") { container.repo.setBlocked(author, it) }
                 }) { Text("Block", color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
         )
         null -> Unit
     }
@@ -335,35 +400,35 @@ private enum class Confirm { Delete, Block }
 @Composable
 fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false) {
     val container = LocalAppContainer.current
-    val compose = com.grabsterstudios.materialx.ui.compose.LocalCompose.current
+    val compose = LocalCompose.current
     val interactions = container.interactions
-    val overrides by interactions.posts.collectAsState()
+    val overrides by interactions.posts.collectAsStateWithLifecycle()
     val s = overrides[post.id] ?: interactions.stateOf(post)
     val nav = LocalNavigator.current
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     // The repost choice floats above the button in a popup: the row itself never reflows.
-    val repostMenu = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+    val repostMenu = remember { MutableTransitionState(false) }
     // Where Reply / Repost sit, so the composer can grow out of the button that opened it.
-    val replyAt = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
-    val repostAt = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
+    val replyAt = remember { arrayOfNulls<Rect>(1) }
+    val repostAt = remember { arrayOfNulls<Rect>(1) }
     val pill = LocalActionPillColor.current ?: scheme.surfaceContainerHighest
     // The composer starts as an exact copy of the button: what you see of it (the pill, not its
     // taller touch area), and the button as drawn (recorded live), count and all.
-    val replyShot = androidx.compose.ui.graphics.rememberGraphicsLayer()
-    val repostShot = androidx.compose.ui.graphics.rememberGraphicsLayer()
-    val pillHeight = with(androidx.compose.ui.platform.LocalDensity.current) { (if (large) 48.dp else 40.dp).toPx() }
-    fun pillOf(b: androidx.compose.ui.geometry.Rect): androidx.compose.ui.geometry.Rect {
+    val replyShot = rememberGraphicsLayer()
+    val repostShot = rememberGraphicsLayer()
+    val pillHeight = with(LocalDensity.current) { (if (large) 48.dp else 40.dp).toPx() }
+    fun pillOf(b: Rect): Rect {
         val h = minOf(pillHeight, b.height)
-        return androidx.compose.ui.geometry.Rect(b.left, b.center.y - h / 2, b.right, b.center.y + h / 2)
+        return Rect(b.left, b.center.y - h / 2, b.right, b.center.y + h / 2)
     }
     fun source(
-        at: Array<androidx.compose.ui.geometry.Rect?>, color: Color, content: Color, icon: ImageVector,
-        shot: androidx.compose.ui.graphics.layer.GraphicsLayer,
+        at: Array<Rect?>, color: Color, content: Color, icon: ImageVector,
+        shot: GraphicsLayer,
     ) = at[0]?.let { b ->
         val seen = pillOf(b)
-        com.grabsterstudios.materialx.ui.compose.ComposeSource(
+        ComposeSource(
             seen, color, content, icon, cornerPx = seen.height / 2, snapshot = shot, snapshotBounds = b,
             // Where it is now: the composer closes onto it even if the post moved meanwhile.
             live = { at[0]?.let(::pillOf) },
@@ -380,7 +445,7 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
         ) {
             collapse()
             compose.open(
-                com.grabsterstudios.materialx.ui.compose.ComposeRequest(replyTo = post),
+                ComposeRequest(replyTo = post),
                 source(replyAt, pill, scheme.onSurfaceVariant, Icons.Outlined.ChatBubbleOutline, replyShot),
             )
         }
@@ -396,7 +461,7 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
                     interactions.toggleRepost(post); collapse()
                 },
                 onQuote = { collapse(); compose.open(
-                        com.grabsterstudios.materialx.ui.compose.ComposeRequest(quote = post),
+                        ComposeRequest(quote = post),
                         source(repostAt, scheme.secondaryContainer, scheme.onSecondaryContainer, Icons.Outlined.FormatQuote, repostShot),
                     ) },
                 onDismiss = collapse,
@@ -432,65 +497,65 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
  */
 @Composable
 private fun RepostPopup(
-    state: androidx.compose.animation.core.MutableTransitionState<Boolean>, reposted: Boolean,
+    state: MutableTransitionState<Boolean>, reposted: Boolean,
     onRepost: () -> Unit, onQuote: () -> Unit, onDismiss: () -> Unit,
 ) {
     if (!state.currentState && !state.targetState) return
     val haptics = LocalHapticFeedback.current
     LaunchedEffect(Unit) { haptics.performHapticFeedback(HapticFeedbackType.ContextClick) }
-    val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 8.dp.roundToPx() }
+    val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
     val position = remember(gap) {
-        object : androidx.compose.ui.window.PopupPositionProvider {
+        object : PopupPositionProvider {
             override fun calculatePosition(
-                anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: androidx.compose.ui.unit.IntSize,
-                layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: androidx.compose.ui.unit.IntSize,
-            ): androidx.compose.ui.unit.IntOffset {
+                anchorBounds: IntRect, windowSize: IntSize,
+                layoutDirection: LayoutDirection, popupContentSize: IntSize,
+            ): IntOffset {
                 val x = (anchorBounds.center.x - popupContentSize.width / 2).coerceIn(gap, (windowSize.width - popupContentSize.width - gap).coerceAtLeast(gap))
                 val above = anchorBounds.top - popupContentSize.height - gap
                 val y = if (above >= gap) above else anchorBounds.bottom + gap
-                return androidx.compose.ui.unit.IntOffset(x, y)
+                return IntOffset(x, y)
             }
         }
     }
     val motion = MaterialTheme.motionScheme
     val scheme = MaterialTheme.colorScheme
-    androidx.compose.ui.window.Popup(
+    Popup(
         popupPositionProvider = position,
         onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.PopupProperties(focusable = true),
+        properties = PopupProperties(focusable = true),
     ) {
-        androidx.compose.animation.AnimatedVisibility(
+        AnimatedVisibility(
             visibleState = state,
-            enter = scaleIn(motion.fastSpatialSpec(), initialScale = 0.5f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)) +
+            enter = scaleIn(motion.fastSpatialSpec(), initialScale = 0.5f, transformOrigin = TransformOrigin(0.5f, 1f)) +
                 fadeIn(motion.fastEffectsSpec()) + slideInVertically(motion.fastSpatialSpec()) { it / 3 },
-            exit = scaleOut(motion.fastSpatialSpec(), targetScale = 0.6f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)) +
+            exit = scaleOut(motion.fastSpatialSpec(), targetScale = 0.6f, transformOrigin = TransformOrigin(0.5f, 1f)) +
                 fadeOut(motion.fastEffectsSpec()),
         ) {
-            androidx.compose.material3.Surface(
+            Surface(
                 shape = RoundedCornerShape(32.dp),
                 color = scheme.surfaceContainerHigh,
                 tonalElevation = 3.dp,
                 shadowElevation = 6.dp,
             ) {
-                Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(androidx.compose.material3.ButtonGroupDefaults.ConnectedSpaceBetween)) {
-                    androidx.compose.material3.Button(
+                Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+                    Button(
                         onClick = onRepost,
-                        shapes = androidx.compose.material3.ButtonGroupDefaults.connectedLeadingButtonShapes().let {
-                            androidx.compose.material3.ButtonShapes(it.shape, it.pressedShape)
+                        shapes = ButtonGroupDefaults.connectedLeadingButtonShapes().let {
+                            ButtonShapes(it.shape, it.pressedShape)
                         },
-                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = scheme.secondaryContainer, contentColor = scheme.onSecondaryContainer),
+                        colors = ButtonDefaults.buttonColors(containerColor = scheme.secondaryContainer, contentColor = scheme.onSecondaryContainer),
                         contentPadding = PaddingValues(horizontal = 18.dp),
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Icon(Icons.Filled.Repeat, null, Modifier.size(20.dp))
                         Text(if (reposted) "Undo repost" else "Repost", Modifier.padding(start = 8.dp), maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge)
                     }
-                    androidx.compose.material3.Button(
+                    Button(
                         onClick = onQuote,
-                        shapes = androidx.compose.material3.ButtonGroupDefaults.connectedTrailingButtonShapes().let {
-                            androidx.compose.material3.ButtonShapes(it.shape, it.pressedShape)
+                        shapes = ButtonGroupDefaults.connectedTrailingButtonShapes().let {
+                            ButtonShapes(it.shape, it.pressedShape)
                         },
-                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = scheme.tertiaryContainer, contentColor = scheme.onTertiaryContainer),
+                        colors = ButtonDefaults.buttonColors(containerColor = scheme.tertiaryContainer, contentColor = scheme.onTertiaryContainer),
                         contentPadding = PaddingValues(horizontal = 18.dp),
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
@@ -525,10 +590,10 @@ private fun ActionToggle(
             if (!checked && pulse) {
                 // A quick dip (never an instant jump) then a bouncy spring back past full size.
                 scope.launch {
-                    pop.animateTo(0.6f, tween(70, easing = com.grabsterstudios.materialx.designsystem.Motion.EmphasizedAccelerate))
-                    pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.35f, stiffness = 500f))
+                    pop.animateTo(0.6f, tween(70, easing = Motion.EmphasizedAccelerate))
+                    pop.animateTo(1f, spring(dampingRatio = 0.35f, stiffness = 500f))
                 }
-                scope.launch { ring.snapTo(0f); ring.animateTo(1f, tween(420, easing = com.grabsterstudios.materialx.designsystem.Motion.EmphasizedDecelerate)); ring.snapTo(0f) }
+                scope.launch { ring.snapTo(0f); ring.animateTo(1f, tween(420, easing = Motion.EmphasizedDecelerate)); ring.snapTo(0f) }
             }
             onClick()
         },
@@ -546,15 +611,16 @@ private fun ActionToggle(
             Modifier.size(20.dp)
                 .drawBehind {
                     val p = ring.value
-                    if (p > 0f) drawCircle(ringColor.copy(alpha = 0.45f * (1f - p)), radius = size.minDimension * (0.5f + p * 0.9f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx() * (1f - p) + 1f))
+                    if (p > 0f) drawCircle(ringColor.copy(alpha = 0.45f * (1f - p)), radius = size.minDimension * (0.5f + p * 0.9f), style = Stroke(width = 2.dp.toPx() * (1f - p) + 1f))
                 }
                 .graphicsLayer { scaleX = pop.value; scaleY = pop.value },
         )
         if (count >= 0) {
-            androidx.compose.animation.AnimatedVisibility(
-                showCount,
-                enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) + androidx.compose.animation.expandHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()),
-                exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + androidx.compose.animation.shrinkHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()),
+            // A zero shows no number, and no gap for one either, so the icon stays centred.
+            AnimatedVisibility(
+                showCount && count > 0,
+                enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) + expandHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()),
+                exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()),
             ) { Row { Count(count) } }
         }
     }
@@ -567,7 +633,7 @@ private fun RowScope.Count(count: Long) {
         targetState = count,
         transitionSpec = {
             val up = targetState > initialState
-            val spatial = motion.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+            val spatial = motion.fastSpatialSpec<IntOffset>()
             (slideInVertically(spatial) { if (up) it else -it } + fadeIn(motion.fastEffectsSpec())) togetherWith
                 (slideOutVertically(spatial) { if (up) -it else it } + fadeOut(motion.fastEffectsSpec()))
         },
@@ -585,19 +651,19 @@ private fun RowScope.Count(count: Long) {
 @Composable
 fun QuoteCard(post: Post, modifier: Modifier = Modifier, maxLines: Int = 6) {
     val nav = LocalNavigator.current
-    val inList = com.grabsterstudios.materialx.ui.nav.LocalPaneRole.current == com.grabsterstudios.materialx.ui.nav.PaneRole.List
+    val inList = LocalPaneRole.current == PaneRole.List
     Surface(
         onClick = { nav.open(PostKey(post.id, inList = inList)) },
         shape = RoundedCornerShape(20.dp),
         // A lighter card with an outline: it stands apart inside any card (a darker tone sat too close to them).
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(vertical = 12.dp)) {
             PostHeader(post, Modifier.padding(horizontal = 12.dp), avatar = 28.dp, showMenu = false)
             if (post.text.isNotBlank()) {
-                com.grabsterstudios.materialx.ui.common.RichText(
+                RichText(
                     post.text, nav, style = MaterialTheme.typography.bodyMedium, maxLines = maxLines,
                     modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp), styles = post.styles, bait = true,
                 )
@@ -673,12 +739,12 @@ private fun CardText(card: LinkCard, modifier: Modifier) {
 
 @Composable
 fun CommunityNoteView(
-    note: String, url: String? = null, modifier: Modifier = Modifier,
-    links: List<com.grabsterstudios.materialx.model.TextLink> = emptyList(),
+    note: String, modifier: Modifier = Modifier, url: String? = null,
+    links: List<TextLink> = emptyList(),
 ) {
-    val nav = com.grabsterstudios.materialx.ui.nav.LocalNavigator.current
+    val nav = LocalNavigator.current
     // The whole note (with its sources and ratings) opens on x.com; links inside it open directly.
-    val open = { url?.let { nav.open(com.grabsterstudios.materialx.ui.nav.WebKey(it, "Community note")) } ?: Unit }
+    val open = { url?.let { nav.open(WebKey(it, "Community note")) } ?: Unit }
     Surface(
         onClick = open, enabled = url != null,
         color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -691,14 +757,14 @@ fun CommunityNoteView(
                 Text("Readers added context", style = MaterialTheme.typography.titleSmallEmphasized)
             }
             Spacer(Modifier.height(6.dp))
-            com.grabsterstudios.materialx.ui.common.RichText(
+            RichText(
                 note, nav, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer,
                 extraLinks = links,
             )
             if (url != null) {
-                androidx.compose.material3.TextButton(
+                TextButton(
                     onClick = open, modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp),
-                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
                 ) { Text("Read the note") }
             }
         }
@@ -709,10 +775,10 @@ fun CommunityNoteView(
  * Background of the action pills (reply, repost, like…) when the card they sit on is itself a
  * high container (the hero post on a thread page): there the default pill tone was too close.
  */
-val LocalActionPillColor = androidx.compose.runtime.compositionLocalOf<androidx.compose.ui.graphics.Color?> { null }
+val LocalActionPillColor = compositionLocalOf<Color?> { null }
 
 /** Draws as usual, and keeps a copy of what was drawn in [layer] (for the composer's morph). */
-private fun Modifier.recordInto(layer: androidx.compose.ui.graphics.layer.GraphicsLayer): Modifier =
+private fun Modifier.recordInto(layer: GraphicsLayer): Modifier =
     drawWithContent {
         layer.record { this@drawWithContent.drawContent() }
         drawLayer(layer)

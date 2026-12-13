@@ -21,6 +21,7 @@ import com.grabsterstudios.materialx.model.Media
 import com.grabsterstudios.materialx.model.VideoVariant
 import okhttp3.OkHttpClient
 import java.io.File
+import com.grabsterstudios.materialx.BuildConfig
 
 /**
  * Every video and GIF player comes from here, so they all load the same way (D49):
@@ -53,7 +54,7 @@ class VideoPlayers(private val context: Context, http: OkHttpClient) {
      * holding `legacy` (the old player) or `hls` (always the playlist).
      */
     private val debugMode: String?
-        get() = if (!com.grabsterstudios.materialx.BuildConfig.DEBUG) null
+        get() = if (!BuildConfig.DEBUG) null
         else runCatching { File(context.getExternalFilesDir(null), "video-mode").readText().trim() }.getOrNull()
     private val legacy: Boolean get() = debugMode == "legacy"
 

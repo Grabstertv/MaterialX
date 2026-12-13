@@ -21,6 +21,13 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.util.TimeZone
+import java.io.InterruptedIOException
+import java.net.SocketException
+import java.net.URLDecoder
+import java.util.Base64
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.JsonNull
 
 class XApiException(val code: Int, message: String, val body: String? = null) : Exception(message)
 class NotLoggedInException : Exception("Not logged in")
@@ -35,7 +42,7 @@ class XApiClient(
     private val discovery: WebConfigDiscovery,
     private val configStore: WebConfigStore,
     private val sessionStore: SessionStore,
-    private val language: () -> String = { java.util.Locale.getDefault().language.ifEmpty { "en" } },
+    private val language: () -> String = { Locale.getDefault().language.ifEmpty { "en" } },
     /** Debug log sink (timings, retries); the app wires it to logcat. */
     private val logger: (String) -> Unit = {},
     /** Every finished request (problem reports keep the recent ones in memory). */
@@ -79,7 +86,7 @@ class XApiClient(
     private fun adopt(cfg: WebConfig) {
         if (cfg !== config) {
             config = cfg
-            generator = TransactionIdGenerator(java.util.Base64.getDecoder().decode(cfg.verificationKey), cfg.animationKey)
+            generator = TransactionIdGenerator(Base64.getDecoder().decode(cfg.verificationKey), cfg.animationKey)
         }
     }
 
@@ -168,7 +175,7 @@ class XApiClient(
             try {
                 return block().also { log("$op ok in ${(System.nanoTime() - started) / 1_000_000} ms (attempt ${attempt + 1})") }
             } catch (e: Exception) {
-                val transient = (e is XApiException && isTransient(e.code)) || e is java.io.InterruptedIOException || e is java.net.SocketException
+                val transient = (e is XApiException && isTransient(e.code)) || e is InterruptedIOException || e is SocketException
                 log("$op failed in ${(System.nanoTime() - started) / 1_000_000} ms: ${e.message}")
                 if (!transient || attempt >= MAX_RETRIES) throw e
                 kotlinx.coroutines.delay(BACKOFF_MS[attempt] + (0..250).random())
@@ -189,6 +196,14 @@ class XApiClient(
         val cfg = ensureConfig()
         val body = FormBody.Builder().apply { form.forEach { (k, v) -> add(k, v) } }.build()
         val req = baseRequest(path, "POST", cfg).post(body).build()
+        return json.parseToJsonElement(execute(req))
+    }
+
+    /** Form POST to another X host with the same signing (poll cards on `caps.x.com`). */
+    suspend fun restPostAt(host: String, path: String, form: Map<String, String>): JsonElement {
+        val cfg = ensureConfig()
+        val body = FormBody.Builder().apply { form.forEach { (k, v) -> add(k, v) } }.build()
+        val req = baseRequest(path, "POST", cfg).url("$host$path").post(body).build()
         return json.parseToJsonElement(execute(req))
     }
 
@@ -258,7 +273,7 @@ class XApiClient(
         log("live subscribe +${subscribe.size} -${unsubscribe.size}")
     }
 
-    private val liveHttp by lazy { http.newBuilder().readTimeout(75, java.util.concurrent.TimeUnit.SECONDS).build() }
+    private val liveHttp by lazy { http.newBuilder().readTimeout(75, TimeUnit.SECONDS).build() }
 
     suspend fun restGet(path: String, params: Map<String, String> = emptyMap()): JsonElement {
         val cfg = ensureConfig()
@@ -273,7 +288,7 @@ class XApiClient(
         return Request.Builder()
             .url("${WebConfigDiscovery.WEB_BASE}$path")
             .header("User-Agent", WebConfigDiscovery.USER_AGENT)
-            .header("Authorization", "Bearer ${java.net.URLDecoder.decode(cfg.bearer, "UTF-8")}")
+            .header("Authorization", "Bearer ${URLDecoder.decode(cfg.bearer, "UTF-8")}")
             .header("Cookie", s.cookies)
             .header("x-csrf-token", s.ct0!!)
             .header("x-twitter-auth-type", "OAuth2Session")
@@ -327,7 +342,7 @@ class XApiClient(
 
     private fun checkGraphqlErrors(root: JsonObject) {
         val errors = root["errors"]?.jsonArray ?: return
-        if (root["data"] != null && root["data"] !is kotlinx.serialization.json.JsonNull) return // partial data is fine
+        if (root["data"] != null && root["data"] !is JsonNull) return // partial data is fine
         val msg = errors.firstOrNull()?.jsonObject?.get("message")?.jsonPrimitive?.content ?: "GraphQL error"
         throw XApiException(400, msg, root.toString().take(500))
     }

@@ -71,7 +71,13 @@ What's in the app and what's coming. Each step ships as its own release; tap a h
 </details>
 
 <details>
-<summary><b>✅ Released: 0.4.0 – 0.9.0</b></summary>
+<summary><b>✅ Released: 0.4.0 – 0.9.1</b></summary>
+
+#### 0.9.1: templates, scheduling and polls
+- [x] Post templates you can reuse (text, media, poll and reply setting, threads too)
+- [x] Scheduled posts: single posts are scheduled on X itself; threads, replies, quotes and polls are sent by your phone at the time
+- [x] Polls, and choosing who can reply, when you post; change who can reply on your own posts later
+- [x] One **Unsent** place in the composer for drafts, scheduled posts and templates
 
 #### 0.9.0: sending and drafts
 - [x] A "Sending…" indicator with upload progress until the post is live
@@ -132,16 +138,7 @@ For new posts, replies, quotes and threads:
 </details>
 
 <details>
-<summary><b>🔜 Next: 0.9.1, templates, scheduling and polls</b></summary>
-
-- [ ] Post templates you can reuse
-- [ ] Scheduled posts
-- [ ] Polls, and choosing who can reply, when you post
-
-</details>
-
-<details>
-<summary><b>0.10.0: more to read</b></summary>
+<summary><b>🔜 Next: 0.10.0, more to read</b></summary>
 
 - [ ] Your pinned lists as tabs on Home
 - [ ] Posts in other languages translated automatically into yours (X's translator or on-device), with English one tap away
@@ -194,6 +191,10 @@ For new posts, replies, quotes and threads:
 Download the latest `MaterialX-x.y.z.apk` from [Releases](../../releases) and open it on your phone. Android 12 or newer is required.
 
 Updates: install the newer APK over the old one; your sign-in and settings stay.
+
+**Automatic updates:** add MaterialX to [Obtainium](https://github.com/ImranR98/Obtainium) and it installs each new release for you. With Obtainium on your phone, tap the badge to add it in one step, or add `https://github.com/Grabstertv/MaterialX` by hand.
+
+[![Get it on Obtainium](https://img.shields.io/badge/Obtainium-Get%20it%20on%20Obtainium-6750A4?style=for-the-badge)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.grabsterstudios.materialx%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FGrabstertv%2FMaterialX%22%2C%22author%22%3A%22Grabstertv%22%2C%22name%22%3A%22MaterialX%22%7D)
 
 ## Build it yourself
 Requirements: JDK 17 or newer and the Android SDK (`compileSdk` 37).

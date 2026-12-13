@@ -2,6 +2,31 @@
 
 User-facing changes only. Newest first.
 
+## 0.9.1 (2026-12-13)
+
+Scheduling, polls and templates:
+- **Schedule posts:** tap the arrow next to Post and pick a day and time. A single post is scheduled on X itself, so it goes out even if your phone is off, and it shows in x.com's scheduled list. Threads, replies, quotes, polls and posts with limited replies (X doesn't schedule those) are sent by your phone at that time instead; they can be a little late if the phone is off or offline. The composer tells you which.
+- **Polls:** add a poll with 2 to 4 choices, open from 5 minutes to 7 days.
+- **Who can reply:** choose Everyone, accounts you follow, verified accounts or only accounts you mention, right in the composer. On your own posts you can change it later from the ⋮ menu.
+- **Templates:** save a post you write often (text, photos, poll, reply setting, even a whole thread) and start new posts from it.
+- **Unsent:** drafts, scheduled posts and templates now live together under **Unsent** in the composer. Scheduled posts can be changed, sent now or deleted there.
+- **Works in the background:** MaterialX asks once, in one go, for notifications and to turn off battery optimizations for it, so notifications arrive and posts scheduled on your phone go out on time. It asks again if you schedule a post on your phone while one is still missing. Both are in App Settings → **Permissions** (Notifications, Battery Optimizations).
+- If scheduling fails, the post is kept in Drafts with its time; **Open** picks it up again instead of posting it right away.
+
+Polish and fixes:
+- Adding or removing a poll now animates in and out.
+- Opening a page from the side menu no longer flickers: the menu slides away, then the page opens.
+- Badges in Who can reply and Unsent all share one shape; the icon says what each one is.
+- Notifications and download progress now show on Android 12, which has no notification permission prompt.
+- Pages inside the app (Chat, Grok, sign-in) recover if their web view crashes, instead of taking the app down.
+- Even spacing on profiles: the name sits right under the picture, and the name, handle, bio, details and counts are evenly spaced.
+- The first post in a list sits as far from the top as from the sides, and the post buttons have the same space at the sides and below in every card.
+- The **new posts** pill tucks into a small arrow and count after a few seconds, so it stays out of the way; tap it any time.
+- A tidier **Report a problem** screen, laid out like Settings.
+- Unfolded: the divider between the columns stops before the post buttons get squashed; drag it on toward the right to close the post.
+- Unfolded: post buttons with no number now have their icon centred.
+- Fixed a crash when live like and repost counts stopped updating.
+
 ## 0.9.0 (2026-12-12)
 
 Sending posts:

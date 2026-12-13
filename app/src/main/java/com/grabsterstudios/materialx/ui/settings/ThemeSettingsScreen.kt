@@ -1,5 +1,7 @@
 package com.grabsterstudios.materialx.ui.settings
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.grabsterstudios.materialx.designsystem.ValueSlider
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
@@ -32,14 +34,12 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
@@ -64,6 +64,29 @@ import com.grabsterstudios.materialx.designsystem.ColorSource
 import com.grabsterstudios.materialx.designsystem.ConnectedChoiceGroup
 import com.grabsterstudios.materialx.designsystem.DarkMode
 import com.grabsterstudios.materialx.designsystem.ThemeSettings
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.unit.Density
+import com.grabsterstudios.materialx.LocalAppContainer
+import com.grabsterstudios.materialx.designsystem.FontShape
 
 /** Appearance settings: color source, seed color, palette style, dark mode, AMOLED, contrast, motion. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -144,7 +167,7 @@ fun ThemeSettingsScreen(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(PaletteStyle.TonalSpot, PaletteStyle.Vibrant, PaletteStyle.Expressive, PaletteStyle.Fidelity, PaletteStyle.Neutral, PaletteStyle.Monochrome)
                             .forEach { style ->
-                                androidx.compose.material3.FilterChip(
+                                FilterChip(
                                     selected = settings.style == style,
                                     onClick = { onChange { it.copy(style = style) } },
                                     label = { Text(style.name) },
@@ -162,7 +185,6 @@ fun ThemeSettingsScreen(
                 )
                 // X's dark is always Lights out (x.com dropped Dim), so it has no switch.
                 if (settings.source != ColorSource.X) ListItem(
-                    headlineContent = { Text(if (settings.source == ColorSource.Dynamic || settings.source == ColorSource.Seed) "Pure black" else "Lights out") },
                     supportingContent = {
                         Text(
                             if (settings.source == ColorSource.Dynamic || settings.source == ColorSource.Seed) "True black surfaces in dark theme (AMOLED)"
@@ -170,11 +192,11 @@ fun ThemeSettingsScreen(
                         )
                     },
                     trailingContent = { Switch(settings.amoled, { v -> onChange { it.copy(amoled = v) } }) },
-                    colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = Color.Transparent),
-                )
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                ) { Text(if (settings.source == ColorSource.Dynamic || settings.source == ColorSource.Seed) "Pure black" else "Lights out") }
                 if (settings.source == ColorSource.Seed) {
                     Text("Contrast", style = MaterialTheme.typography.labelLarge)
-                    Slider(
+                    ValueSlider(
                         value = settings.contrast.toFloat(),
                         onValueChange = { v -> onChange { it.copy(contrast = v.toDouble()) } },
                         valueRange = 0f..1f,
@@ -196,7 +218,7 @@ fun ThemeSettingsScreen(
                     modifier = Modifier.padding(bottom = 12.dp),
                 )
                 ConnectedChoiceGroup(
-                    options = com.grabsterstudios.materialx.designsystem.FontShape.entries,
+                    options = FontShape.entries,
                     selected = settings.fontShape,
                     onSelect = { f -> onChange { it.copy(fontShape = f) } },
                     label = { it.name },
@@ -204,10 +226,10 @@ fun ThemeSettingsScreen(
             }
             Section("Text size") {
                 // The sample follows the slider live; the app takes the size when the slider is let go.
-                var scale by androidx.compose.runtime.remember(settings.textScale) { androidx.compose.runtime.mutableFloatStateOf(settings.textScale) }
-                val density = androidx.compose.ui.platform.LocalDensity.current
-                androidx.compose.runtime.CompositionLocalProvider(
-                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
+                var scale by remember(settings.textScale) { mutableFloatStateOf(settings.textScale) }
+                val density = LocalDensity.current
+                CompositionLocalProvider(
+                    LocalDensity provides Density(
                         density.density, density.fontScale / settings.textScale * scale,
                     ),
                 ) {
@@ -221,7 +243,7 @@ fun ThemeSettingsScreen(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("A", style = MaterialTheme.typography.labelLarge)
-                    androidx.compose.material3.Slider(
+                    ValueSlider(
                         value = scale,
                         onValueChange = { scale = (Math.round(it * 20) / 20f) },
                         onValueChangeFinished = { onChange { t -> t.copy(textScale = scale) } },
@@ -236,7 +258,7 @@ fun ThemeSettingsScreen(
                         "${Math.round(scale * 100)}%", style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
                     )
-                    androidx.compose.material3.TextButton(
+                    TextButton(
                         onClick = { scale = 1f; onChange { t -> t.copy(textScale = 1f) } },
                         enabled = scale != 1f,
                     ) { Text("Reset") }
@@ -244,21 +266,19 @@ fun ThemeSettingsScreen(
             }
             Section("Motion") {
                 ListItem(
-                    headlineContent = { Text("Expressive motion") },
                     supportingContent = { Text("Bouncy spring physics. Turn off for calmer, standard motion.") },
                     trailingContent = { Switch(settings.expressiveMotion, { v -> onChange { it.copy(expressiveMotion = v) } }) },
-                    colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = Color.Transparent),
-                )
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                ) { Text("Expressive motion") }
                 // Stored apart from the theme (it only affects scrolling lists), so it reads the container.
-                val container = com.grabsterstudios.materialx.LocalAppContainer.current
-                val blur by container.motionBlur.collectAsState()
+                val container = LocalAppContainer.current
+                val blur by container.motionBlur.collectAsStateWithLifecycle()
                 val scope = rememberCoroutineScope()
                 ListItem(
-                    headlineContent = { Text("Motion blur") },
                     supportingContent = { Text("Adds motion blur when you fast scroll. May cost small amounts of performance") },
                     trailingContent = { Switch(blur, { v -> scope.launch { container.settings.setMotionBlur(v) } }) },
-                    colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = Color.Transparent),
-                )
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                ) { Text("Motion blur") }
             }
             Spacer(Modifier.height(32.dp))
         }
@@ -285,9 +305,9 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 private fun PaletteCard(name: String, swatches: List<Color>, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val corner by animateDpAsState(if (selected) 16.dp else 28.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "corner")
-    androidx.compose.material3.Surface(
+    Surface(
         onClick = onClick,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(corner),
+        shape = RoundedCornerShape(corner),
         color = if (selected) scheme.secondaryContainer else scheme.surfaceContainerHighest,
         contentColor = if (selected) scheme.onSecondaryContainer else scheme.onSurface,
         modifier = modifier.height(96.dp),
@@ -334,26 +354,26 @@ private fun SeedSwatch(color: Color, selected: Boolean, onClick: () -> Unit) {
  */
 @Composable
 private fun HueSlider(seed: Long, onSeed: (Long) -> Unit) {
-    val seedHsv = androidx.compose.runtime.remember(seed) { FloatArray(3).also { android.graphics.Color.colorToHSV(seed.toInt(), it) } }
+    val seedHsv = remember(seed) { FloatArray(3).also { android.graphics.Color.colorToHSV(seed.toInt(), it) } }
     val saturation = 0.75f.coerceAtLeast(seedHsv[1])
     fun colorAt(h: Float) = Color(android.graphics.Color.HSVToColor(floatArrayOf(h, saturation, 0.85f)))
-    var hue by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(seedHsv[0]) }
-    var dragging by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    val commitTo by androidx.compose.runtime.rememberUpdatedState(onSeed)
+    var hue by remember { mutableFloatStateOf(seedHsv[0]) }
+    var dragging by remember { mutableStateOf(false) }
+    val commitTo by rememberUpdatedState(onSeed)
     fun commit() = commitTo(colorAt(hue).toArgb().toLong() and 0xFFFFFFFFL)
     // A seed from elsewhere (a preset tapped) moves the thumb. Our own colour comes back as the same
     // hue, measured round the circle: 360° reads back as 0°, so the thumb stays at the far end.
-    androidx.compose.runtime.LaunchedEffect(seed) {
+    LaunchedEffect(seed) {
         val apart = kotlin.math.abs(seedHsv[0] - hue) % 360f
         if (!dragging && minOf(apart, 360f - apart) > 1f) hue = seedHsv[0]
     }
-    val rainbow = androidx.compose.runtime.remember(saturation) { (0..6).map { colorAt(it * 60f) } }
+    val rainbow = remember(saturation) { (0..6).map { colorAt(it * 60f) } }
     val ring = MaterialTheme.colorScheme.surfaceContainerHighest
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val haptics = LocalHapticFeedback.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Hue", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 12.dp))
         val thumbRadius = 16.dp
-        androidx.compose.foundation.Canvas(
+        Canvas(
             Modifier.weight(1f).height(48.dp)
                 // The thumb's centre runs from one track end to the other, inset by its radius.
                 .pointerInput(Unit) {
@@ -367,28 +387,28 @@ private fun HueSlider(seed: Long, onSeed: (Long) -> Unit) {
                     // Horizontal only, after touch slop: a vertical swipe still scrolls the page.
                     detectHorizontalDragGestures(
                         onDragStart = { dragging = true; hue = hueAt(it.x) },
-                        onDragEnd = { dragging = false; commit(); haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick) },
+                        onDragEnd = { dragging = false; commit(); haptics.performHapticFeedback(HapticFeedbackType.SegmentTick) },
                         onDragCancel = { dragging = false; commit() },
                     ) { change, _ -> change.consume(); hue = hueAt(change.position.x) }
                 }
                 .semantics {
                     contentDescription = "Hue"
                     stateDescription = "${hue.roundToInt()} degrees"
-                    progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(hue, 0f..360f)
+                    progressBarRangeInfo = ProgressBarRangeInfo(hue, 0f..360f)
                     setProgress { v -> hue = v.coerceIn(0f, 360f); commit(); true }
                 },
         ) {
             val inset = thumbRadius.toPx()
             val trackHeight = 16.dp.toPx()
             drawRoundRect(
-                brush = androidx.compose.ui.graphics.Brush.horizontalGradient(rainbow, startX = inset, endX = size.width - inset),
-                topLeft = androidx.compose.ui.geometry.Offset(0f, (size.height - trackHeight) / 2),
-                size = androidx.compose.ui.geometry.Size(size.width, trackHeight),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(trackHeight / 2),
+                brush = Brush.horizontalGradient(rainbow, startX = inset, endX = size.width - inset),
+                topLeft = Offset(0f, (size.height - trackHeight) / 2),
+                size = Size(size.width, trackHeight),
+                cornerRadius = CornerRadius(trackHeight / 2),
             )
             // The colour you'll get, on a ring that keeps it visible over the rainbow.
-            val centre = androidx.compose.ui.geometry.Offset(inset + hue / 360f * (size.width - 2 * inset), size.height / 2)
-            drawCircle(Color.Black.copy(alpha = 0.25f), inset + 1.dp.toPx(), centre + androidx.compose.ui.geometry.Offset(0f, 1.dp.toPx()))
+            val centre = Offset(inset + hue / 360f * (size.width - 2 * inset), size.height / 2)
+            drawCircle(Color.Black.copy(alpha = 0.25f), inset + 1.dp.toPx(), centre + Offset(0f, 1.dp.toPx()))
             drawCircle(ring, inset, centre)
             drawCircle(colorAt(hue), inset - 4.dp.toPx(), centre)
         }

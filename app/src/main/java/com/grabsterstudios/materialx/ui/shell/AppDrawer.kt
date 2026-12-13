@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.shell
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,11 +32,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ListAlt
 import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.BugReport
@@ -52,7 +51,6 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -64,8 +62,6 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavKey
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.ui.common.compactCount
-import com.grabsterstudios.materialx.ui.nav.AdBlockKey
-import com.grabsterstudios.materialx.ui.nav.AppearanceKey
 import com.grabsterstudios.materialx.ui.nav.BookmarksKey
 import com.grabsterstudios.materialx.ui.nav.ProfileKey
 import com.grabsterstudios.materialx.ui.nav.WebKey
@@ -76,8 +72,8 @@ import com.grabsterstudios.materialx.ui.post.VerifiedBadge
 @Composable
 fun AppDrawer(onOpen: (NavKey) -> Unit, onLogout: () -> Unit, onAddAccount: () -> Unit, onReport: () -> Unit = {}) {
     val container = LocalAppContainer.current
-    val viewer by container.viewer.collectAsState()
-    val accounts by container.accounts.state.collectAsState()
+    val viewer by container.viewer.collectAsStateWithLifecycle()
+    val accounts by container.accounts.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val handle = viewer?.handle

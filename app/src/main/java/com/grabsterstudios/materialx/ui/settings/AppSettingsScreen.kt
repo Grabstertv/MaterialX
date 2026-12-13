@@ -1,5 +1,7 @@
 package com.grabsterstudios.materialx.ui.settings
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.core.net.toUri
 import androidx.compose.foundation.shape.CircleShape
 
 import androidx.compose.foundation.layout.Arrangement
@@ -17,7 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.automirrored.outlined.ShortText
+import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clip
@@ -25,12 +27,6 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 
 
-import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.ViewCarousel
-import androidx.compose.material.icons.outlined.AspectRatio
-import androidx.compose.material.icons.outlined.Gif
-import androidx.compose.material.icons.outlined.BlurOn
-import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.SmartToy
@@ -39,25 +35,21 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.DynamicFeed
 import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.Pin
 import androidx.compose.material.icons.outlined.SpaceDashboard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,6 +66,30 @@ import com.grabsterstudios.materialx.ui.nav.NavBarSettingsKey
 import com.grabsterstudios.materialx.ui.nav.WebKey
 import com.grabsterstudios.materialx.ui.post.CardPosition
 import com.grabsterstudios.materialx.ui.post.cardShape
+import android.content.Intent
+import android.content.pm.verify.domain.DomainVerificationManager
+import android.content.pm.verify.domain.DomainVerificationUserState
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.grabsterstudios.materialx.LocalAppContainer
+import com.grabsterstudios.materialx.network.EmbedLinks
+import com.grabsterstudios.materialx.ui.common.BackgroundAccess
+import com.grabsterstudios.materialx.ui.common.BackgroundAccessReason
+import com.grabsterstudios.materialx.ui.nav.ComposerSettingsKey
+import com.grabsterstudios.materialx.ui.nav.FeedSettingsKey
+import com.grabsterstudios.materialx.ui.nav.LicensesKey
+import com.grabsterstudios.materialx.ui.nav.ZeroSlopKey
+import com.grabsterstudios.materialx.ui.report.LocalReport
 
 /** URL of X's own account settings, shown chromeless in a WebView (only the app's bars show). */
 const val X_SETTINGS_URL = "https://x.com/settings"
@@ -86,17 +102,22 @@ const val X_SETTINGS_URL = "https://x.com/settings"
 fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val scheme = MaterialTheme.colorScheme
-    val container = com.grabsterstudios.materialx.LocalAppContainer.current
-    val privacy by container.privacy.collectAsState()
-    val push by container.settings.pushNotifications.collectAsState(true)
-    var linksOn by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val container = LocalAppContainer.current
+    val privacy by container.privacy.collectAsStateWithLifecycle()
+    val push by container.settings.pushNotifications.collectAsStateWithLifecycle(true)
+    var linksOn by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
     // Re-read when coming back from the system screen.
-    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { linksOn = opensXLinks(ctx); onPauseOrDispose {} }
-    val embedHost by container.embedHost.collectAsState()
-    var embedPicker by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var background by remember { mutableStateOf(true) }
+    LifecycleResumeEffect(Unit) {
+        linksOn = opensXLinks(ctx)
+        background = BackgroundAccess.batteryUnrestricted(ctx)
+        onPauseOrDispose {}
+    }
+    val embedHost by container.embedHost.collectAsStateWithLifecycle()
+    var embedPicker by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     if (embedPicker) {
         EmbedHostDialog(embedHost, onDismiss = { embedPicker = false }) { host ->
             embedPicker = false
@@ -136,13 +157,13 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
                 SettingsRow(
                     Icons.Outlined.DynamicFeed, "Feed", "Posts, GIFs, photos and video",
                     scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Middle,
-                ) { onOpen(com.grabsterstudios.materialx.ui.nav.FeedSettingsKey) }
+                ) { onOpen(FeedSettingsKey) }
             }
             item {
                 SettingsRow(
                     Icons.Outlined.EditNote, "Composer", "Writing posts and replies",
                     scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Middle,
-                ) { onOpen(com.grabsterstudios.materialx.ui.nav.ComposerSettingsKey) }
+                ) { onOpen(ComposerSettingsKey) }
             }
             item {
                 SettingsRow(
@@ -154,7 +175,7 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
                 SettingsRow(
                     Icons.Outlined.SmartToy, "Zero Slop", "Community labels for AI slop and bait",
                     scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Last,
-                ) { onOpen(com.grabsterstudios.materialx.ui.nav.ZeroSlopKey) }
+                ) { onOpen(ZeroSlopKey) }
             }
             item { GroupLabel("Links and sharing") }
             item {
@@ -170,22 +191,28 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
                     scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Last,
                 ) { embedPicker = true }
             }
-            item { GroupLabel("Notifications") }
+            item { GroupLabel("Permissions") }
             item {
                 SwitchRow(
                     Icons.Outlined.NotificationsActive, "Notifications", "Mentions, replies, likes and follows, checked every 15 minutes",
-                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Single,
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.First,
                     checked = push,
                 ) { v ->
                     scope.launch { container.settings.setPushNotifications(v) }
-                    // Turned on without the system permission: send the user to the app's notification settings.
-                    if (v && !com.grabsterstudios.materialx.data.XNotifications.canPost(context)) {
-                        context.startActivity(
-                            android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName),
-                        )
+                    // Turned on without what it needs: ask for both at once (D63).
+                    if (v && !BackgroundAccess.allGranted(context)) {
+                        container.backgroundAccessAsk.value = BackgroundAccessReason.Startup
                     }
                 }
+            }
+            item {
+                // Doze holds background work for hours otherwise: notification checks and posts this phone sends.
+                SettingsRow(
+                    Icons.Outlined.BatteryChargingFull, "Battery Optimizations",
+                    if (background) "Off for MaterialX: checks and scheduled posts run on time" else "On: checks and posts scheduled on this phone can be late. Tap to turn off",
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Last,
+                    onClick = if (background) null else ({ container.backgroundAccessAsk.value = BackgroundAccessReason.Startup }),
+                )
             }
             item { GroupLabel("Privacy") }
             item {
@@ -222,11 +249,11 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
                 SettingsRow(
                     Icons.Outlined.Description, "Open-source licences", "The app, the Allo typeface, Zero Slop",
                     scheme.surfaceContainerHighest, scheme.onSurface, CircleShape, CardPosition.Middle,
-                    onClick = { onOpen(com.grabsterstudios.materialx.ui.nav.LicensesKey) },
+                    onClick = { onOpen(LicensesKey) },
                 )
             }
             item {
-                val report = com.grabsterstudios.materialx.ui.report.LocalReport.current
+                val report = LocalReport.current
                 SettingsRow(
                     Icons.Outlined.BugReport, "Report a problem", "Anonymous, and you choose what's included",
                     scheme.surfaceContainerHighest, scheme.onSurface, CircleShape, CardPosition.Last,
@@ -257,7 +284,7 @@ internal fun SwitchRow(
         checked = checked, onCheckedChange = onChecked,
         color = MaterialTheme.colorScheme.surfaceContainer, shape = cardShape(position, 28.dp), modifier = Modifier.fillMaxWidth(),
     ) {
-        androidx.compose.foundation.layout.Row(
+        Row(
             Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -268,7 +295,7 @@ internal fun SwitchRow(
                 Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
                 subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
-            androidx.compose.material3.Switch(checked = checked, onCheckedChange = null)
+            Switch(checked = checked, onCheckedChange = null)
         }
     }
 }
@@ -283,7 +310,7 @@ internal fun SettingsRow(
 ) {
     val shape = cardShape(position, 28.dp)
     val content: @Composable () -> Unit = {
-        androidx.compose.foundation.layout.Row(
+        Row(
             Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -307,34 +334,34 @@ internal fun SettingsRow(
 /** Pick the host "Copy embed link" uses: a popular one, or your own. */
 @Composable
 private fun EmbedHostDialog(current: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    val providers = com.grabsterstudios.materialx.network.EmbedLinks.providers
+    val providers = EmbedLinks.providers
     val isCustom = providers.none { it.first == current }
-    var choice by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(if (isCustom) "custom" else current) }
-    var custom by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(if (isCustom) current else "") }
-    val customHost = com.grabsterstudios.materialx.network.EmbedLinks.normalizeHost(custom)
+    var choice by remember { mutableStateOf(if (isCustom) "custom" else current) }
+    var custom by remember { mutableStateOf(if (isCustom) current else "") }
+    val customHost = EmbedLinks.normalizeHost(custom)
     val picked = if (choice == "custom") customHost else choice
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Embed links") },
         text = {
-            androidx.compose.foundation.layout.Column {
+            Column {
                 Text(
                     "Choose an embed service of your liking or add your own",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
                 (providers.map { it.first to it.second } + ("custom" to "Your own")).forEach { (key, label) ->
-                    androidx.compose.foundation.layout.Row(
+                    Row(
                         Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium)
-                            .selectable(choice == key, role = androidx.compose.ui.semantics.Role.RadioButton) { choice = key },
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                            .selectable(choice == key, role = Role.RadioButton) { choice = key },
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        androidx.compose.material3.RadioButton(selected = choice == key, onClick = null)
+                        RadioButton(selected = choice == key, onClick = null)
                         Text(label, modifier = Modifier.padding(start = 12.dp))
                     }
                 }
                 if (choice == "custom") {
-                    androidx.compose.material3.OutlinedTextField(
+                    OutlinedTextField(
                         custom, { custom = it }, singleLine = true,
                         label = { Text("Host, e.g. embed.example.com") },
                         isError = custom.isNotBlank() && customHost == null,
@@ -344,18 +371,18 @@ private fun EmbedHostDialog(current: String, onDismiss: () -> Unit, onPick: (Str
                 }
             }
         },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = { picked?.let(onPick) }, enabled = picked != null) { Text("Save") } },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = { picked?.let(onPick) }, enabled = picked != null) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
 /** Whether Android sends x.com links to this app (the user allowed it under Open by default). */
 internal fun opensXLinks(context: android.content.Context): Boolean = runCatching {
-    val dvm = context.getSystemService(android.content.pm.verify.domain.DomainVerificationManager::class.java)
+    val dvm = context.getSystemService(DomainVerificationManager::class.java)
     val state = dvm.getDomainVerificationUserState(context.packageName) ?: return false
     state.isLinkHandlingAllowed && state.hostToStateMap["x.com"].let {
-        it == android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_SELECTED ||
-            it == android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_VERIFIED
+        it == DomainVerificationUserState.DOMAIN_STATE_SELECTED ||
+            it == DomainVerificationUserState.DOMAIN_STATE_VERIFIED
     }
 }.getOrDefault(false)
 
@@ -363,11 +390,11 @@ internal fun opensXLinks(context: android.content.Context): Boolean = runCatchin
 internal fun openLinkSettings(context: android.content.Context) {
     runCatching {
         context.startActivity(
-            android.content.Intent(android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, android.net.Uri.parse("package:${context.packageName}")),
+            Intent(android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, "package:${context.packageName}".toUri()),
         )
     }.onFailure {
         context.startActivity(
-            android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}")),
+            Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()),
         )
     }
 }

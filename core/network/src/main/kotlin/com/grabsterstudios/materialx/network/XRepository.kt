@@ -2,6 +2,7 @@ package com.grabsterstudios.materialx.network
 
 import com.grabsterstudios.materialx.model.Community
 import com.grabsterstudios.materialx.model.Post
+import com.grabsterstudios.materialx.model.ReplyControl
 import com.grabsterstudios.materialx.model.TimelinePage
 import com.grabsterstudios.materialx.model.User
 import kotlinx.serialization.json.JsonObject
@@ -13,6 +14,9 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.addJsonObject
+import com.grabsterstudios.materialx.model.ScheduledTweet
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
 
 /** Typed calls on top of [XApiClient]. One function per screen need. */
 class XRepository(private val api: XApiClient) {
@@ -31,7 +35,7 @@ class XRepository(private val api: XApiClient) {
             put("latestControlAvailable", true)
             put("requestContext", if (cursor == null) "launch" else "ptr")
             put("withCommunity", true)
-            if (seen.isNotEmpty()) put("seenTweetIds", kotlinx.serialization.json.JsonArray(seen.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+            if (seen.isNotEmpty()) put("seenTweetIds", kotlinx.serialization.json.JsonArray(seen.map { JsonPrimitive(it) }))
         }
         return TimelineParser.parse(api.postQuery(op, vars))
     }
@@ -259,7 +263,7 @@ class XRepository(private val api: XApiClient) {
         api.mutate(if (join) "JoinCommunity" else "LeaveCommunity", buildJsonObject { put("communityId", id) })
     }
 
-    private inline fun pageVars(cursor: String?, extra: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) =
+    private inline fun pageVars(cursor: String?, extra: JsonObjectBuilder.() -> Unit) =
         buildJsonObject {
             put("count", 20)
             cursor?.let { put("cursor", it) }
@@ -296,6 +300,8 @@ class XRepository(private val api: XApiClient) {
     suspend fun createPost(
         text: String, replyTo: String? = null, quoteUrl: String? = null, mediaIds: List<String> = emptyList(), long: Boolean = false,
         styles: List<com.grabsterstudios.materialx.model.TextStyleSpan> = emptyList(),
+        cardUri: String? = null,
+        replyControl: ReplyControl = ReplyControl.Everyone,
     ): Post? {
         // Formatted posts go out as note posts, like long ones, carrying their style ranges.
         val note = long || styles.isNotEmpty()
@@ -309,6 +315,8 @@ class XRepository(private val api: XApiClient) {
             putJsonArray("semantic_annotation_ids") {}
             replyTo?.let { putJsonObject("reply") { put("in_reply_to_tweet_id", it); putJsonArray("exclude_reply_user_ids") {} } }
             quoteUrl?.let { put("attachment_url", it) }
+            cardUri?.let { put("card_uri", it) }
+            replyControl.wire?.let { mode -> putJsonObject("conversation_control") { put("mode", mode) } }
             if (note) putJsonObject("richtext_options") {
                 putJsonArray("richtext_tags") {
                     styles.forEach { s ->
@@ -327,6 +335,70 @@ class XRepository(private val api: XApiClient) {
 
     suspend fun deletePost(id: String) {
         api.mutate("DeleteTweet", buildJsonObject { put("tweet_id", id); put("dark_request", false) })
+    }
+
+    /**
+     * Makes a poll card (x.com's composer does this on `caps.x.com` first) and returns its
+     * `card_uri`, which then goes into [createPost]. 2–4 [choices], open for [minutes].
+     */
+    suspend fun createPollCard(choices: List<String>, minutes: Int): String {
+        val res = api.restPostAt("https://caps.x.com", "/v2/cards/create.json", mapOf("card_data" to pollCardData(choices, minutes).toString()))
+        return res.jsonObject["card_uri"]?.jsonPrimitive?.content ?: throw XApiException(500, "X didn't create the poll")
+    }
+
+    /**
+     * Schedules a post on X for [atMs] (epoch ms): X publishes it then, phone or not. Returns the
+     * scheduled post's id.
+     */
+    suspend fun scheduleTweet(text: String, mediaIds: List<String>, atMs: Long, replaces: String? = null): String {
+        val vars = scheduleVars(text, mediaIds, atMs)
+        // Changing one already scheduled: X's own edit keeps its id.
+        if (replaces != null) {
+            api.mutate("EditScheduledTweet", buildJsonObject { put("scheduled_tweet_id", replaces); vars.forEach { (k, v) -> put(k, v) } })
+            return replaces
+        }
+        val data = api.mutate("CreateScheduledTweet", vars)
+        return data["tweet"]?.jsonObject?.get("rest_id")?.jsonPrimitive?.content
+            ?: throw XApiException(500, "X didn't confirm it was scheduled")
+    }
+
+    /** The account's posts scheduled on X, soonest first. */
+    suspend fun scheduledTweets(): List<ScheduledTweet> =
+        TimelineParser.parseScheduled(api.query("FetchScheduledTweets", buildJsonObject { put("ascending", true) }))
+
+    suspend fun deleteScheduled(id: String) {
+        api.mutate("DeleteScheduledTweet", buildJsonObject { put("scheduled_tweet_id", id) })
+    }
+
+    /** Changes who can reply to the viewer's own post [postId]. */
+    suspend fun setReplyControl(postId: String, control: ReplyControl) {
+        val mode = control.wire
+        if (mode == null) api.mutate("ConversationControlDelete", buildJsonObject { put("tweet_id", postId) })
+        else api.mutate("ConversationControlChange", buildJsonObject { put("tweet_id", postId); put("mode", mode) })
+    }
+
+    companion object {
+        /** A text poll's card, as x.com's composer builds it (`poll<N>choice_text_only`). */
+        fun pollCardData(choices: List<String>, minutes: Int): JsonObject = buildJsonObject {
+            put("twitter:card", "poll${choices.size}choice_text_only")
+            put("twitter:api:api:endpoint", "1")
+            put("twitter:long:duration_minutes", minutes)
+            choices.forEachIndexed { i, c -> put("twitter:string:choice${i + 1}_label", c) }
+        }
+
+        /**
+         * x.com's scheduled post request (a v1.1-style `post_tweet_request`). x.com turns polls and
+         * reply settings off for scheduled posts, and X refuses them ("Internal server error").
+         */
+        fun scheduleVars(text: String, mediaIds: List<String>, atMs: Long): JsonObject = buildJsonObject {
+            putJsonObject("post_tweet_request") {
+                put("auto_populate_reply_metadata", false)
+                put("status", text)
+                putJsonArray("exclude_reply_user_ids") {}
+                putJsonArray("media_ids") { mediaIds.forEach { add(it) } }
+            }
+            put("execute_at", atMs / 1000)
+        }
     }
 
     /**
