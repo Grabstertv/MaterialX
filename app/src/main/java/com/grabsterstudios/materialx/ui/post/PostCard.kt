@@ -4,6 +4,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.toShape
@@ -16,6 +20,11 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import com.grabsterstudios.materialx.ui.common.compactCount
 import com.grabsterstudios.materialx.ui.nav.sharedPost
+import com.grabsterstudios.materialx.ui.nav.sharedPart
+import com.grabsterstudios.materialx.ui.nav.morphingText
+import com.grabsterstudios.materialx.ui.nav.TextMorphs
+import com.grabsterstudios.materialx.ui.nav.TextSide
+import androidx.compose.ui.text.TextLayoutResult
 import com.grabsterstudios.materialx.ui.nav.sharedPostContent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -116,8 +125,13 @@ fun PostCard(
     )
     val lift by animateDpAsState(if (selected) 6.dp else 0.dp, motion.defaultSpatialSpec(), label = "lift")
 
+    val container = LocalAppContainer.current
     Surface(
-        onClick = { nav.open(PostKey(shown.id, inList = role == PaneRole.List)) },
+        onClick = {
+            // The thread is asked for now, so it's usually there by the time the post has opened (D69).
+            if (role != PaneRole.List) DetailPrefetch.start(container.appScope, container.repo, shown.id)
+            nav.open(PostKey(shown.id, inList = role == PaneRole.List))
+        },
         shape = cardShape(position, outer),
         color = color,
         shadowElevation = lift,
@@ -127,7 +141,7 @@ fun PostCard(
             start = 12.dp, end = 12.dp,
             top = if (position == CardPosition.Single || position == CardPosition.First) 4.dp else 1.dp,
             bottom = if (position == CardPosition.Single || position == CardPosition.Last) 4.dp else 1.dp,
-        ).sharedPost(shown.id),
+        ).sharedPost(shown.id, cardShape(position, outer)),
     ) {
         val accent = MaterialTheme.colorScheme.tertiary
         val reposted = post.repostOf != null
@@ -160,6 +174,8 @@ fun PostBody(
     post: Post, modifier: Modifier = Modifier, large: Boolean = false, showReplyingTo: Boolean = true,
     /** In lists: a long text shows its first lines with "Show more" (when that setting is on). */
     collapsible: Boolean = false,
+    /** Which copy of the post this is, for the text morph (D68, D69). */
+    side: TextSide = if (large) TextSide.Page else TextSide.Card,
 ) {
     val nav = LocalNavigator.current
     val container = LocalAppContainer.current
@@ -178,12 +194,18 @@ fun PostBody(
             )
         }
         if (post.text.isNotBlank()) {
+            // In another language: shown translated, in place (D67); the header badge flips to the original.
+            val translation = rememberTranslation(post)
+            // Card ⇄ page: the words move and grow between the two copies (D68).
+            val textLayout = remember { arrayOfNulls<TextLayoutResult>(1) }
             // Grows and shrinks in place on the spatial spring, so the card below follows smoothly.
             Column(Modifier.animateContentSize(motion.defaultSpatialSpec())) {
                 RichText(
-                    post.text, nav,
+                    if (translation?.showing == true) translation.result!!.text else post.text, nav,
+                    modifier = Modifier.morphingText(post.id, side) { textLayout[0] },
+                    onLayout = { textLayout[0] = it; TextMorphs.put(post.id, side, it) },
                     style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
-                    styles = post.styles,
+                    styles = if (translation?.showing == true) emptyList() else post.styles,
                     bait = true,
                     maxLines = if (shorten && !expanded) COLLAPSED_LINES else Int.MAX_VALUE,
                     onOverflow = { if (!expanded) cut = it },
@@ -197,10 +219,11 @@ fun PostBody(
                 }
             }
         }
-        if (post.media.isNotEmpty()) MediaGrid(post.media, post.sensitive)
-        post.poll?.let { PollView(it) }
-        if (post.media.isEmpty() && post.quoted == null) post.card?.let { LinkCardView(it) }
-        post.quoted?.let { QuoteCard(it) }
+        if (post.media.isNotEmpty()) MediaGrid(post.media, post.sensitive, Modifier.sharedPart(post.id, "media"))
+        post.poll?.let { PollView(it, Modifier.sharedPart(post.id, "poll")) }
+        post.spaceId?.let { com.grabsterstudios.materialx.ui.spaces.SpaceCard(it, Modifier.sharedPart(post.id, "space")) }
+        if (post.media.isEmpty() && post.quoted == null) post.card?.let { LinkCardView(it, Modifier.sharedPart(post.id, "card")) }
+        post.quoted?.let { QuoteCard(it, Modifier.sharedPart(post.id, "quote")) }
         post.communityNote?.let { CommunityNoteView(it, url = post.communityNoteUrl, links = post.communityNoteLinks) }
     }
 }
@@ -231,20 +254,38 @@ private fun RepostHeader(reposter: User) {
     }
 }
 
-/** Views · quotes · bookmarks in one quiet line; zero counts are left out. */
+/**
+ * Views · quotes · bookmarks in one quiet line; zero counts are left out. With [onOpen] (the open
+ * post) reposts join in, likes too on your own posts ([own]), and those open the engagement sheet.
+ */
 @Composable
-fun StatsLine(post: Post, modifier: Modifier = Modifier, large: Boolean = false) {
+fun StatsLine(
+    post: Post, modifier: Modifier = Modifier, large: Boolean = false,
+    own: Boolean = false, onOpen: ((EngagementTab) -> Unit)? = null,
+) {
+    data class Stat(val icon: ImageVector, val n: Long, val label: String, val tab: EngagementTab? = null)
+    val open = onOpen != null
     val stats = listOfNotNull(
-        post.viewCount?.takeIf { it > 0 }?.let { Triple(Icons.Outlined.BarChart, it, "views") },
-        post.quoteCount.takeIf { it > 0 }?.let { Triple(Icons.Outlined.FormatQuote, it, "quotes") },
-        post.bookmarkCount.takeIf { it > 0 }?.let { Triple(Icons.Outlined.BookmarkBorder, it, "bookmarks") },
+        post.viewCount?.takeIf { it > 0 }?.let { Stat(Icons.Outlined.BarChart, it, "views") },
+        post.repostCount.takeIf { open && it > 0 }?.let { Stat(Icons.Outlined.Repeat, it, "reposts", EngagementTab.Reposts) },
+        post.quoteCount.takeIf { it > 0 }?.let { Stat(Icons.Outlined.FormatQuote, it, "quotes", EngagementTab.Quotes) },
+        post.likeCount.takeIf { open && own && it > 0 }?.let { Stat(Icons.Outlined.FavoriteBorder, it, "likes", EngagementTab.Likes) },
+        post.bookmarkCount.takeIf { it > 0 }?.let { Stat(Icons.Outlined.BookmarkBorder, it, "bookmarks") },
     )
     if (stats.isEmpty()) return
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     val style = if (large) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-        stats.forEach { (icon, n, label) ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(if (open) 4.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        stats.forEach { (icon, n, label, tab) ->
+            val tappable = tab != null && onOpen != null
+            Row(
+                if (!open) Modifier else Modifier
+                    .clip(CircleShape)
+                    .then(if (tappable) Modifier.clickable(role = Role.Button) { onOpen!!(tab!!) } else Modifier)
+                    .heightIn(min = 40.dp)
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Icon(icon, null, Modifier.size(if (large) 16.dp else 14.dp), tint = color)
                 Text(
                     buildAnnotatedString {

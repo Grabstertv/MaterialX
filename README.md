@@ -140,22 +140,23 @@ For new posts, replies, quotes and threads:
 <details>
 <summary><b>🔜 Next: 0.10.0, more to read</b></summary>
 
-- [ ] Your pinned lists as tabs on Home
-- [ ] Posts in other languages translated automatically into yours (X's translator or on-device), with English one tap away
-- [ ] See who quoted and reposted a post, and its hidden replies
-- [ ] "Not interested in this post"
-- [ ] Bookmarks with folders, in the app
-- [ ] Lists in the app: your lists, members, create and edit
+- [x] Your pinned lists as tabs on Home, in one header row with your account
+- [x] Posts in other languages translated automatically into yours (X's translator or on-device), with the original one tap away
+- [x] See who quoted and reposted a post (and who liked your own), and its hidden replies
+- [x] "Not interested in this post"
+- [x] Bookmarks with folders and search, in the app
+- [x] Lists in the app: your lists, members, create and edit, add people from their profile
+- [x] Opening a post: everything moves into place and the text grows, word by word
 
 </details>
 
 <details>
 <summary><b>0.11.0: offline and more screens</b></summary>
 
-- [ ] Save posts to read offline, and search them
-- [ ] Sign out of a single account
-- [ ] Listen to Spaces
-- [ ] Grok, Premium and X's other settings themed to match the app
+- [x] Save posts to read offline, and search them
+- [x] Sign out of a single account
+- [x] Listen to Spaces
+- [x] Grok, Premium and X's other settings themed to match the app
 
 </details>
 

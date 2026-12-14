@@ -55,6 +55,9 @@ class SettingsRepository(private val context: Context) {
         val localUnread = stringSetPreferencesKey("notifications_local_unread")
         val unreadHint = booleanPreferencesKey("notifications_unread_hint")
         val embedHost = stringPreferencesKey("share_embed_host")
+        val translateAuto = booleanPreferencesKey("translate_auto")
+        val translator = stringPreferencesKey("translate_engine")
+        val translateTo = stringPreferencesKey("translate_to")
         val autoplayGifs = booleanPreferencesKey("feed_autoplay_gifs")
         val mediaCarousel = booleanPreferencesKey("feed_media_carousel")
         val mediaActual = booleanPreferencesKey("feed_media_actual")
@@ -142,6 +145,18 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setEmbedHost(host: String) { context.dataStore.edit { it[K.embedHost] = host } }
 
+    /** Posts in other languages show translated, in place (D67). On by default. */
+    val translateAuto: Flow<Boolean> = context.dataStore.data.map { it[K.translateAuto] ?: true }
+    suspend fun setTranslateAuto(on: Boolean) { context.dataStore.edit { it[K.translateAuto] = on } }
+
+    /** Who translates: "x" (X's own translator, the default) or "device" (on-device ML Kit). */
+    val translator: Flow<String> = context.dataStore.data.map { it[K.translator] ?: "x" }
+    suspend fun setTranslator(engine: String) { context.dataStore.edit { it[K.translator] = engine } }
+
+    /** Language to translate into, as a code ("en"); empty = the phone's language. */
+    val translateTo: Flow<String> = context.dataStore.data.map { it[K.translateTo] ?: "" }
+    suspend fun setTranslateTo(code: String) { context.dataStore.edit { it[K.translateTo] = code } }
+
     /** GIFs in lists play on their own (muted, looping) while on screen. On by default. */
     val autoplayGifs: Flow<Boolean> = context.dataStore.data.map { it[K.autoplayGifs] ?: true }
 
@@ -194,6 +209,17 @@ class SettingsRepository(private val context: Context) {
      * newer ones become system notifications, so each shows once. Null until the first check.
      */
     suspend fun notificationsWatermark(): Long? = context.dataStore.data.first()[K.notificationsWatermark]
+
+    /**
+     * Forgets the signed-out account's notification state (seen, marked unread). The watermark
+     * moves to now, so the next account isn't flooded with notifications it already had.
+     */
+    suspend fun resetNotificationState() {
+        context.dataStore.edit { p ->
+            p.remove(K.seenNotifications); p.remove(K.localUnread)
+            p[K.notificationsWatermark] = System.currentTimeMillis()
+        }
+    }
 
     /** Moves the watermark forward to [ms] (never back). */
     suspend fun advanceNotificationsWatermark(ms: Long) {

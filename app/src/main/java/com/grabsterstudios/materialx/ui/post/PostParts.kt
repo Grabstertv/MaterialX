@@ -1,5 +1,8 @@
 package com.grabsterstudios.materialx.ui.post
 
+import com.grabsterstudios.materialx.ui.nav.sharedPart
+import com.grabsterstudios.materialx.ui.nav.PartFit
+
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material.icons.automirrored.outlined.Reply
 import com.grabsterstudios.materialx.ui.compose.rowLabel
@@ -35,6 +38,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Favorite
@@ -57,6 +63,10 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.outlined.SentimentDissatisfied
+import androidx.compose.material.icons.outlined.FolderOff
+import androidx.compose.material.icons.outlined.OfflinePin
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -126,6 +136,15 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.unit.Density
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -218,9 +237,9 @@ fun VerifiedBadge(v: Verification, size: Dp = 18.dp) {
 @Composable
 fun PostHeader(post: Post, modifier: Modifier = Modifier, avatar: Dp = 44.dp, showMenu: Boolean = true) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Avatar(post.author, avatar)
+        Avatar(post.author, avatar, Modifier.sharedPart(post.id, "avatar"))
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).sharedPart(post.id, "name", PartFit.Move)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     post.author.name, style = MaterialTheme.typography.titleMediumEmphasized,
@@ -237,7 +256,33 @@ fun PostHeader(post: Post, modifier: Modifier = Modifier, avatar: Dp = 44.dp, sh
                 SlopLabel(post, Modifier.padding(start = 6.dp))
             }
         }
+        // Translated (D67): a small badge, tap to flip to the original. Takes no extra height.
+        TranslationBadge(post, compact = !showMenu, modifier = Modifier.padding(start = 4.dp))
+        OfflineBadge(post, Modifier.padding(start = 4.dp))
         if (showMenu) PostMenu(post)
+    }
+}
+
+/**
+ * A kept post's mark (D70): a small pin, ringed while its pictures and videos are still being
+ * stored. Not a button, so it takes no touch target.
+ */
+@Composable
+fun OfflineBadge(post: Post, modifier: Modifier = Modifier) {
+    val offline = LocalAppContainer.current.offline
+    val id = (post.repostOf ?: post).id
+    val kept = offline.kept.collectAsStateWithLifecycle().value.contains(id)
+    val progress = offline.saving.collectAsStateWithLifecycle().value[id]
+    if (!kept) return
+    Box(modifier.size(24.dp), contentAlignment = Alignment.Center) {
+        if (progress != null) androidx.compose.material3.CircularProgressIndicator(
+            progress = { progress }, modifier = Modifier.size(22.dp), strokeWidth = 2.dp,
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        )
+        Icon(
+            Icons.Outlined.OfflinePin, "Kept offline", tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(if (progress != null) 14.dp else 18.dp),
+        )
     }
 }
 
@@ -284,6 +329,7 @@ fun PostMenu(post: Post) {
             Icon(Icons.Filled.MoreVert, "More", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.large) {
+            TranslationMenuItems(post) { open = false }
             DropdownMenuItem(
                 text = { Text("Copy link") }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
                 onClick = { copy(container.cleanLink(post.url())); nav.showMessage("Link copied"); open = false },
@@ -299,6 +345,44 @@ fun PostMenu(post: Post) {
             DropdownMenuItem(
                 text = { Text("Open on x.com") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null) },
                 onClick = { uri.openUri(container.cleanLink(post.url())); open = false },
+            )
+            // For you: tell X to show fewer posts like this one (the card folds away, with Undo).
+            post.notInterested?.let { action ->
+                DropdownMenuItem(
+                    text = { Text(action.prompt.ifBlank { "Not interested in this post" }) },
+                    leadingIcon = { Icon(Icons.Outlined.SentimentDissatisfied, null) },
+                    onClick = { open = false; container.dismissals.notInterested(post.id, action) { nav.showMessage(it) } },
+                )
+            }
+            com.grabsterstudios.materialx.ui.bookmarks.LocalBookmarkFolder.current?.let { folder ->
+                DropdownMenuItem(
+                    text = { Text("Remove from ${folder.name}") },
+                    leadingIcon = { Icon(Icons.Outlined.FolderOff, null) },
+                    onClick = {
+                        open = false
+                        container.dismissals.removeFromFolder(folder.id, (post.repostOf ?: post).id) { ok ->
+                            nav.showMessage(if (ok) "Removed from ${folder.name}" else "Couldn't remove it from ${folder.name}")
+                        }
+                    },
+                )
+            }
+            // Keep offline (D70): a bookmark stored on the phone with its pictures and videos.
+            val target = post.repostOf ?: post
+            val kept = container.offline.kept.collectAsStateWithLifecycle().value.contains(target.id)
+            DropdownMenuItem(
+                text = { Text(if (kept) "Remove offline copy" else "Keep offline") },
+                leadingIcon = { Icon(if (kept) Icons.Outlined.CloudOff else Icons.Outlined.OfflinePin, null) },
+                onClick = {
+                    open = false
+                    if (kept) {
+                        container.offline.remove(target.id)
+                        nav.showMessage("Offline copy removed", action = "Undo" to { container.offline.keep(target) })
+                    } else {
+                        if (!container.interactions.stateOf(target).bookmarked) container.interactions.toggleBookmark(target)
+                        container.offline.keep(target)
+                        nav.showMessage("Bookmarked and kept on this phone")
+                    }
+                },
             )
             HorizontalDivider()
             if (mine) {
@@ -442,6 +526,7 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
             Icons.Outlined.ChatBubbleOutline, Icons.Outlined.ChatBubbleOutline, post.replyCount, false,
             scheme.primaryContainer, scheme.onPrimaryContainer, large, "Reply",
             Modifier.weight(1f).onGloballyPositioned { replyAt[0] = it.boundsInWindow() }.recordInto(replyShot),
+            part = Modifier.sharedPart(post.id, "act-reply", PartFit.Remeasure),
         ) {
             collapse()
             compose.open(
@@ -453,6 +538,7 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
             ActionToggle(
                 Icons.Filled.Repeat, Icons.Filled.Repeat, s.repostCount, s.reposted || repostMenu.targetState,
                 scheme.secondaryContainer, scheme.onSecondaryContainer, large, "Repost", Modifier.fillMaxWidth(),
+                part = Modifier.sharedPart(post.id, "act-repost", PartFit.Remeasure),
             ) { repostMenu.targetState = !repostMenu.targetState }
             RepostPopup(
                 state = repostMenu, reposted = s.reposted,
@@ -470,12 +556,32 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
         ActionToggle(
             Icons.Outlined.FavoriteBorder, Icons.Filled.Favorite, s.likeCount, s.liked,
             scheme.tertiaryContainer, scheme.onTertiaryContainer, large, "Like", Modifier.weight(1f),
-            pulse = true,
+            part = Modifier.sharedPart(post.id, "act-like", PartFit.Remeasure), pulse = true,
         ) { collapse(); interactions.toggleLike(post) }
         ActionToggle(
             Icons.Outlined.BookmarkBorder, Icons.Filled.Bookmark, if (large) s.bookmarkCount else -1, s.bookmarked,
             scheme.primary, scheme.onPrimary, large, "Bookmark", if (large) Modifier.weight(1f) else Modifier,
-        ) { collapse(); interactions.toggleBookmark(post) }
+            part = Modifier.sharedPart(post.id, "act-bookmark", PartFit.Remeasure), fill = large,
+        ) {
+            collapse()
+            val adding = !s.bookmarked
+            interactions.toggleBookmark(post)
+            val target = post.repostOf ?: post
+            // A kept post stops being kept when it stops being a bookmark (D70), with Undo.
+            if (!adding && container.offline.isKept(target.id)) {
+                container.offline.remove(target.id)
+                nav.showMessage("Removed from bookmarks and this phone", action = "Undo" to {
+                    interactions.toggleBookmark(post); container.offline.keep(target)
+                })
+            }
+            // Premium: offer a folder right away, as x.com does.
+            else if (adding && container.bookmarkFolders.available.value) {
+                nav.showMessage("Bookmarked", action = "Add to folder" to { container.bookmarkFolders.pickFor.value = post })
+            }
+        }
+        // Same as the toggles: the 48dp touch area stays outside, the visible button is what morphs.
+        Box(Modifier.minimumInteractiveComponentSize(), contentAlignment = Alignment.Center) {
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
         FilledTonalIconButton(
             onClick = {
                 collapse()
@@ -485,8 +591,10 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
             },
             shapes = IconButtonDefaults.shapes(),
             colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = LocalActionPillColor.current ?: scheme.surfaceContainerHighest),
-            modifier = Modifier.size(if (large) 48.dp else 40.dp),
+            modifier = Modifier.sharedPart(post.id, "act-share", PartFit.Remeasure).size(if (large) 48.dp else 40.dp),
         ) { Icon(Icons.Outlined.Share, "Share", Modifier.size(20.dp)) }
+        }
+        }
     }
 }
 
@@ -576,15 +684,36 @@ private fun RepostPopup(
 private fun ActionToggle(
     icon: ImageVector, checkedIcon: ImageVector, count: Long, checked: Boolean,
     checkedContainer: Color, checkedContent: Color, large: Boolean, label: String,
-    modifier: Modifier = Modifier, pulse: Boolean = false, showCount: Boolean = true, onClick: () -> Unit,
+    modifier: Modifier = Modifier, pulse: Boolean = false, showCount: Boolean = true,
+    /** On the visible button only (the post morph's shared part), inside the touch area. */
+    part: Modifier = Modifier,
+    /** Fill the width [modifier] gives (weighted buttons); otherwise wrap the content. */
+    fill: Boolean = true,
+    onClick: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val pop = remember { Animatable(1f) }
     val ring = remember { Animatable(0f) }
     val ringColor = MaterialTheme.colorScheme.tertiary
+    // The M3E shape morph (pill at rest, squarer when on, squarer still while pressed), worked out
+    // from the button's size as it is drawn: the stock shapes animate their corners toward targets
+    // taken at one size, so a button growing or shrinking in a post morph came out squarish (D69).
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val round by animateFloatAsState(if (pressed || checked) 0f else 1f, spatial, label = "round")
+    val corner by animateFloatAsState(if (pressed) 8f else 12f, spatial, label = "corner")
+    val shape = PillShape(round, corner.dp)
+    // The 48dp touch area is this box, outside the morph: the shared part is the pill as drawn
+    // (40dp on a card, 48dp on the page), so it lands at its real size instead of being laid out
+    // into the touch area's bounds and snapping 48 → 40 when the morph ends.
+    Box(modifier.minimumInteractiveComponentSize(), contentAlignment = Alignment.Center) {
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
     ToggleButton(
         checked = checked,
+        shapes = ToggleButtonShapes(shape, shape, shape),
+        interactionSource = interaction,
         onCheckedChange = {
             haptics.performHapticFeedback(if (checked) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
             if (!checked && pulse) {
@@ -604,7 +733,7 @@ private fun ActionToggle(
             checkedContentColor = checkedContent,
         ),
         contentPadding = PaddingValues(horizontal = 8.dp),
-        modifier = modifier.heightIn(min = if (large) 48.dp else 40.dp),
+        modifier = part.then(if (fill) Modifier.fillMaxWidth() else Modifier).heightIn(min = if (large) 48.dp else 40.dp),
     ) {
         Icon(
             if (checked) checkedIcon else icon, label,
@@ -623,6 +752,8 @@ private fun ActionToggle(
                 exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()),
             ) { Row { Count(count) } }
         }
+    }
+    }
     }
 }
 
@@ -660,18 +791,24 @@ fun QuoteCard(post: Post, modifier: Modifier = Modifier, maxLines: Int = 6) {
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier.fillMaxWidth(),
     ) {
+        // A quote is part of its quoting post: its own parts never join a card ⇄ page morph.
+        androidx.compose.runtime.CompositionLocalProvider(com.grabsterstudios.materialx.ui.nav.LocalMorph provides com.grabsterstudios.materialx.ui.nav.Morph.None) {
         Column(Modifier.padding(vertical = 12.dp)) {
             PostHeader(post, Modifier.padding(horizontal = 12.dp), avatar = 28.dp, showMenu = false)
             if (post.text.isNotBlank()) {
+                // A quoted post in another language reads translated too (its badge is in its header).
+                val translation = rememberTranslation(post)
+                val showing = translation?.showing == true
                 RichText(
-                    post.text, nav, style = MaterialTheme.typography.bodyMedium, maxLines = maxLines,
-                    modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp), styles = post.styles, bait = true,
+                    if (showing) translation!!.result!!.text else post.text, nav, style = MaterialTheme.typography.bodyMedium, maxLines = maxLines,
+                    modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp), styles = if (showing) emptyList() else post.styles, bait = true,
                 )
             }
             if (post.media.isNotEmpty()) {
                 MediaGrid(post.media, post.sensitive, Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), corner = 14.dp)
             }
         }
+    }
     }
 }
 
@@ -783,3 +920,16 @@ private fun Modifier.recordInto(layer: GraphicsLayer): Modifier =
         layer.record { this@drawWithContent.drawContent() }
         drawLayer(layer)
     }
+
+/**
+ * A rounded rectangle between fully round ([round] = 1: a pill or circle at any size) and [corner]
+ * corners ([round] = 0), measured from the size it's drawn at.
+ */
+@androidx.compose.runtime.Immutable
+private data class PillShape(val round: Float, val corner: Dp) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val half = size.minDimension / 2f
+        val r = androidx.compose.ui.util.lerp(with(density) { corner.toPx() }.coerceAtMost(half), half, round.coerceIn(0f, 1f))
+        return Outline.Rounded(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r)))
+    }
+}

@@ -124,13 +124,26 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
     LaunchedEffect(tab, stacks.getValue(tab).size) { barVisible = true }
 
     LaunchedEffect(Unit) {
-        runCatching { container.repo.viewer() }
-            .onSuccess { u ->
-                container.viewer.value = u
-                val a = container.accounts.state.value.active
-                if (u != null && a != null) container.accounts.updateProfile(a.id, u.name, u.handle, u.avatarUrl)
+        // Opened without a connection: keep trying (5 s, then up to every minute) so the account
+        // fills in once X is reachable again, instead of a spinner until the next launch.
+        var wait = 5_000L
+        while (true) {
+            val r = runCatching { container.repo.viewer() }
+            if (r.exceptionOrNull() !is java.io.IOException) {
+                r.onSuccess { u ->
+                    container.viewer.value = u
+                    val a = container.accounts.state.value.active
+                    if (u != null && a != null) container.accounts.updateProfile(a.id, u.name, u.handle, u.avatarUrl)
+                }
+            // X already ended this session: drop it here, but keep its offline posts for when it signs back in.
+                .onFailure { e ->
+                    if (e is NotLoggedInException) container.accounts.state.value.active?.id?.let { container.appScope.launch { container.signOut(it, expired = true) } }
+                }
+                break
             }
-            .onFailure { if (it is NotLoggedInException) onLogout() }
+            kotlinx.coroutines.delay(wait)
+            wait = (wait * 2).coerceAtMost(60_000L)
+        }
     }
     LaunchedEffect(Unit) {
         container.interactions.errors.collect { e ->
@@ -306,6 +319,7 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
             LocalSharedTransition provides this,
             LocalMediaViewer provides viewerState,
             LocalNavigator provides navigator,
+            com.grabsterstudios.materialx.ui.settings.LocalAddAccount provides onAddAccount,
             LocalTabReselect provides reselect,
             LocalRootViewModelOwner provides rootOwner,
             LocalNotificationBadge provides badge,
@@ -343,14 +357,23 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
                         Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (wide) 8.dp else 144.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        SnackbarHost(snackbar)
+                        // Swipe a message away sideways.
+                        SnackbarHost(snackbar) { data ->
+                            com.grabsterstudios.materialx.designsystem.SwipeableSnackbar(data) { androidx.compose.material3.Snackbar(data) }
+                        }
                         SendingPill()
+                        // The Space playing (D72), above the navigation, on every page but its own.
+                        com.grabsterstudios.materialx.ui.spaces.SpaceMiniPlayer(
+                            onSpacePage = stack.lastOrNull() is com.grabsterstudios.materialx.ui.nav.SpaceKey,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
                     }
                 }
             }
             MediaViewer(viewerState)
             ComposeSheet(compose)
             SlopSheetHost(slopSheet)
+            com.grabsterstudios.materialx.ui.bookmarks.FolderPickerHost()
         }
     }
 }

@@ -46,6 +46,7 @@ import com.grabsterstudios.materialx.data.XNotifications
 import com.grabsterstudios.materialx.model.XLink
 import com.grabsterstudios.materialx.model.XLinks
 import com.grabsterstudios.materialx.ui.nav.CommunityKey
+import com.grabsterstudios.materialx.ui.nav.ListKey
 import com.grabsterstudios.materialx.ui.nav.HomeKey
 import com.grabsterstudios.materialx.ui.nav.NotificationsKey
 import com.grabsterstudios.materialx.ui.nav.PostKey
@@ -134,6 +135,8 @@ internal fun linkTarget(url: String): NavKey? {
         is XLink.Profile -> ProfileKey(link.handle)
         is XLink.Search -> SearchKey(link.query)
         is XLink.Community -> CommunityKey(link.id)
+        is XLink.XListLink -> ListKey(link.id)
+        is XLink.SpaceLink -> com.grabsterstudios.materialx.ui.nav.SpaceKey(link.id)
         XLink.Notifications -> NotificationsKey
         XLink.Home -> HomeKey
         is XLink.Web -> WebKey(link.url, "X")
@@ -158,6 +161,11 @@ private fun AppRoot(container: AppContainer) {
 
     LaunchedEffect(Unit) {
         if (root == Root.Loading) root = if (container.api.session()?.isValid == true) Root.Main else Root.Login
+    }
+
+    // The last account signed out (from the drawer, Accounts, or an expired session): log in again.
+    LaunchedEffect(accounts.accounts.isEmpty(), root) {
+        if (root == Root.Main && accounts.accounts.isEmpty() && container.api.session() == null) root = Root.Login
     }
 
     val motion = MaterialTheme.motionScheme
@@ -191,7 +199,7 @@ private fun AppRoot(container: AppContainer) {
             // Everything under the shell (stacks, timelines, scroll) belongs to one account.
             Root.Main -> key(accounts.activeId) {
                 AppShell(
-                    onLogout = { scope.launch { if (!container.signOutActive()) root = Root.Login } },
+                    onLogout = { scope.launch { accounts.active?.id?.let { container.signOut(it) } } },
                     onAddAccount = { root = Root.AddAccount },
                 )
             }

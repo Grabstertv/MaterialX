@@ -23,7 +23,21 @@ class XPoster(
     private val premium: () -> Boolean,
 ) : Poster {
     override suspend fun upload(media: DraftMedia, onProgress: (Float?) -> Unit): String {
-        val (bytes, mime) = withContext(Dispatchers.IO) { MediaPrep.read(context, Uri.fromFile(File(media.path)), media.mime) }
+        // Faster than 60 fps (slow motion, 90/120 fps modes): X refuses it, so convert it first.
+        var source = File(media.path)
+        var converted: File? = null
+        val fps = if (media.mime.startsWith("video")) withContext(Dispatchers.IO) { VideoFit.frameRate(source) } else null
+        if (fps != null) android.util.Log.d("XPoster", "video ${source.name}: $fps fps")
+        if (VideoFit.tooFast(fps)) {
+            onProgress(null)
+            converted = File(context.cacheDir, "fit-${System.nanoTime()}.mp4")
+            VideoFit.to60(context, source, converted)
+            android.util.Log.d("XPoster", "converted to 60 fps: ${converted.length()} bytes, now ${VideoFit.frameRate(converted)} fps")
+            source = converted
+        }
+        val (bytes, mime) = try {
+            withContext(Dispatchers.IO) { MediaPrep.read(context, Uri.fromFile(source), if (converted != null) "video/mp4" else media.mime) }
+        } finally { converted?.delete() }
         val id = repo.uploadMedia(bytes, mime, onProgress)
         if (media.alt.isNotBlank()) runCatching { repo.setAltText(id, media.alt.trim()) }
         return id

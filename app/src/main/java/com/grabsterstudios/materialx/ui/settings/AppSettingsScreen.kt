@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.runtime.getValue
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.ManageAccounts
+import androidx.compose.material.icons.outlined.SwitchAccount
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.DynamicFeed
 import androidx.compose.material.icons.outlined.EditNote
@@ -231,9 +232,16 @@ fun AppSettingsScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
             }
             item { GroupLabel("X account") }
             item {
+                val n = container.accounts.state.collectAsStateWithLifecycle().value.accounts.size
+                SettingsRow(
+                    Icons.Outlined.SwitchAccount, "Accounts", if (n == 1) "1 account on this phone" else "$n accounts on this phone",
+                    scheme.surfaceContainerHighest, scheme.onSurface, CircleShape, CardPosition.First,
+                ) { onOpen(com.grabsterstudios.materialx.ui.nav.AccountsKey) }
+            }
+            item {
                 SettingsRow(
                     Icons.Outlined.ManageAccounts, "X account settings", "Privacy, security, notifications and more, on x.com",
-                    scheme.surfaceContainerHighest, scheme.onSurface, CircleShape, CardPosition.Single,
+                    scheme.surfaceContainerHighest, scheme.onSurface, CircleShape, CardPosition.Last,
                     trailing = Icons.AutoMirrored.Filled.OpenInNew,
                 ) { onOpen(WebKey(X_SETTINGS_URL, "X settings")) }
             }

@@ -72,6 +72,8 @@ fun RichText(
     onOverflow: ((Boolean) -> Unit)? = null,
     /** Links over words that don't look like URLs (a note's shortened sources). */
     extraLinks: List<TextLink> = emptyList(),
+    /** Told the text's layout after each one (the card ⇄ post text morph, D68). */
+    onLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
     val uri = LocalUriHandler.current
     val linkColor = MaterialTheme.colorScheme.primary
@@ -94,7 +96,7 @@ fun RichText(
     if (baitSpans.isEmpty()) {
         Text(
             annotated, modifier, style = style, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
-            onTextLayout = { onOverflow?.invoke(it.hasVisualOverflow) },
+            onTextLayout = { onOverflow?.invoke(it.hasVisualOverflow); onLayout?.invoke(it) },
         )
         return
     }
@@ -145,7 +147,7 @@ fun RichText(
             }
         },
         style = style, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
-        onTextLayout = { layout = it; onOverflow?.invoke(it.hasVisualOverflow) },
+        onTextLayout = { layout = it; onOverflow?.invoke(it.hasVisualOverflow); onLayout?.invoke(it) },
     )
 }
 

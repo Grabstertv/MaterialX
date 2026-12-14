@@ -25,7 +25,10 @@ android {
         targetSdk = 37
         // CI passes the tag: -PversionName=0.1.0 -PversionCode=<run number>.
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
-        versionName = (project.findProperty("versionName") as String?) ?: "0.9.1"
+        versionName = (project.findProperty("versionName") as String?) ?: "0.11.0"
+        // Phones only (D67): ML Kit's translator brings ~16 MB of native code per CPU type, and
+        // x86 is only emulators and Chromebooks.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     signingConfigs {
@@ -118,9 +121,12 @@ dependencies {
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.datasource.okhttp)
     implementation(libs.media3.transformer)
+    implementation(libs.media3.session)
     implementation(libs.media3.ui)
     implementation(libs.coil.network.okhttp)
     implementation(libs.coil.video)
+    // On-device translation (D67), only when chosen in Feed settings; languages download on first use.
+    implementation(libs.mlkit.translate)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.tooling.preview)

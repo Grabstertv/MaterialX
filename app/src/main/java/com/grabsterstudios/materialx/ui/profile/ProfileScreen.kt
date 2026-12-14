@@ -36,6 +36,8 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -264,7 +266,17 @@ private fun ProfileHeader(user: User) {
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text("Edit profile") }
-            } else FollowButton(user, Modifier.heightIn(min = 48.dp))
+            } else {
+                // Add to (or take off) your lists, beside Follow.
+                var addToList by remember { mutableStateOf(false) }
+                FilledTonalIconButton(
+                    onClick = { addToList = true },
+                    shapes = IconButtonDefaults.shapes(),
+                    modifier = Modifier.padding(end = 8.dp).size(48.dp),
+                ) { Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, "Add to list") }
+                FollowButton(user, Modifier.heightIn(min = 48.dp))
+                if (addToList) com.grabsterstudios.materialx.ui.lists.AddToListSheet(user) { addToList = false }
+            }
         }
         // One even gap you can see between every line: avatar, name, handle, bio, details and the
         // counts. Text carries empty space above its capitals and below its baseline (more the

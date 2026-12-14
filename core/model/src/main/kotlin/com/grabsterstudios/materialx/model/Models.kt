@@ -155,7 +155,93 @@ data class Post(
     val lang: String? = null,
     val promoted: Boolean = false,
     val sensitive: Boolean = false,
+    /** X's own translation, when the timeline already carries one (Grok auto-translation). */
+    val translation: Translation? = null,
+    /** "Not interested in this post", when X offers it on this entry (For you). */
+    val notInterested: FeedbackAction? = null,
+    /** The author hid some replies (TweetDetail's `hasModeratedReplies`). */
+    val hasHiddenReplies: Boolean = false,
+    /** X's own "can this be translated" (false: already in the reader's language, or nothing to translate). */
+    val translatable: Boolean? = null,
+    /** The Space this post shares (its card), opened natively (D72). */
+    val spaceId: String? = null,
 )
+
+/** A post's text in another language. [sourceLanguage] is a code ("ja"); [sourceName] X's own name for it, when given. */
+@Serializable
+data class Translation(val text: String, val sourceLanguage: String? = null, val sourceName: String? = null, val by: String? = null)
+
+/**
+ * One of X's timeline feedback actions ("Not interested in this post"): [encoded] is sent back
+ * through `timelinesFeedback` (or as form fields to [url] on older setups).
+ */
+@Serializable
+data class FeedbackAction(
+    val type: String,
+    val prompt: String,
+    val confirmation: String? = null,
+    val encoded: String? = null,
+    val url: String? = null,
+    val metadata: String? = null,
+    val hasUndo: Boolean = false,
+)
+
+/** An X List. */
+data class XList(
+    val id: String,
+    val name: String,
+    val description: String? = null,
+    val memberCount: Long = 0,
+    val subscriberCount: Long = 0,
+    val owner: User? = null,
+    val isPrivate: Boolean = false,
+    val bannerUrl: String? = null,
+    /** Pinned to Home (X's pinned timelines). */
+    val pinned: Boolean = false,
+    /** The viewer follows (subscribes to) it. */
+    val following: Boolean = false,
+    /** For "Add to list": the target account is already on it. */
+    val isMember: Boolean = false,
+    val facepile: List<String> = emptyList(),
+)
+
+/** Where a Space is in its life. */
+enum class SpaceState { Scheduled, Live, Ended, Canceled, Unknown }
+
+/** Someone in a Space: host, co-host, speaker or listener. */
+data class SpaceParticipant(
+    val user: User,
+    val role: Role,
+    val muted: Boolean = false,
+) { enum class Role { Host, Cohost, Speaker, Listener } }
+
+/** An X Space (AudioSpaceById, D72). [mediaKey] fetches its audio (live or replay). */
+data class Space(
+    val id: String,
+    val title: String,
+    val state: SpaceState,
+    val host: User? = null,
+    val participants: List<SpaceParticipant> = emptyList(),
+    val listenerCount: Long = 0,
+    val totalParticipated: Long = 0,
+    val replayViews: Long = 0,
+    val mediaKey: String? = null,
+    val replayAvailable: Boolean = false,
+    val scheduledStartMs: Long? = null,
+    val startedAtMs: Long? = null,
+    val endedAtMs: Long? = null,
+) {
+    val hosts: List<SpaceParticipant> get() = participants.filter { it.role == SpaceParticipant.Role.Host || it.role == SpaceParticipant.Role.Cohost }
+    val speakers: List<SpaceParticipant> get() = participants.filter { it.role == SpaceParticipant.Role.Speaker }
+    /** Something can be played: live now, or ended with a replay. */
+    val playable: Boolean get() = mediaKey != null && (state == SpaceState.Live || (state == SpaceState.Ended && replayAvailable))
+}
+
+/** A Space's audio: an HLS playlist, live or replay. */
+data class SpaceStream(val url: String, val live: Boolean)
+
+/** A bookmark folder (X Premium). */
+data class BookmarkFolder(val id: String, val name: String, val thumbnailUrl: String? = null)
 
 /** One row in a timeline, after parsing and filtering. */
 sealed interface TimelineItem {
@@ -189,6 +275,9 @@ sealed interface TimelineItem {
         /** Avatars of people posting about it (a story's facepile). */
         val faces: List<String> = emptyList(),
     ) : TimelineItem
+
+    /** A list card (Lists screen, search, "Add to list"). [section] is the module it came in (e.g. "owned", "discover"). */
+    data class ListItem(override val key: String, val list: XList, val section: String? = null) : TimelineItem
 
     /** A community card (Explore, your memberships). */
     data class CommunityItem(override val key: String, val community: Community) : TimelineItem

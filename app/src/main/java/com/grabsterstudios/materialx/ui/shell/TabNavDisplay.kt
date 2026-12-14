@@ -86,7 +86,10 @@ import com.grabsterstudios.materialx.ui.nav.EditProfileKey
 import com.grabsterstudios.materialx.ui.nav.FeedSettingsKey
 import com.grabsterstudios.materialx.ui.nav.FollowListKey
 import com.grabsterstudios.materialx.ui.nav.LicensesKey
-import com.grabsterstudios.materialx.ui.nav.LocalMorphingPost
+import com.grabsterstudios.materialx.ui.nav.LocalMorph
+import com.grabsterstudios.materialx.ui.nav.morphFor
+import com.grabsterstudios.materialx.ui.nav.postRun
+import com.grabsterstudios.materialx.ui.post.ThreadSeeds
 import com.grabsterstudios.materialx.ui.nav.ProfileOrigin
 import com.grabsterstudios.materialx.ui.nav.ReportKey
 import com.grabsterstudios.materialx.ui.nav.ZeroSlopKey
@@ -157,7 +160,9 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
     } + NavDisplay.popTransitionSpec {
         (EnterTransition.None togetherWith Motion.fadeThroughOut()).apply { targetContentZIndex = -1f }
     } + NavDisplay.predictivePopTransitionSpec {
-        (EnterTransition.None togetherWith fadeOut(Motion.seek(BACK_FADED_AT))).apply { targetContentZIndex = -1f }
+        // The page's other rows (replies, top bar) are gone in the first fifth of the swipe, so they
+        // hardly overlap the list coming back underneath; the post itself morphs on its own.
+        (EnterTransition.None togetherWith fadeOut(Motion.seek(BACK_SEEK_MS / 5))).apply { targetContentZIndex = -1f }
     }
     val motion = MaterialTheme.motionScheme
     // Profiles expand out of wherever they were opened from (the tapped avatar) and shrink back
@@ -195,24 +200,21 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
         else toAvatar(backScaleSeek(), Motion.seek(BACK_FADED_AT))
     }
 
-    // Which post's card and page morph into each other right now: the post being opened, or the
-    // one being closed. Other cards with the same post (it can be in Home and on a profile at
-    // once) stay put instead of flying between pages.
+    // Which posts morph right now (D69, morphFor): the top post (ready for a back gesture, which
+    // scrubs before the stack changes), the one just popped while its transition runs, and the
+    // thread path between two post pages. Other cards with the same post (it can be in Home and on
+    // a profile at once) stay put instead of flying between pages.
     val previousTop = remember { arrayOfNulls<NavKey>(1) }
-    val morphing = remember { arrayOfNulls<String>(1) }
+    val poppedKey = remember { arrayOfNulls<NavKey>(1) }
     val top = stack.lastOrNull()
     if (top !== previousTop[0]) {
         val prev = previousTop[0]
-        val popped = prev != null && prev !in stack
-        morphing[0] = when {
-            popped && prev is PostKey -> prev.id
-            top is PostKey -> top.id
-            else -> null
-        }
+        poppedKey[0] = prev?.takeIf { it !in stack }
         previousTop[0] = top
     }
+    val morph = morphFor(stack.toList(), poppedKey[0], ThreadSeeds::pathOf)
 
-    CompositionLocalProvider(LocalMorphingPost provides morphing[0]) {
+    CompositionLocalProvider(LocalMorph provides morph) {
     NavDisplay(
         backStack = stack,
         onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
@@ -226,8 +228,28 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
             entry<HomeKey>(metadata = TwoPaneStrategy.list()) { Pane(listRole) { HomeScreen() } }
             entry<SearchKey>(metadata = TwoPaneStrategy.list()) { Pane(listRole) { SearchScreen(it.query, isRoot = it.query == null) } }
             entry<NotificationsKey>(metadata = TwoPaneStrategy.list()) { Pane(listRole) { NotificationsScreen() } }
-            entry<PostKey>(metadata = TwoPaneStrategy.detail() + postTransitions) {
-                Pane(detailRole) { PostDetailScreen(it.id, heroVisible = !(twoPane && it.inList)) }
+            entry<PostKey>(metadata = TwoPaneStrategy.detail() + postTransitions) { key ->
+                // Fixed when the page first shows: while it leaves it's no longer in the stack.
+                val (openedFrom, depth) = remember(key) {
+                    val i = stack.indexOfLast { it === key }
+                    val below = stack.getOrNull(i - 1) as? PostKey
+                    below?.id to (if (i < 0) 1 else postRun(stack.subList(0, i + 1)).first)
+                }
+                Pane(detailRole) {
+                    PostDetailScreen(
+                        key.id, heroVisible = !(twoPane && key.inList),
+                        openedFrom = if (twoPane) null else openedFrom,
+                        depth = if (twoPane) 1 else depth,
+                        // Back to the first post of this run of post pages, in one step.
+                        onDepth = {
+                            val i = stack.indexOfLast { it === key }
+                            if (i >= 0) {
+                                val first = postRun(stack.subList(0, i + 1)).second
+                                while (stack.size > first + 1) stack.removeAt(stack.lastIndex)
+                            }
+                        },
+                    )
+                }
             }
             entry<ProfileKey>(metadata = TwoPaneStrategy.detail() + profileTransitions) {
                 Pane(detailRole) { ProfileScreen(it.handle) }
@@ -250,19 +272,35 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
             entry<NavBarSettingsKey> { NavBarSettingsScreen(onBack = nav::back) }
             entry<FeedSettingsKey> { FeedSettingsScreen(onBack = nav::back) }
             entry<ComposerSettingsKey> { ComposerSettingsScreen(onBack = nav::back) }
+            entry<com.grabsterstudios.materialx.ui.nav.SpaceKey> { com.grabsterstudios.materialx.ui.spaces.SpaceScreen(it.id) }
+            entry<com.grabsterstudios.materialx.ui.nav.SpacesKey> { com.grabsterstudios.materialx.ui.spaces.SpacesScreen() }
+            entry<com.grabsterstudios.materialx.ui.nav.AccountsKey> {
+                com.grabsterstudios.materialx.ui.settings.AccountsScreen(onAddAccount = com.grabsterstudios.materialx.ui.settings.LocalAddAccount.current, onBack = nav::back)
+            }
             entry<LicensesKey> { LicensesScreen(onBack = nav::back) }
             entry<SelfProfileKey>(metadata = TwoPaneStrategy.list()) {
                 val me by container.viewer.collectAsStateWithLifecycle()
                 Pane(listRole) { me?.let { ProfileScreen(it.handle, isRoot = stack.firstOrNull() == SelfProfileKey) } ?: CenteredLoading() }
             }
-            entry<ListsKey> {
-                val me by container.viewer.collectAsStateWithLifecycle()
-                me?.let { WebScreen(WebKey("https://x.com/${it.handle}/lists", "Lists", root = stack.firstOrNull() == ListsKey)) } ?: CenteredLoading()
+            entry<ListsKey>(metadata = TwoPaneStrategy.list()) {
+                Pane(listRole) { com.grabsterstudios.materialx.ui.lists.ListsScreen(isRoot = stack.firstOrNull() == ListsKey) }
+            }
+            // A list's posts open beside it, like a feed.
+            entry<com.grabsterstudios.materialx.ui.nav.ListKey>(metadata = TwoPaneStrategy.list()) {
+                Pane(listRole) { com.grabsterstudios.materialx.ui.lists.ListScreen(it.id) }
+            }
+            entry<com.grabsterstudios.materialx.ui.nav.ListMembersKey>(metadata = TwoPaneStrategy.list()) {
+                Pane(listRole) {
+                    com.grabsterstudios.materialx.ui.lists.ListMembersScreen(it.id, com.grabsterstudios.materialx.network.ListPeople.valueOf(it.kind))
+                }
             }
             entry<CommunitiesKey>(metadata = TwoPaneStrategy.list()) {
                 Pane(listRole) { CommunitiesScreen(isRoot = stack.firstOrNull() == CommunitiesKey) }
             }
             entry<CommunityKey>(metadata = TwoPaneStrategy.detail()) { Pane(detailRole) { CommunityScreen(it.id) } }
+            entry<com.grabsterstudios.materialx.ui.nav.HiddenRepliesKey>(metadata = TwoPaneStrategy.detail()) {
+                Pane(detailRole) { com.grabsterstudios.materialx.ui.post.HiddenRepliesScreen(it.postId) }
+            }
             entry<AppearanceKey> {
                 val theme by container.settings.theme.collectAsStateWithLifecycle(ThemeSettings())
                 val scope = rememberCoroutineScope()
@@ -317,9 +355,10 @@ private fun CenteredLoading() {
 internal fun isSettingsKey(k: NavKey) = k is AppSettingsKey || k is AppearanceKey || k is NavBarSettingsKey || k is AdBlockKey ||
     k is LicensesKey || k is ZeroSlopKey ||
     k is ReportKey ||
-    k is FeedSettingsKey || k is ComposerSettingsKey ||
+    k is FeedSettingsKey || k is ComposerSettingsKey || k is com.grabsterstudios.materialx.ui.nav.AccountsKey ||
     (k is WebKey && !k.root && k.url.startsWith(X_SETTINGS_URL))
 
 /** Keys whose screens sit in the list column of the two-pane layout. */
 internal fun isListKey(k: NavKey) = k is HomeKey || k is SearchKey || k is NotificationsKey || k is BookmarksKey || k is SelfProfileKey ||
-    k is CommunitiesKey || k is FollowListKey
+    k is CommunitiesKey || k is FollowListKey || k is ListsKey ||
+    k is com.grabsterstudios.materialx.ui.nav.ListKey || k is com.grabsterstudios.materialx.ui.nav.ListMembersKey

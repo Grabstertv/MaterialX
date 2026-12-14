@@ -9,6 +9,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
@@ -35,7 +36,12 @@ import com.grabsterstudios.materialx.BuildConfig
  *   request is retried more times before it counts as an error.
  */
 @OptIn(UnstableApi::class)
-class VideoPlayers(private val context: Context, http: OkHttpClient) {
+class VideoPlayers(
+    private val context: Context,
+    http: OkHttpClient,
+    /** A kept post's stored video (D70), played instead of the network copy. */
+    private val local: (Media) -> File? = { null },
+) {
 
     private val cache by lazy {
         SimpleCache(File(context.cacheDir, "video"), LeastRecentlyUsedCacheEvictor(CACHE_BYTES), StandaloneDatabaseProvider(context))
@@ -46,7 +52,8 @@ class VideoPlayers(private val context: Context, http: OkHttpClient) {
             .setDefaultRequestProperties(mapOf("Referer" to "https://x.com/", "Origin" to "https://x.com"))
         val cached = CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(net)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-        DefaultMediaSourceFactory(cached).setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(RETRIES))
+        // DefaultDataSource: file:// (kept videos) from disk, everything else through the cache.
+        DefaultMediaSourceFactory(DefaultDataSource.Factory(context, cached)).setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(RETRIES))
     }
 
     /**
@@ -79,6 +86,7 @@ class VideoPlayers(private val context: Context, http: OkHttpClient) {
             val url = m.videoUrl ?: return null
             return MediaItem.Builder().setUri(url).apply { if (url.contains(".m3u8")) setMimeType(MimeTypes.APPLICATION_M3U8) }.build()
         }
+        local(m)?.let { return MediaItem.fromUri(android.net.Uri.fromFile(it)) }
         val useHls = hls ?: (debugMode == "hls" || m.variants.isEmpty())
         val playlist = m.hlsUrl?.takeIf { useHls }
         if (playlist != null) return MediaItem.Builder().setUri(playlist).setMimeType(MimeTypes.APPLICATION_M3U8).build()
@@ -96,7 +104,7 @@ class VideoPlayers(private val context: Context, http: OkHttpClient) {
         var used = false
         return object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                if (used || m.hlsUrl == null || m.variants.isEmpty() || legacy) return
+                if (used || m.hlsUrl == null || local(m) != null || m.variants.isEmpty() || legacy) return
                 used = true
                 val wasHls = player.currentMediaItem?.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8
                 val at = player.currentPosition.takeIf { it != C.TIME_UNSET } ?: 0L

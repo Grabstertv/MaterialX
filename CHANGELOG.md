@@ -2,6 +2,42 @@
 
 User-facing changes only. Newest first.
 
+## 0.11.0 (2026-12-14)
+
+### What's new
+- **Read your bookmarks offline.** Open a post's ⋮ menu and pick **Keep offline**. The post is bookmarked and saved on your phone with its pictures and videos, marked with a small pin. Find saved posts under **Offline** in Bookmarks and search them there. With no internet, Bookmarks shows them by itself. Nothing is saved unless you choose it.
+- **Listen to Spaces.** Spaces shared in posts show as cards with a play button. Each Space has its own page with the hosts, speakers and listeners, and you can skip through recordings. It keeps playing while you browse and when the app is closed, with controls in your notifications. Open **Spaces** from the side menu to see who you follow is live or to search for Spaces.
+- **Sign out of one account.** App Settings → **Accounts** lists every account on your phone, each with its own Sign out. In the side menu, hold another account's picture to switch to it or sign it out. Signing out also signs you out on X, and posts waiting to go out from that account move back to your drafts.
+
+### What's changed
+- Grok, Premium and X's settings pages now use the app's colours instead of X's.
+- Settings → Feed shows how much space your offline posts use, with a button to remove them all.
+
+### What's fixed
+- The buttons under a post now grow and shrink smoothly when you open or close it, instead of jumping at the end.
+- Without internet, the side menu shows your account instead of spinning, and updates once you're back online.
+- Videos recorded at high frame rates (like slow motion or 90–120 fps modes) can now be posted. The app adjusts them to what X accepts before uploading.
+- Posting photos and videos no longer fails when X's servers have a brief hiccup during the upload.
+- When X refuses a post, you now see X's reason instead of a vague error.
+
+## 0.10.0 (2026-12-14)
+
+### What's new
+- **Lists.** See your lists and the ones you follow, read a list's posts, and see its members and followers. Make, edit and delete your own lists, follow other people's, and add anyone to a list from their profile with **Add to list**.
+- **Your lists on Home.** Lists you pin show next to For you and Following, and match what you pinned on x.com. Pin or unpin from a list's page, or hold its button on Home.
+- **Translation.** Posts in other languages show up translated, right where they are. Tap the small **Translated** badge to see the original. You can turn this off, pick your language, or translate on your phone instead (private, and works offline) in Settings → Feed.
+- **See who reposted and quoted.** On an open post, tap the reposts or quotes count. On your own posts, likes too.
+- **Hidden replies.** If the author hid some replies, a **Hidden replies** button at the end lets you read them.
+- **Not interested.** On For you, ⋮ → **Not interested in this post** removes it, with Undo.
+- **Search your bookmarks**, and with Premium sort them into folders. Right after you bookmark a post, **Add to folder** puts it straight into one.
+
+### What's changed
+- **One row at the top of Home:** your picture and the feed buttons share a single row that slides away while you scroll down and comes back when you scroll up. The **+** button takes you to your lists.
+- **Opening a post** is smoother: the picture, name, photos and buttons move into place and the text grows into its new size. Going back plays it in reverse and follows your swipe.
+- **Reading deeper into a thread:** opening a reply continues the thread instead of starting a new page, and the posts you came through stay above it. A **2 deep**, **3 deep**… button takes you back to the start in one tap.
+- Messages at the bottom of the screen can be swiped away.
+- The app now only runs on phones with ARM processors (almost all Android phones), which keeps the download smaller.
+
 ## 0.9.1 (2026-12-13)
 
 Scheduling, polls and templates:

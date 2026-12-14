@@ -19,7 +19,7 @@ import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 
 /** Typed calls on top of [XApiClient]. One function per screen need. */
-class XRepository(private val api: XApiClient) {
+class XRepository(internal val api: XApiClient) {
 
     enum class HomeFeed { ForYou, Following }
     enum class ReplySort(val wire: String) { Relevant("Relevance"), Recent("Recency"), Likes("Likes") }
@@ -278,6 +278,11 @@ class XRepository(private val api: XApiClient) {
     suspend fun setReposted(post: Post, reposted: Boolean) {
         if (reposted) api.mutate("CreateRetweet", buildJsonObject { put("tweet_id", post.id); put("dark_request", false) })
         else api.mutate("DeleteRetweet", buildJsonObject { put("source_tweet_id", post.id); put("dark_request", false) })
+    }
+
+    /** Ends this session on X (the cookies stop working), as x.com's Log out does. */
+    suspend fun logout() {
+        api.restPost("/i/api/1.1/account/logout.json", mapOf("redirectAfterLogout" to "https://x.com/account/switch"))
     }
 
     suspend fun setBookmarked(post: Post, bookmarked: Boolean) {

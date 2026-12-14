@@ -8,6 +8,8 @@ sealed interface XLink {
     data class Profile(val handle: String) : XLink
     data class Search(val query: String) : XLink
     data class Community(val id: String) : XLink
+    data class XListLink(val id: String) : XLink
+    data class SpaceLink(val id: String) : XLink
     data object Notifications : XLink
     data object Home : XLink
     /** Anything else: x.com in the in-app web view. */
@@ -25,6 +27,8 @@ object XLinks {
     private val STATUS = Regex("""/status(?:es)?/(\d{1,25})""")
     private val HANDLE = Regex("""^[A-Za-z0-9_]{1,15}$""")
     private val COMMUNITY = Regex("""^i/communities/(\d+)""")
+    private val LIST = Regex("""^i/lists/(\d+)/?$""")
+    private val SPACE = Regex("""^i/spaces/(\w{6,})(?:/peek)?/?$""")
 
     /** First path segments that are X routes, not handles. */
     private val RESERVED = setOf(
@@ -42,6 +46,8 @@ object XLinks {
         val query = m.groupValues[3]
         STATUS.find("/$path")?.let { return XLink.Post(it.groupValues[1]) }
         COMMUNITY.find(path)?.let { return XLink.Community(it.groupValues[1]) }
+        LIST.find(path)?.let { return XLink.XListLink(it.groupValues[1]) }
+        SPACE.find(path)?.takeIf { it.groupValues[1] != "start" }?.let { return XLink.SpaceLink(it.groupValues[1]) }
         val segments = path.split('/').filter { it.isNotEmpty() }
         val first = segments.firstOrNull()?.lowercase()
         return when {

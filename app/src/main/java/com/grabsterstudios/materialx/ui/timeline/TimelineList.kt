@@ -134,7 +134,11 @@ fun TimelineList(
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     // Posts deleted from the app drop out of every list immediately.
-    val deleted by LocalAppContainer.current.deletedPosts.collectAsStateWithLifecycle()
+    val deletedNow by LocalAppContainer.current.deletedPosts.collectAsStateWithLifecycle()
+    // Posts taken out of the bookmark folder on screen count as gone here too.
+    val folder = com.grabsterstudios.materialx.ui.bookmarks.LocalBookmarkFolder.current
+    val outOfFolder by LocalAppContainer.current.dismissals.outOfFolder.collectAsStateWithLifecycle()
+    val deleted = if (folder == null) deletedNow else deletedNow + outOfFolder.filter { it.startsWith(folder.id + ":") }.map { it.substringAfter(':') }
     val s = if (deleted.isEmpty()) state else state.copy(items = state.items.mapNotNull { item ->
         when (item) {
             is TimelineItem.PostItem -> item.takeUnless { it.post.id in deleted || it.post.repostOf?.id in deleted }
@@ -253,8 +257,11 @@ private fun TimelineRow(
     item: TimelineItem, isAncestor: Boolean, firstAncestor: Boolean, isFocal: Boolean, hasAncestors: Boolean,
     focalContent: (@Composable (Post, CardPosition) -> Unit)?,
 ) {
+    val dismissals = LocalAppContainer.current.dismissals
+    val dismissed = dismissals.notInterested.collectAsStateWithLifecycle().value
     when (item) {
         is TimelineItem.PostItem -> when {
+            item.post.id in dismissed -> NotInterestedRow(dismissed.getValue(item.post.id).confirmation) { dismissals.undo(item.post.id) }
             isFocal && focalContent != null -> focalContent(item.post, if (hasAncestors) CardPosition.Last else CardPosition.Single)
             isAncestor -> PostCard(item.post, position = if (firstAncestor) CardPosition.First else CardPosition.Middle)
             else -> PostCard(item.post, socialContext = item.socialContext)
@@ -275,7 +282,26 @@ private fun TimelineRow(
         is TimelineItem.Trend -> TrendRow(item)
         is TimelineItem.Notification -> NotificationRow(item)
         is TimelineItem.CommunityItem -> CommunityRow(item.community)
+        is TimelineItem.ListItem -> com.grabsterstudios.materialx.ui.lists.ListRow(item.list)
         is TimelineItem.Unsupported -> Unit
+    }
+}
+
+/** What's left of a post you weren't interested in: X's thanks, and Undo. */
+@Composable
+private fun NotInterestedRow(confirmation: String?, onUndo: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = MaterialTheme.shapes.extraLarge,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                confirmation?.takeIf { it.isNotBlank() } ?: "Thanks. You'll see fewer posts like this.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
+            )
+            androidx.compose.material3.TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = 48.dp)) { Text("Undo") }
+        }
     }
 }
 
@@ -303,7 +329,7 @@ fun UserRow(user: User, modifier: Modifier = Modifier) {
                 }
             }
             Spacer(Modifier.width(8.dp))
-            FollowButton(user)
+            com.grabsterstudios.materialx.ui.lists.LocalUserTrailing.current?.invoke(user) ?: FollowButton(user)
         }
     }
 }

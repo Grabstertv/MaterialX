@@ -318,7 +318,7 @@ fun MediaViewer(state: MediaViewerState) {
                 if (sheet) AltTextSheet(alt) { sheet = false }
             }
         }
-        if (!pip) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp)) { Snackbar(it) }
+        if (!pip) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp)) { com.grabsterstudios.materialx.designsystem.SwipeableSnackbar(it) { Snackbar(it) } }
     }
 }
 

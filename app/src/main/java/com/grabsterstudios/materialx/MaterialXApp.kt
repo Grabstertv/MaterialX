@@ -2,6 +2,8 @@ package com.grabsterstudios.materialx
 
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import android.app.Application
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -57,7 +59,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 
 /** Manual dependency graph (no codegen, see DECISIONS.md D9). */
-class AppContainer(app: Application) {
+class AppContainer(private val app: Application) {
     val http: OkHttpClient = OkHttpClient.Builder()
         .cache(Cache(File(app.cacheDir, "http"), 50L * 1024 * 1024))
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -79,11 +81,21 @@ class AppContainer(app: Application) {
     )
     val repo = XRepository(api)
     val downloads by lazy { MediaDownloader(app, http, appScope) }
-    val videos by lazy { VideoPlayers(app, http) }
+    val videos by lazy { VideoPlayers(app, http) { offline.localVideo(it) } }
 
     /** Lives as long as the process: optimistic writes must finish even if the screen closes. */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val interactions = PostInteractions(repo, appScope)
+
+    /** Bookmarks kept on the phone, per account (D70); opened for whichever account is active. */
+    val offline = com.grabsterstudios.materialx.data.offline.OfflineStore(app, http, appScope) {
+        app.resources.displayMetrics.let { it.widthPixels to it.heightPixels }
+    }.also { store ->
+        appScope.launch {
+            accounts.load()
+            accounts.state.map { it.active?.id }.distinctUntilChanged().collect { store.open(it) }
+        }
+    }
 
     /** Undo send, in seconds (Composer settings). */
     val undoSendSeconds: StateFlow<Int> =
@@ -123,13 +135,7 @@ class AppContainer(app: Application) {
         accounts.load() // makes sure the accounts are read in (a worker may run before anything else)
         if (accounts.state.value.activeId == id) return null
         if (accounts.state.value.accounts.none { it.id == id }) throw IllegalStateException("That account is no longer signed in")
-        val client = XApiClient(
-            http = http,
-            discovery = WebConfigDiscovery(http),
-            configStore = FileWebConfigStore(app),
-            sessionStore = accounts.sessionStoreFor(id),
-        )
-        return XPoster(app, XRepository(client)) { false }
+        return XPoster(app, XRepository(clientFor(id))) { false }
     }
 
     /** Privacy switches, kept hot so link handling can read them synchronously. */
@@ -199,21 +205,78 @@ class AppContainer(app: Application) {
     /** The signed-in account, loaded once per session. */
     val viewer = MutableStateFlow<User?>(null)
 
+    /** Lists pinned to Home, and list edits (D66). */
+    val lists = com.grabsterstudios.materialx.data.ListsState(repo, appScope, viewer)
+
+    /** Translates posts in other languages, in place (D67). */
+    val translator = com.grabsterstudios.materialx.data.Translator(repo, appScope, settings)
+
+    /** Posts taken out of feeds: Not interested, Remove from folder. */
+    val dismissals = com.grabsterstudios.materialx.data.Dismissals(repo, appScope)
+
+    /** The Space playing, if any (D72): page, mini-player and media notification. */
+    val spaces by lazy { com.grabsterstudios.materialx.data.spaces.SpacePlayer(app, http, repo, appScope) }
+
+    /** Bookmark folders (Premium). */
+    val bookmarkFolders = com.grabsterstudios.materialx.data.BookmarkFoldersState(repo, appScope, viewer)
+
     /** Makes [id] the active account: API session, WebView cookies, and per-account state. */
     suspend fun switchAccount(id: String) {
         val target = accounts.state.value.accounts.firstOrNull { it.id == id } ?: return
+        spaces.stop()
         interactions.reset()
         liveCounts.reset()
+        lists.reset()
+        dismissals.reset()
         viewer.value = null
         withContext(Dispatchers.Main) { WebViewCache.clear() }
         api.setSession(target.session)
         syncWebCookies(target.session)
     }
 
-    /** Signs the active account out. Returns true if another account took its place. */
-    suspend fun signOutActive(): Boolean {
+    /**
+     * Signs account [id] out (D71): ends its session on X (best effort; it goes from the phone
+     * either way), turns its held posts back into drafts, deletes its offline posts and, for the
+     * active account, its notification state. Returns true while an account is still signed in.
+     * [expired]: X already ended the session; nothing is sent and its offline posts stay.
+     */
+    suspend fun signOut(id: String, expired: Boolean = false): Boolean {
+        val active = accounts.state.value.active?.id == id
+        if (!expired) runCatching {
+            kotlinx.coroutines.withTimeout(LOGOUT_TIMEOUT_MS) {
+                if (active) repo.logout() else XRepository(clientFor(id)).logout()
+            }
+        }.onFailure { if (BuildConfig.DEBUG) Log.d("XApi", "logout on X failed: ${it.message}") }
+        val handle = accounts.state.value.accounts.firstOrNull { it.id == id }?.handle
+        drafts.drafts.value.filter { it.schedule?.accountId == id }.forEach { d ->
+            phoneScheduler.cancel(d.id)
+            drafts.save(d.copy(schedule = null, failure = com.grabsterstudios.materialx.data.drafts.DraftFailure(
+                "Held for @${handle ?: "an account"}, which signed out", scheduledFor = d.schedule?.at,
+            )))
+        }
+        if (!expired) offline.deleteAccount(id)
+        if (!active) { accounts.remove(id); return accounts.state.value.accounts.isNotEmpty() }
+        settings.resetNotificationState()
+        com.grabsterstudios.materialx.data.XNotifications.clearShown(app)
+        unreadNotifications.value = 0
+        return signOutActive()
+    }
+
+    /** An API client for signed-in account [id] (not necessarily the active one). */
+    private fun clientFor(id: String) = XApiClient(
+        http = http,
+        discovery = WebConfigDiscovery(http),
+        configStore = FileWebConfigStore(app),
+        sessionStore = accounts.sessionStoreFor(id),
+    )
+
+    /** Drops the active account from the phone. Returns true if another account took its place. */
+    private suspend fun signOutActive(): Boolean {
+        spaces.stop()
         interactions.reset()
         liveCounts.reset()
+        lists.reset()
+        dismissals.reset()
         viewer.value = null
         withContext(Dispatchers.Main) { WebViewCache.clear() }
         api.setSession(null)
@@ -222,6 +285,8 @@ class AppContainer(app: Application) {
         return true
     }
 }
+
+private const val LOGOUT_TIMEOUT_MS = 8_000L
 
 /** Lets any composable reach the graph without threading it through every call. */
 val LocalAppContainer = staticCompositionLocalOf<AppContainer> { error("No AppContainer") }
@@ -278,6 +343,8 @@ class MaterialXApp : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: coil3.PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
             .components {
+                // Kept posts' pictures come from the phone (D70), online or not.
+                add(com.grabsterstudios.materialx.data.offline.OfflineImages { container.offline.localFile(it) })
                 add(OkHttpNetworkFetcherFactory(callFactory = { container.http }))
                 // A frame from local videos, for the composer's attachment previews.
                 add(coil3.video.VideoFrameDecoder.Factory())

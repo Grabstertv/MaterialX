@@ -59,6 +59,14 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material.icons.outlined.SwitchAccount
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.combinedClickable
 import androidx.navigation3.runtime.NavKey
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.ui.common.compactCount
@@ -76,7 +84,24 @@ fun AppDrawer(onOpen: (NavKey) -> Unit, onLogout: () -> Unit, onAddAccount: () -
     val accounts by container.accounts.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
-    val handle = viewer?.handle
+    // Until X answers (offline), the account as last seen, from the switcher's cache.
+    val shown = viewer ?: accounts.active?.takeIf { it.handle != null }?.let {
+        com.grabsterstudios.materialx.model.User(it.id, it.handle!!, it.name ?: it.handle, avatarUrl = it.avatarUrl)
+    }
+    val handle = shown?.handle
+    // Sign out asks first (D71): the active account from "Log out", others by holding their avatar.
+    var confirmActive by remember { mutableStateOf(false) }
+    var signingOut by remember { mutableStateOf<com.grabsterstudios.materialx.data.StoredAccount?>(null) }
+    var menuFor by remember { mutableStateOf<String?>(null) }
+    if (confirmActive) com.grabsterstudios.materialx.ui.settings.SignOutDialog(handle, onDismiss = { confirmActive = false }) {
+        confirmActive = false; onLogout()
+    }
+    signingOut?.let { a ->
+        com.grabsterstudios.materialx.ui.settings.SignOutDialog(a.handle, onDismiss = { signingOut = null }) {
+            signingOut = null
+            container.appScope.launch { container.signOut(a.id) }
+        }
+    }
     ModalDrawerSheet(drawerShape = RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
             Surface(
@@ -86,7 +111,7 @@ fun AppDrawer(onOpen: (NavKey) -> Unit, onLogout: () -> Unit, onAddAccount: () -
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
             ) {
                 Column(Modifier.padding(20.dp)) {
-                    viewer?.let { u ->
+                    shown?.let { u ->
                         Avatar(u, 64.dp, clickable = false)
                         Spacer(Modifier.height(12.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -94,8 +119,9 @@ fun AppDrawer(onOpen: (NavKey) -> Unit, onLogout: () -> Unit, onAddAccount: () -
                             VerifiedBadge(u.verification)
                         }
                         Text("@${u.handle}", style = MaterialTheme.typography.labelLarge)
-                        Spacer(Modifier.height(10.dp))
-                        Text(
+                        // Counts only once X has answered (the cached account has none).
+                        if (viewer != null) Spacer(Modifier.height(10.dp))
+                        if (viewer != null) Text(
                             buildAnnotatedString {
                                 withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(compactCount(u.followingCount, true)) }
                                 append(" Following   ")
@@ -110,20 +136,36 @@ fun AppDrawer(onOpen: (NavKey) -> Unit, onLogout: () -> Unit, onAddAccount: () -
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         accounts.accounts.filter { it.id != accounts.active?.id }.forEach { a ->
+                            Box {
                             Surface(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                                    scope.launch { container.switchAccount(a.id) }
-                                },
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                modifier = Modifier.size(48.dp),
+                                modifier = Modifier.size(48.dp).clip(CircleShape).combinedClickable(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                        scope.launch { container.switchAccount(a.id) }
+                                    },
+                                    onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menuFor = a.id },
+                                ),
                             ) {
                                 if (a.avatarUrl != null) {
                                     AsyncImage(a.avatarUrl, "Switch to @${a.handle ?: a.id}", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                 } else {
                                     Box(contentAlignment = Alignment.Center) { Text((a.name ?: a.handle ?: "?").take(1), style = MaterialTheme.typography.titleMedium) }
                                 }
+                            }
+                            DropdownMenu(menuFor == a.id, { menuFor = null }, shape = MaterialTheme.shapes.large) {
+                                DropdownMenuItem(
+                                    text = { Text("Switch to @${a.handle ?: a.id}") },
+                                    leadingIcon = { Icon(Icons.Outlined.SwitchAccount, null) },
+                                    onClick = { menuFor = null; scope.launch { container.switchAccount(a.id) } },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Sign out @${a.handle ?: a.id}") },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Logout, null) },
+                                    onClick = { menuFor = null; signingOut = a },
+                                )
+                            }
                             }
                         }
                         FilledTonalIconButton(
@@ -140,13 +182,13 @@ fun AppDrawer(onOpen: (NavKey) -> Unit, onLogout: () -> Unit, onAddAccount: () -
             Item("Bookmarks", Icons.Outlined.BookmarkBorder) { onOpen(BookmarksKey) }
             Item("Communities", Icons.Outlined.Groups) { onOpen(CommunitiesKey) }
             Item("Lists", Icons.AutoMirrored.Outlined.ListAlt) { onOpen(ListsKey) }
-            Item("Spaces", Icons.Outlined.Mic) { onOpen(WebKey("https://x.com/i/spaces/start", "Spaces")) }
+            Item("Spaces", Icons.Outlined.Mic) { onOpen(com.grabsterstudios.materialx.ui.nav.SpacesKey) }
             HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 16.dp))
             Item("App Settings", Icons.Outlined.Settings) { onOpen(AppSettingsKey) }
             Item("X account settings", Icons.Outlined.ManageAccounts) { onOpen(WebKey(X_SETTINGS_URL, "X settings")) }
             Item("Report a problem", Icons.Outlined.BugReport, onClick = onReport)
             HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 16.dp))
-            Item(if (viewer != null) "Log out @${viewer?.handle}" else "Log out", Icons.AutoMirrored.Outlined.Logout, onClick = onLogout)
+            Item(if (shown != null) "Log out @${shown.handle}" else "Log out", Icons.AutoMirrored.Outlined.Logout) { confirmActive = true }
             Spacer(Modifier.height(16.dp))
         }
     }

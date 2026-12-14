@@ -1,5 +1,9 @@
 package com.grabsterstudios.materialx.ui.post
 
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -65,16 +69,42 @@ import com.grabsterstudios.materialx.ui.common.relativeTime
 import com.grabsterstudios.materialx.ui.nav.LocalBottomInset
 import com.grabsterstudios.materialx.ui.nav.LocalNavigator
 import com.grabsterstudios.materialx.ui.nav.PostKey
+import com.grabsterstudios.materialx.ui.nav.morphPageFade
 import com.grabsterstudios.materialx.ui.nav.sharedPost
 import com.grabsterstudios.materialx.ui.nav.sharedPostContent
 import com.grabsterstudios.materialx.ui.timeline.rememberTimeline
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.filled.VerticalAlignTop
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.gestures.scrollBy
+import com.grabsterstudios.materialx.ui.nav.HeroEdge
+import com.grabsterstudios.materialx.ui.nav.LocalListViewport
+import com.grabsterstudios.materialx.ui.nav.LocalMorph
+import com.grabsterstudios.materialx.ui.nav.Morph
+import com.grabsterstudios.materialx.ui.nav.PartFit
+import com.grabsterstudios.materialx.ui.nav.TextSide
+import com.grabsterstudios.materialx.ui.nav.followHero
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.layout
+import com.grabsterstudios.materialx.ui.nav.sharedPart
+import com.grabsterstudios.materialx.ui.nav.sharedRow
 
 private val AVATAR = 40.dp
 private val ROW_START = 16.dp
@@ -97,11 +127,25 @@ private const val LIVE_SLOW_MS = 120_000L
  * the feed on the left: it stays visible (highlighted) there, so it isn't repeated here.
  */
 @Composable
-fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
+fun PostDetailScreen(
+    id: String,
+    heroVisible: Boolean = true,
+    /** The post page this one was opened from (the page below it), if any. */
+    openedFrom: String? = null,
+    /** How many post pages in a row end here (1 = opened from a list); 2 or more shows the depth chip. */
+    depth: Int = 1,
+    /** The depth chip: back to the first post of this run of pages. */
+    onDepth: () -> Unit = {},
+) {
     val nav = LocalNavigator.current
     val repo = LocalAppContainer.current.repo
     var sort by rememberSaveable { mutableStateOf(ReplySort.Relevant) }
-    val vm = rememberTimeline("detail-$id-${sort.name}") { cursor -> repo.tweetDetail(id, sort, cursor) }
+    val vm = rememberTimeline("detail-$id-${sort.name}") { cursor ->
+        // Asked for when the post was tapped (D69): usually here by the time the morph lands.
+        (if (cursor == null && sort == ReplySort.Relevant) DetailPrefetch.take(id) else null) ?: repo.tweetDetail(id, sort, cursor)
+    }
+    // Opened from a reply row on the page below: the thread carries on from what that page showed.
+    val seed = remember(id, openedFrom) { ThreadSeeds.get(id)?.takeIf { openedFrom != null && it.from == openedFrom } }
     val container = LocalAppContainer.current
     val state by vm.state.collectAsStateWithLifecycle()
     val deleted by container.deletedPosts.collectAsStateWithLifecycle()
@@ -156,6 +200,8 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
     // Each sort keeps its own copy from when it loaded; counts only grow, so the highest wins and
     // going back to an earlier sort never shows older numbers.
     LaunchedEffect(loaded) { if (loaded != null) kept = newestCounts(kept, loaded) }
+    // Not in memory: a post kept offline (D70) still opens without a connection.
+    LaunchedEffect(id) { if (kept == null) container.offline.get(id)?.let { if (kept == null) kept = it } }
 
     // Live numbers: X pushes likes, reposts and views while the post is on screen (livePost). As a
     // fallback, and for replies and quotes, one small request every 30 s if the stream is down,
@@ -177,25 +223,122 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
     val focal = (if (loaded != null) newestCounts(kept, loaded) else kept)?.let { base ->
         live?.let { l -> base.copy(replyCount = l.replyCount, quoteCount = l.quoteCount, viewCount = l.viewCount ?: base.viewCount) } ?: base
     }
-    val ancestors = if (focalIndex > 0) items.take(focalIndex).filterIsInstance<TimelineItem.PostItem>().map { it.post } else emptyList()
-    // Replies: single posts and reply chains, each one group on the sheet.
-    val replies: List<Pair<String, List<Post>>> = if (focalIndex < 0) emptyList() else items.drop(focalIndex + 1).mapNotNull {
+    val focalHidden = (items.getOrNull(focalIndex) as? TimelineItem.PostItem)?.post?.hasHiddenReplies == true
+    // Until the thread loads, a page opened from a reply row already knows what was above it.
+    val ancestors = if (focalIndex > 0) items.take(focalIndex).filterIsInstance<TimelineItem.PostItem>().map { it.post }
+        else if (focalIndex < 0 && seed != null) seed.path else emptyList()
+    // Replies: single posts and reply chains, each one group on the sheet, keyed by their first post
+    // (so the seeded chain is the same item once the real thread arrives).
+    val replies: List<Pair<String, List<Post>>> = if (focalIndex < 0) {
+        if (seed != null && seed.below.isNotEmpty()) listOf(seed.below.first().id to seed.below) else emptyList()
+    } else items.drop(focalIndex + 1).mapNotNull {
         when (it) {
-            is TimelineItem.PostItem -> it.key to listOf(it.post)
-            is TimelineItem.Thread -> it.key to it.posts
+            is TimelineItem.PostItem -> it.post.id to listOf(it.post)
+            is TimelineItem.Thread -> it.posts.firstOrNull()?.let { p -> p.id to it.posts }
             else -> null
         }
-    }.let(::joinAnswers)
-    // The direct parent always shows; anything older folds into a chip until asked for.
-    val shownAncestors = if (showEarlier) ancestors else ancestors.takeLast(1)
+    }.let(::joinAnswers).distinctBy { it.first }
+    // The direct parent always shows; anything older folds into a chip until asked for. Opened from a
+    // reply row, every post you came through stays (your path, D69).
+    val pathIds = remember(seed) { seed?.path?.mapTo(HashSet()) { it.id } ?: emptySet() }
+    val shownAncestors = when {
+        showEarlier -> ancestors
+        pathIds.isNotEmpty() -> ancestors.filterIndexed { i, p -> p.id in pathIds || i == ancestors.lastIndex }
+        else -> ancestors.takeLast(1)
+    }
     val hiddenCount = ancestors.size - shownAncestors.size
+    // A reply opened from here: its page carries on from what this one shows (D69).
+    val openReply: (Post, List<Post>, Float) -> Unit = { p, group, rowTop ->
+        val f = focal
+        if (f != null) {
+            val (above, below) = chainAround(group, p)
+            ThreadSeeds.put(p.id, ThreadSeed(from = id, path = shownAncestors + f + above, below = below, rowTop = rowTop))
+        }
+        // Its page has the post from its first frame, so the row can grow into it.
+        PostCache.put(p)
+        DetailPrefetch.start(container.appScope, repo, p.id)
+        nav.open(PostKey(p.id))
+    }
+    val openAncestor: (Post, List<Post>, Float) -> Unit = { p, _, _ ->
+        PostCache.put(p)
+        DetailPrefetch.start(container.appScope, repo, p.id)
+        nav.open(PostKey(p.id))
+    }
+    // Is the post itself on screen? If not, back brings it in from the list's edge (phantom below).
+    // True before the first layout, so the post joins the morph from the very first frame.
+    val heroShown by remember {
+        derivedStateOf { list.layoutInfo.visibleItemsInfo.let { v -> v.isEmpty() || v.any { it.key == "hero" } } }
+    }
+    val viewport = remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    // Opened from a reply row: the post lands where its row was, the path rows above it. Set before
+    // the list's first layout, so the morph's target is right from the first frame (a scroll after
+    // layout moved the target mid-morph: the post went up, then came back down).
+    var anchored by rememberSaveable(id) { mutableStateOf(seed == null) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val listTop = WindowInsets.statusBars.getTop(density) + with(density) { TopAppBarDefaults.TopAppBarExpandedHeight.toPx() }
+    // The rows above can grow once they're laid out (pictures, the real thread arriving), and the list
+    // keeps its top row still, which pushed the post down: hold it at its row's y while it lands.
+    val freshAnchor = remember { !anchored }
+    // A short thread has nothing below the post to scroll with: an empty end, exactly as tall as the
+    // post needs to stay where its row was (none once the replies fill the screen).
+    val room by remember(seed) {
+        derivedStateOf {
+            if (seed == null) 0 else {
+                val info = list.layoutInfo
+                val hero = info.visibleItemsInfo.firstOrNull { it.key == "hero" }
+                // Before the first layout: plenty, so the post is in place from the very first frame.
+                if (hero == null) (if (info.totalItemsCount == 0) ROOM_BEFORE_LAYOUT else 0) else {
+                    val below = info.visibleItemsInfo.filter { it.index >= hero.index && it.key != "room" }.sumOf { it.size }
+                    (info.viewportEndOffset - info.afterContentPadding - (seed.rowTop - listTop).toInt() - below).coerceAtLeast(0)
+                }
+            }
+        }
+    }
+    LaunchedEffect(id) {
+        if (!freshAnchor || seed == null) return@LaunchedEffect
+        val target = (seed.rowTop - listTop).toInt()
+        // Every frame (the empty end below may only be laid out a frame after it's needed).
+        val until = System.nanoTime() + ANCHOR_HOLD_MS * 1_000_000
+        while (System.nanoTime() < until) {
+            withFrameNanos { }
+            val offset = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "hero" }?.offset ?: continue
+            if (!list.isScrollInProgress && offset != target) list.scrollBy((offset - target).toFloat())
+        }
+    }
+    if (!anchored && seed != null && focal != null) {
+        val heroIndex = (if (hiddenCount > 0) 1 else 0) + (if (shownAncestors.isNotEmpty()) 1 else 0)
+        list.requestScrollToItem(heroIndex, -(seed.rowTop - listTop).toInt().coerceAtLeast(0))
+        androidx.compose.runtime.SideEffect { anchored = true }
+    }
+    // While the thread loads: quiet rows shaped like replies, never a spinner. Right away on a page
+    // carried on from a reply row (they also give the post room to land where its row was).
+    var slowLoad by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(id) { kotlinx.coroutines.delay(PLACEHOLDER_AFTER_MS); slowLoad = true }
+    val placeholders = s.initialLoading && focalIndex < 0 && (seed != null || slowLoad)
+    // Rows next to the post ride along with it as it grows out of its card or row (D69). Not when
+    // the post is off screen: then the rows keep still and only fade.
+    val belowHero = if (heroShown) Modifier.followHero(id) else Modifier
+    val aboveHero = if (heroShown) Modifier.followHero(id, HeroEdge.Top) else Modifier
+    // Back from a page scrolled away from its post (D69 round 4, user's choice): only the post moves.
+    // A copy of it comes in from the edge of the list it went out of and shrinks into its card or
+    // reply row, like a normal back; the rest of the page keeps still and fades.
+    val heroIndex = (if (hiddenCount > 0) 1 else 0) + (if (shownAncestors.isNotEmpty()) 1 else 0)
+    val leaving = androidx.navigation3.ui.LocalNavAnimatedContentScope.current.transition.targetState ==
+        androidx.compose.animation.EnterExitState.PostExit
+    val phantom = leaving && !heroShown && heroVisible && focal != null && id in LocalMorph.current.closing
+    val phantomAbove = list.firstVisibleItemIndex > heroIndex
 
     Scaffold(
-        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        modifier = Modifier.morphPageFade(id).nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             TopAppBar(
                 title = {
-                    if (heroVisible || focal == null) Text("Post", style = MaterialTheme.typography.titleLargeEmphasized)
+                    if ((heroVisible || focal == null) && depth >= 2) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Reply", style = MaterialTheme.typography.titleLargeEmphasized)
+                        Spacer(Modifier.width(12.dp))
+                        DepthChip(depth, onDepth)
+                    }
+                    else if (heroVisible || focal == null) Text("Post", style = MaterialTheme.typography.titleLargeEmphasized)
                     else Column {
                         Text("Thread", style = MaterialTheme.typography.titleLargeEmphasized)
                         Text("${focal.author.name} · @${focal.author.handle}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -207,9 +350,23 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
         },
         contentWindowInsets = WindowInsets(0),
     ) { padding ->
+        // Rows morphing out of this page (a reply opened from it, and back) stay inside its list area.
+        CompositionLocalProvider(LocalListViewport provides viewport) {
+        Box(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).clipToBounds()) {
+        if (phantom && focal != null) {
+            // Just outside the list, where the post went: hidden until its morph brings it in.
+            Box(
+                Modifier.align(if (phantomAbove) Alignment.TopStart else Alignment.BottomStart).fillMaxWidth()
+                    .layout { m, c ->
+                        val p = m.measure(c.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity))
+                        layout(p.width, 0) { p.place(0, if (phantomAbove) -p.height else 0) }
+                    },
+            ) { HeroPost(focal, connected = false) }
+        }
         LazyColumn(
             state = list,
-            modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
+            modifier = Modifier.fillMaxSize()
+                .onGloballyPositioned { viewport.value = it.boundsInWindow() },
             contentPadding = PaddingValues(bottom = LocalBottomInset.current + 8.dp),
         ) {
             when {
@@ -227,7 +384,7 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
                     item("earlier") {
                         FilledTonalButton(
                             onClick = { showEarlier = true },
-                            modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
+                            modifier = aboveHero.padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
                         ) {
                             Icon(Icons.Filled.UnfoldMore, null)
                             Spacer(Modifier.width(8.dp))
@@ -237,17 +394,27 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
                 }
                 if (shownAncestors.isNotEmpty()) {
                     item("ancestors") {
-                        Sheet(Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, top = true, bottom = true) {
+                        // Joined to the post below like a feed thread group: small inner corners, 2dp apart.
+                        Sheet(
+                            aboveHero.padding(top = 4.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            top = true, bottom = !heroVisible, bottomInner = heroVisible,
+                        ) {
                             shownAncestors.forEachIndexed { i, p ->
                                 // Every ancestor connects down toward the post below it.
-                                ReplyRow(p, lineTop = i > 0, lineBottom = true)
+                                ReplyRow(p, lineTop = i > 0, lineBottom = true, onOpen = { top -> openAncestor(p, shownAncestors, top) })
                             }
                         }
                     }
                 }
-                if (heroVisible) item("hero") { HeroPost(focal, connected = shownAncestors.isNotEmpty()) }
+                if (heroVisible) item("hero") {
+                    // Composed but off screen (prefetched): never part of a morph.
+                    val morph = LocalMorph.current
+                    CompositionLocalProvider(LocalMorph provides if (heroShown) morph else Morph.None) {
+                        HeroPost(focal, connected = shownAncestors.isNotEmpty())
+                    }
+                }
                 if (settled) item("replies-header") {
-                    Column(Modifier.padding(top = if (heroVisible) 8.dp else 4.dp)) {
+                    Column(belowHero.padding(top = if (heroVisible) 8.dp else 4.dp)) {
                         Row(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Replies", style = MaterialTheme.typography.titleLargeEmphasized)
                             if (focal.replyCount > 0) {
@@ -293,32 +460,61 @@ fun PostDetailScreen(id: String, heroVisible: Boolean = true) {
                     item("no-replies") {
                         Text(
                             if (focal.replyLimit != null) "No replies here yet." else "No replies yet.", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                            modifier = belowHero.padding(horizontal = 24.dp, vertical = 16.dp),
                         )
                     }
                 }
                 if (settled) itemsIndexed(replies, key = { _, r -> r.first }) { i, (_, posts) ->
                     Sheet(
-                        Modifier.padding(top = if (i == 0) 8.dp else 0.dp).animateItem(),
-                        top = i == 0, bottom = i == replies.lastIndex,
+                        belowHero.padding(top = if (i == 0) 8.dp else 0.dp).animateItem(),
+                        top = i == 0, bottom = i == replies.lastIndex && !placeholders,
                     ) {
                         if (i > 0) HorizontalDivider(Modifier.padding(start = ROW_START + AVATAR + 12.dp, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                         // Who answers whom: connectors for straight chains, indents + "Replying to" where it branches.
                         val placed = remember(posts, focal.id) { placeReplies(posts, focal) }
                         posts.forEachIndexed { j, p ->
-                            ReplyRow(p, lineTop = placed[j].connectedAbove, lineBottom = placed.getOrNull(j + 1)?.connectedAbove == true, placement = placed[j])
+                            ReplyRow(
+                                p, lineTop = placed[j].connectedAbove, lineBottom = placed.getOrNull(j + 1)?.connectedAbove == true, placement = placed[j],
+                                onOpen = { top -> openReply(p, posts, top) },
+                            )
+                        }
+                    }
+                }
+                // The author hid some replies: x.com lists them on a page of their own.
+                if (settled && focalHidden && !s.appending && !s.initialLoading) item("hidden-replies") {
+                    Surface(
+                        onClick = { nav.open(com.grabsterstudios.materialx.ui.nav.HiddenRepliesKey(focal.id)) },
+                        shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = belowHero.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp).heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.VisibilityOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Hidden replies", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 14.dp).weight(1f))
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
                 if (!settled) Unit
-                else if (s.appending || s.initialLoading) item("append") { Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { LoadingIndicator() } }
+                else if (placeholders) {
+                    items(PLACEHOLDER_ROWS, key = { "placeholder-$it" }) { i ->
+                        Sheet(
+                            belowHero.padding(top = if (i == 0 && replies.isEmpty()) 8.dp else 0.dp).animateItem(),
+                            top = i == 0 && replies.isEmpty(), bottom = i == PLACEHOLDER_ROWS - 1,
+                        ) { PlaceholderRow(divider = i > 0 || replies.isNotEmpty()) }
+                    }
+                }
+                else if (s.initialLoading) Unit
+                else if (s.appending) item("append") { Box(belowHero.fillMaxWidth().padding(24.dp), Alignment.Center) { LoadingIndicator() } }
                 else if (s.error != null) item("append-error") {
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (focalIndex < 0) "Replies couldn't load. ${s.error}" else s.error, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Text(if (focalIndex < 0 && s.unreachable) "Replies need a connection." else if (focalIndex < 0) "Replies couldn't load. ${s.error}" else s.error, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         OutlinedButton(onClick = { vm.retry() }) { Text("Retry") }
                     }
                 }
             }
+            if (seed != null) item("room") { Spacer(Modifier.height(with(density) { room.toDp() })) }
+        }
+        }
         }
     }
 }
@@ -329,14 +525,17 @@ private fun Sheet(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.surfaceContainer,
     top: Boolean, bottom: Boolean,
+    /** Small bottom corners: the sheet joins the post card right below it. */
+    bottomInner: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val r = 28.dp
+    val b = if (bottom) r else if (bottomInner) JOINED_CORNER else 0.dp
     Surface(
         color = color,
         shape = RoundedCornerShape(
             topStart = if (top) r else 0.dp, topEnd = if (top) r else 0.dp,
-            bottomStart = if (bottom) r else 0.dp, bottomEnd = if (bottom) r else 0.dp,
+            bottomStart = b, bottomEnd = b,
         ),
         modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp),
     ) { Column { content() } }
@@ -347,8 +546,13 @@ private fun Sheet(
  * below it, then name, text, media and compact actions. Tapping opens it (morphing on compact).
  */
 @Composable
-private fun ReplyRow(post: Post, lineTop: Boolean, lineBottom: Boolean, placement: ReplyPlacement? = null) {
+private fun ReplyRow(
+    post: Post, lineTop: Boolean, lineBottom: Boolean, placement: ReplyPlacement? = null,
+    /** Opens the post; gets the row's top on screen (window y). */
+    onOpen: (Float) -> Unit,
+) {
     @Suppress("NAME_SHADOWING") val post = livePost(post)
+    val rowTop = remember { floatArrayOf(0f) }
     val nav = LocalNavigator.current
     val scheme = MaterialTheme.colorScheme
     val line = scheme.outlineVariant
@@ -358,9 +562,12 @@ private fun ReplyRow(post: Post, lineTop: Boolean, lineBottom: Boolean, placemen
     val rails = listOf(scheme.primary, scheme.tertiary, scheme.secondary)
     Row(
         Modifier.fillMaxWidth()
-            .sharedPost(post.id)
+            .onGloballyPositioned { rowTop[0] = it.boundsInWindow().top }
+            // Grows into its page (D69), or, on the path above an opened reply, just moves between the pages.
+            .sharedPost(post.id, side = TextSide.Row)
+            .sharedRow(post.id)
             .sharedPostContent(post.id)
-            .clickable { nav.open(PostKey(post.id)) }
+            .clickable { onOpen(rowTop[0]) }
             .drawBehind {
                 val x = (ROW_START + indent + AVATAR / 2).toPx()
                 val w = 2.dp.toPx()
@@ -376,11 +583,11 @@ private fun ReplyRow(post: Post, lineTop: Boolean, lineBottom: Boolean, placemen
             }
             .padding(start = ROW_START + indent, end = 4.dp, top = ROW_TOP, bottom = 8.dp),
     ) {
-        Avatar(post.author, AVATAR)
+        Avatar(post.author, AVATAR, Modifier.sharedPart(post.id, "avatar"))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).sharedPart(post.id, "name", PartFit.Move)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             post.author.name, style = MaterialTheme.typography.titleSmallEmphasized,
@@ -412,7 +619,7 @@ private fun ReplyRow(post: Post, lineTop: Boolean, lineBottom: Boolean, placemen
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp),
                 )
             }
-            PostBody(post, Modifier.padding(end = 12.dp), showReplyingTo = false, collapsible = true)
+            PostBody(post, Modifier.padding(end = 12.dp), showReplyingTo = false, collapsible = true, side = TextSide.Row)
             StatsLine(post, Modifier.padding(top = 8.dp, end = 12.dp))
             ActionRow(post, Modifier.padding(top = 6.dp, end = 8.dp))
         }
@@ -424,10 +631,26 @@ private fun ReplyRow(post: Post, lineTop: Boolean, lineBottom: Boolean, placemen
 @Composable
 private fun HeroPost(post: Post, connected: Boolean) {
     @Suppress("NAME_SHADOWING") val post = livePost(post)
+    val own = LocalAppContainer.current.viewer.collectAsStateWithLifecycle().value?.id == post.author.id
+    var sheet by remember { mutableStateOf<EngagementTab?>(null) }
+    sheet?.let { EngagementSheet(post, it, own) { sheet = null } }
+    // Joined to the thread above (a feed thread group's corners), its line running into the avatar.
+    val shape = if (connected) RoundedCornerShape(JOINED_CORNER, JOINED_CORNER, 28.dp, 28.dp) else MaterialTheme.shapes.extraLarge
+    val line = MaterialTheme.colorScheme.outlineVariant
     Surface(
-        shape = MaterialTheme.shapes.extraLarge,
+        shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (connected) 2.dp else 4.dp).sharedPost(post.id),
+        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (connected) 2.dp else 4.dp)
+            .sharedPost(post.id, shape, TextSide.Page)
+            .then(
+                if (!connected) Modifier else Modifier.drawWithContent {
+                    drawContent()
+                    // The rail of the rows above (ROW_START + AVATAR / 2 in from the sheet's edge), across
+                    // the 2dp gap and down to where the 52dp avatar's circle starts at that x.
+                    val x = (ROW_START + AVATAR / 2).toPx()
+                    drawLine(line, Offset(x, -2.dp.toPx()), Offset(x, HERO_LINE_END.toPx()), 2.dp.toPx())
+                },
+            ),
     ) {
         CompositionLocalProvider(LocalActionPillColor provides MaterialTheme.colorScheme.surfaceBright) {
         Column(Modifier.sharedPostContent(post.id).padding(top = 18.dp, bottom = 12.dp)) {
@@ -446,10 +669,66 @@ private fun HeroPost(post: Post, connected: Boolean) {
                     },
                     style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                StatsLine(post, large = true)
+                StatsLine(post, large = true, own = own, onOpen = { sheet = it })
             }
             ActionRow(post, Modifier.padding(start = 12.dp, end = 12.dp, top = 14.dp), large = true)
         }
         }
+    }
+}
+
+/** The empty end of a reply's page before its first layout (px; shrinks to what's needed right after). */
+private const val ROOM_BEFORE_LAYOUT = 4000
+/** How long a reply's page keeps its post where its row was, while the rows above settle. */
+private const val ANCHOR_HOLD_MS = 1500L
+/** Inner corners where the thread above joins the open post (a feed thread group's INNER). */
+private val JOINED_CORNER = 6.dp
+/** Where the connector meets the hero's avatar (52dp at 18dp/18dp; its edge at the rail's x). */
+private val HERO_LINE_END = 19.dp
+/** Rows shown while a thread loads. */
+private const val PLACEHOLDER_ROWS = 3
+/** A page opened from a list shows them only if the thread takes longer than this. */
+private const val PLACEHOLDER_AFTER_MS = 350L
+
+/** A quiet stand-in for a reply while the thread loads: avatar, name and two lines of text, gently pulsing. */
+@Composable
+private fun PlaceholderRow(divider: Boolean) {
+    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "placeholder")
+    val alpha by pulse.animateFloat(
+        0.55f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse),
+        label = "pulse",
+    )
+    val tone = MaterialTheme.colorScheme.surfaceContainerHighest
+    Column(Modifier.graphicsLayer { this.alpha = alpha }) {
+        if (divider) HorizontalDivider(Modifier.padding(start = ROW_START + AVATAR + 12.dp, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        Row(Modifier.fillMaxWidth().padding(start = ROW_START, end = 16.dp, top = ROW_TOP, bottom = 16.dp)) {
+            Box(Modifier.size(AVATAR).background(tone, androidx.compose.foundation.shape.CircleShape))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.fillMaxWidth(0.4f).height(14.dp).background(tone, RoundedCornerShape(50)))
+                Box(Modifier.fillMaxWidth().height(12.dp).background(tone, RoundedCornerShape(50)))
+                Box(Modifier.fillMaxWidth(0.7f).height(12.dp).background(tone, RoundedCornerShape(50)))
+            }
+        }
+    }
+}
+
+/**
+ * How deep into a thread this page is (D69), in the top bar: tapping it goes back to the first
+ * post you opened, one step, with the morph.
+ */
+@Composable
+private fun DepthChip(depth: Int, onClick: () -> Unit) {
+    androidx.compose.material3.FilledTonalButton(
+        onClick = onClick,
+        shapes = androidx.compose.material3.ButtonDefaults.shapes(),
+        contentPadding = PaddingValues(start = 12.dp, end = 16.dp),
+        modifier = Modifier.heightIn(min = 48.dp).padding(vertical = 4.dp).animateContentSize()
+            .semantics { contentDescription = "$depth deep. Back to the first post" },
+    ) {
+        Icon(Icons.Filled.VerticalAlignTop, null, Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("$depth deep", style = MaterialTheme.typography.labelLarge)
     }
 }

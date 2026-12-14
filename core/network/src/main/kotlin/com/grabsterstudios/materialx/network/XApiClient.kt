@@ -29,7 +29,10 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.JsonNull
 
-class XApiException(val code: Int, message: String, val body: String? = null) : Exception(message)
+open class XApiException(val code: Int, message: String, val body: String? = null) : Exception(message)
+
+/** X answered, and refused: its GraphQL `errors` with no data. Never retried for a write. */
+class XRefusedException(message: String, body: String?) : XApiException(400, message, body)
 class NotLoggedInException : Exception("Not logged in")
 class RateLimitedException(val resetAtEpochSec: Long?) : Exception("Rate limited")
 
@@ -156,8 +159,10 @@ class XApiClient(
             body.let { json.parseToJsonElement(it).jsonObject }.also { checkGraphqlErrors(it) }["data"]
                 ?.jsonObject ?: JsonObject(emptyMap())
         } catch (e: XApiException) {
+            // Writes aren't retried, so this is the only record of why X refused one.
+            if (!retry) log("$op refused: ${e.code} ${e.message}")
             // Stale queryId / feature set after a web deploy → rediscover once and retry.
-            if (!retried && e.code in setOf(400, 404, 422)) {
+            if (!retried && e.code in setOf(400, 404, 422) && !(e is XRefusedException && !retry)) {
                 ensureConfig(force = true)
                 graphql(op, variables, fieldToggles, post, retry, retried = true)
             } else throw e
@@ -168,7 +173,7 @@ class XApiClient(
      * X's edge answers heavy reads (TweetDetail especially) with Cloudflare 52x / 5xx or a stalled
      * connection now and then; a quick retry almost always succeeds. Two retries, jittered backoff.
      */
-    private suspend fun <T> withTransientRetry(op: String, block: suspend () -> T): T {
+    private suspend fun <T> withTransientRetry(op: String, retries: Int = MAX_RETRIES, block: suspend () -> T): T {
         var attempt = 0
         while (true) {
             val started = System.nanoTime()
@@ -177,8 +182,8 @@ class XApiClient(
             } catch (e: Exception) {
                 val transient = (e is XApiException && isTransient(e.code)) || e is InterruptedIOException || e is SocketException
                 log("$op failed in ${(System.nanoTime() - started) / 1_000_000} ms: ${e.message}")
-                if (!transient || attempt >= MAX_RETRIES) throw e
-                kotlinx.coroutines.delay(BACKOFF_MS[attempt] + (0..250).random())
+                if (!transient || attempt >= retries) throw e
+                kotlinx.coroutines.delay(BACKOFF_MS[minOf(attempt, BACKOFF_MS.lastIndex)] * (1 + attempt / BACKOFF_MS.size) + (0..250).random())
                 attempt++
             }
         }
@@ -199,6 +204,20 @@ class XApiClient(
         return json.parseToJsonElement(execute(req))
     }
 
+    /**
+     * Form POST to a path that carries its own query (X's feedback links, e.g.
+     * `/i/api/2/timeline/feedback.json?feedback_type=…&action_metadata=…`). Signed for the path alone,
+     * as the web client does.
+     */
+    suspend fun restPostWithQuery(pathAndQuery: String, form: Map<String, String>): JsonElement {
+        val cfg = ensureConfig()
+        val path = pathAndQuery.substringBefore('?')
+        val body = FormBody.Builder().apply { form.forEach { (k, v) -> add(k, v) } }.build()
+        val req = baseRequest(path, "POST", cfg).url(WebConfigDiscovery.WEB_BASE + pathAndQuery).post(body).build()
+        val text = execute(req)
+        return if (text.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(text)
+    }
+
     /** Form POST to another X host with the same signing (poll cards on `caps.x.com`). */
     suspend fun restPostAt(host: String, path: String, form: Map<String, String>): JsonElement {
         val cfg = ensureConfig()
@@ -215,6 +234,12 @@ class XApiClient(
         return if (text.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(text)
     }
 
+    /** JSON POST whose answer isn't one JSON document (Grok's streamed NDJSON): the raw text. */
+    suspend fun restPostJsonText(path: String, body: JsonObject): String {
+        val cfg = ensureConfig()
+        return execute(baseRequest(path, "POST", cfg).post(body.toString().toRequestBody(JSON_TYPE)).build())
+    }
+
     /**
      * The media upload endpoint on `upload.x.com` (INIT / APPEND / FINALIZE / STATUS), signed like
      * the web client. [chunk] is sent as multipart `media` for APPEND.
@@ -225,17 +250,24 @@ class XApiClient(
         val status = params["command"] == "STATUS"
         val url = "https://upload.x.com$path".toHttpUrl().newBuilder()
             .apply { params.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
-        val b = baseRequest(path, if (status) "GET" else "POST", cfg).url(url)
-        val req = when {
-            status -> b.get()
-            chunk != null -> b.post(
-                okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
-                    .addFormDataPart("media", "blob", chunk.toRequestBody("application/octet-stream".toMediaType()))
-                    .build(),
-            )
-            else -> b.post(ByteArray(0).toRequestBody(null))
-        }.build()
-        val text = execute(req)
+        // Built fresh per attempt (its own transaction id).
+        suspend fun request(): Request {
+            val b = baseRequest(path, if (status) "GET" else "POST", cfg).url(url)
+            return when {
+                status -> b.get()
+                chunk != null -> b.post(
+                    okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+                        .addFormDataPart("media", "blob", chunk.toRequestBody("application/octet-stream".toMediaType()))
+                        .build(),
+                )
+                else -> b.post(ByteArray(0).toRequestBody(null))
+            }.build()
+        }
+        // upload.x.com answers big uploads with Cloudflare 52x now and then. Every step is safe to
+        // repeat (a chunk goes to the same segment index), so those are retried instead of
+        // failing the whole post.
+        val label = "upload " + (params["command"] ?: "") + (params["segment_index"]?.let { " #$it" } ?: "")
+        val text = withTransientRetry(label, retries = UPLOAD_RETRIES) { execute(request()) }
         return if (text.isBlank()) JsonObject(emptyMap()) else json.parseToJsonElement(text).jsonObject
     }
 
@@ -342,9 +374,15 @@ class XApiClient(
 
     private fun checkGraphqlErrors(root: JsonObject) {
         val errors = root["errors"]?.jsonArray ?: return
-        if (root["data"] != null && root["data"] !is JsonNull) return // partial data is fine
+        // Partial data is fine, but X refuses a write (CreateTweet…) with its errors and an empty
+        // `data: {}`: that's a failure, and X's own message is what the person needs to see.
+        val data = root["data"]
+        val hasData = data != null && data !is JsonNull && (data as? JsonObject)?.values?.any { it !is JsonNull && (it as? JsonObject)?.isEmpty() != true } != false
+        if (hasData) return
         val msg = errors.firstOrNull()?.jsonObject?.get("message")?.jsonPrimitive?.content ?: "GraphQL error"
-        throw XApiException(400, msg, root.toString().take(500))
+        val code = errors.firstOrNull()?.jsonObject?.get("code")?.jsonPrimitive?.content
+        // X often ends its message with the code already; add it only when it doesn't.
+        throw XRefusedException(msg + (code?.takeUnless { msg.contains("($it)") }?.let { " ($it)" } ?: ""), root.toString().take(500))
     }
 
     companion object {
@@ -352,6 +390,7 @@ class XApiClient(
         /** Host of the live event stream and its subscriptions. */
         private const val LIVE_BASE = "https://api.x.com"
         private const val MAX_RETRIES = 2
+        private const val UPLOAD_RETRIES = 4
         private val BACKOFF_MS = longArrayOf(500, 1500)
     }
 }

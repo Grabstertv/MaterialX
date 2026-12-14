@@ -96,6 +96,11 @@ class ReportController {
             is FollowListKey -> "https://x.com/${key.handle}/" + when (key.kind) { "Followers" -> "followers"; "Verified" -> "verified_followers"; else -> "following" }
             SelfProfileKey -> ownHandle?.let { "https://x.com/$it" }
             ListsKey -> ownHandle?.let { "https://x.com/$it/lists" }
+            is com.grabsterstudios.materialx.ui.nav.ListKey -> "https://x.com/i/lists/${key.id}"
+            is com.grabsterstudios.materialx.ui.nav.SpaceKey -> "https://x.com/i/spaces/${key.id}"
+            is com.grabsterstudios.materialx.ui.nav.SpacesKey -> "https://x.com/i/spaces"
+            is com.grabsterstudios.materialx.ui.nav.ListMembersKey -> "https://x.com/i/lists/${key.id}/" + if (key.kind == "Followers") "followers" else "members"
+            is com.grabsterstudios.materialx.ui.nav.HiddenRepliesKey -> "https://x.com/i/status/${key.postId}/hidden"
             is WebKey -> key.url
             else -> null
         }

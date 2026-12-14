@@ -2,6 +2,10 @@ package com.grabsterstudios.materialx.network
 
 import java.net.URLDecoder
 import com.grabsterstudios.materialx.model.Community
+import com.grabsterstudios.materialx.model.BookmarkFolder
+import com.grabsterstudios.materialx.model.FeedbackAction
+import com.grabsterstudios.materialx.model.Translation
+import com.grabsterstudios.materialx.model.XList
 import com.grabsterstudios.materialx.model.TextStyleSpan
 import com.grabsterstudios.materialx.model.CommunityRule
 import com.grabsterstudios.materialx.model.LinkCard
@@ -34,7 +38,9 @@ object TimelineParser {
 
     /** Finds `instructions` anywhere under [data] (each endpoint nests it differently). */
     fun parse(data: JsonObject): TimelinePage {
-        val instructions = findInstructions(data) ?: return TimelinePage(emptyList(), null, null)
+        val timeline = findTimeline(data) ?: return TimelinePage(emptyList(), null, null)
+        val instructions = timeline.arr("instructions") ?: return TimelinePage(emptyList(), null, null)
+        val feedback = feedbackActions(timeline)
         val items = ArrayList<TimelineItem>()
         var top: String? = null
         var bottom: String? = null
@@ -63,7 +69,10 @@ object TimelineParser {
                         val ic = content.obj("itemContent") ?: content.obj("content")
                         if (ic?.s("cursorType") == "Bottom") bottom = ic.s("value")
                         else if (ic?.s("cursorType") == "Top") top = ic.s("value")
-                        else ic?.let { parseItem(entryId, it) }?.let(items::add)
+                        else ic?.let { parseItem(entryId, it) }?.let { item ->
+                            val action = notInterested(content, feedback)
+                            items += if (action != null && item is TimelineItem.PostItem) item.copy(post = item.post.copy(notInterested = action)) else item
+                        }
                     }
                 }
             }
@@ -100,8 +109,13 @@ object TimelineParser {
             "TimelineTweet" -> {
                 val post = parsePost(ic.obj("tweet_results")?.obj("result")) ?: return null
                 val social = ic.obj("socialContext")?.s("text")
-                TimelineItem.PostItem(entryId, post.copy(promoted = post.promoted || promoted), social)
+                TimelineItem.PostItem(
+                    entryId,
+                    post.copy(promoted = post.promoted || promoted, hasHiddenReplies = post.hasHiddenReplies || ic.b("hasModeratedReplies")),
+                    social,
+                )
             }
+            "TimelineTwitterList" -> parseList(ic.obj("list"))?.let { TimelineItem.ListItem(entryId, it, moduleKind) }
             "TimelineUser" -> parseUser(ic.obj("user_results")?.obj("result"))?.let {
                 TimelineItem.UserItem(entryId, it, promoted, moduleKind)
             }
@@ -236,6 +250,7 @@ object TimelineParser {
             repostOf = repostOf,
             poll = parsePoll(result.obj("card")),
             card = parseCard(result.obj("card")),
+            spaceId = spaceIdOf(result.obj("card")),
             inReplyToHandle = legacy.s("in_reply_to_screen_name"),
             inReplyToId = legacy.s("in_reply_to_status_id_str"),
             replyLimit = replyLimit(resultIn, legacy, author.handle),
@@ -248,8 +263,76 @@ object TimelineParser {
             isEdited = (result.obj("edit_control")?.arr("edit_tweet_ids")?.size ?: 1) > 1,
             lang = legacy.s("lang"),
             sensitive = legacy.b("possibly_sensitive"),
+            translatable = (result["is_translatable"] as? JsonPrimitive)?.booleanOrNull,
+            translation = result.obj("grok_translated_post_with_availability")?.takeIf { it.b("is_available") }?.obj("data")?.let { d ->
+                d.s("translation")?.takeIf { it.isNotBlank() }?.let {
+                    Translation(it, d.s("source_language") ?: legacy.s("lang"), d.s("localized_source_language"), by = "Grok")
+                }
+            },
         )
     }
+
+    /** X's feedback actions for this timeline (`responseObjects.feedbackActions`), by key. */
+    private fun feedbackActions(timeline: JsonObject): Map<String, FeedbackAction> =
+        timeline.obj("responseObjects")?.arr("feedbackActions").objects().mapNotNull { kv ->
+            val key = kv.s("key") ?: return@mapNotNull null
+            val v = kv.obj("value") ?: return@mapNotNull null
+            key to FeedbackAction(
+                type = v.s("feedbackType") ?: return@mapNotNull null,
+                prompt = v.s("prompt") ?: "",
+                confirmation = v.s("confirmation"),
+                encoded = v.s("encodedFeedbackRequest"),
+                url = v.s("feedbackUrl"),
+                metadata = v.s("feedbackMetadata"),
+                hasUndo = v.b("hasUndoAction"),
+            )
+        }.toMap()
+
+    /** The entry's "Not interested in this post" action, if X offers one. */
+    internal fun notInterested(content: JsonObject, actions: Map<String, FeedbackAction>): FeedbackAction? {
+        val keys = content.obj("feedbackInfo")?.arr("feedbackKeys")?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
+        val offered = keys.mapNotNull { actions[it] }
+        return offered.firstOrNull { it.prompt.contains("not interested", ignoreCase = true) }
+            ?: offered.firstOrNull { it.type in NOT_INTERESTED_TYPES }
+    }
+    private val NOT_INTERESTED_TYPES = setOf("SeeFewer", "DontLike", "NotRelevant")
+
+    /** A List result (`TimelineTwitterList` items, ListByRestId, CreateList…). */
+    fun parseList(result: JsonObject?): XList? {
+        val r = result ?: return null
+        if (r.s("__typename").let { it != null && it != "List" }) return null
+        fun banner(k: String) = r.obj(k)?.obj("media_info")?.s("original_img_url")
+        return XList(
+            id = r.s("id_str") ?: r.s("rest_id") ?: return null,
+            name = r.s("name") ?: return null,
+            description = r.s("description")?.takeIf { it.isNotBlank() },
+            memberCount = r.l("member_count"),
+            subscriberCount = r.l("subscriber_count"),
+            owner = parseUser(r.obj("user_results")?.obj("result")),
+            isPrivate = r.s("mode").equals("Private", ignoreCase = true),
+            bannerUrl = banner("custom_banner_media") ?: banner("default_banner_media"),
+            pinned = r.b("pinning"),
+            following = r.b("following"),
+            isMember = r.b("is_member"),
+            facepile = r.arr("facepile_urls")?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty(),
+        )
+    }
+
+    /** X's pinned timelines (PinnedTimelines): only lists are kept, in X's order. */
+    fun parsePinnedLists(data: JsonObject): List<XList> =
+        data.obj("pinned_timelines")?.arr("pinned_timelines").objects()
+            .filter { it.s("__typename") == "ListPinnedTimeline" }
+            .mapNotNull { parseList(it.obj("list"))?.copy(pinned = true) }
+
+    /** Bookmark folders (BookmarkFoldersSlice). */
+    fun parseBookmarkFolders(data: JsonObject): List<BookmarkFolder> =
+        data.obj("viewer")?.obj("user_results")?.obj("result")?.obj("bookmark_collections_slice")?.arr("items").objects().mapNotNull { f ->
+            BookmarkFolder(
+                id = f.s("id") ?: return@mapNotNull null,
+                name = f.s("name") ?: return@mapNotNull null,
+                thumbnailUrl = f.obj("media")?.obj("media_info")?.s("original_img_url"),
+            )
+        }
 
     /** Replaces t.co links with their display URLs and drops trailing media links. */
     private fun expandText(raw: String, legacy: JsonObject, isNote: Boolean): String {
@@ -362,9 +445,19 @@ object TimelineParser {
         )
     }
 
+    private val SPACE_URL = Regex("""(?:x|twitter)\.com/i/spaces/(\w+)""")
+
+    /** The Space a card shares (`…:audiospace`, binding `id`), or a card linking to one (D72). */
+    internal fun spaceIdOf(card: JsonObject?): String? {
+        val name = card?.obj("legacy")?.s("name") ?: return null
+        val bv = bindingValues(card)
+        if (name.endsWith("audiospace")) return bv["id"]?.s("string_value") ?: bv["card_url"]?.s("string_value")?.let { SPACE_URL.find(it)?.groupValues?.get(1) }
+        return bv["card_url"]?.s("string_value")?.let { SPACE_URL.find(it)?.groupValues?.get(1) }
+    }
+
     private fun parseCard(card: JsonObject?): LinkCard? {
         val name = card?.obj("legacy")?.s("name") ?: return null
-        if (name.startsWith("poll")) return null
+        if (name.startsWith("poll") || name.endsWith("audiospace")) return null
         val bv = bindingValues(card)
         val image = listOf("summary_photo_image_large", "photo_image_full_size_large", "thumbnail_image_large", "summary_photo_image")
             .firstNotNullOfOrNull { bv[it]?.obj("image_value")?.s("url") }
@@ -404,10 +497,11 @@ object TimelineParser {
         )
     }
 
-    private fun findInstructions(el: JsonElement?, depth: Int = 0): JsonArray? {
+    /** The object holding `instructions` (and `responseObjects`), wherever the endpoint nests it. */
+    private fun findTimeline(el: JsonElement?, depth: Int = 0): JsonObject? {
         if (el !is JsonObject || depth > 8) return null
-        (el["instructions"] as? JsonArray)?.let { return it }
-        for (v in el.values) findInstructions(v, depth + 1)?.let { return it }
+        if (el["instructions"] is JsonArray) return el
+        for (v in el.values) findTimeline(v, depth + 1)?.let { return it }
         return null
     }
 

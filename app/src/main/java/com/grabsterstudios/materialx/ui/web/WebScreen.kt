@@ -3,6 +3,8 @@ package com.grabsterstudios.materialx.ui.web
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.key
 import androidx.compose.ui.graphics.toArgb
+import com.grabsterstudios.materialx.model.XLink
+import com.grabsterstudios.materialx.model.XLinks
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.view.ViewGroup
@@ -81,6 +83,7 @@ private val RESERVED = setOf(
 fun nativeRouteFor(url: String): NavKey? {
     STATUS_URL.find(url)?.let { return PostKey(it.groupValues[1]) }
     COMMUNITY_URL.find(url)?.let { return CommunityKey(it.groupValues[1]) }
+    (XLinks.parse(url) as? XLink.SpaceLink)?.let { return com.grabsterstudios.materialx.ui.nav.SpaceKey(it.id) }
     PROFILE_URL.find(url)?.let { m -> val h = m.groupValues[1]; if (h.lowercase() !in RESERVED) return ProfileKey(h) }
     return null
 }
@@ -206,6 +209,13 @@ object WebChromeBridge {
     fun dialog(open: Boolean) { main.post { dialogOpen.value = open } }
 }
 
+/** The colour roles [XPalette] maps X's palette onto. */
+private fun androidx.compose.material3.ColorScheme.paletteRoles() = XPalette.Roles(
+    surface = surface.toArgb(), surfaceContainerLow = surfaceContainerLow.toArgb(), surfaceContainer = surfaceContainer.toArgb(),
+    surfaceContainerHigh = surfaceContainerHigh.toArgb(), onSurface = onSurface.toArgb(), onSurfaceVariant = onSurfaceVariant.toArgb(),
+    outlineVariant = outlineVariant.toArgb(), primary = primary.toArgb(), primaryContainer = primaryContainer.toArgb(),
+)
+
 /** Reads the page's background so the status-bar area and our bar can match it. */
 private const val BG_SCRIPT = "getComputedStyle(document.body).backgroundColor"
 
@@ -233,10 +243,18 @@ fun WebScreen(key: WebKey) {
     var pageBg by remember { mutableStateOf<Color?>(null) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     val scheme = MaterialTheme.colorScheme
-    val css = remember(key.root, scheme) {
+    val chatKey = key.url.contains("/i/chat") || key.url.contains("/messages")
+    val css = remember(key.root, scheme, chatKey) {
         val (shadow, page) = xchatThemeCss(scheme).split(SHADOW_MARK)
-        (chromeCss(key.root) + page) to (shadow + XCHAT_LAYOUT_CSS)
+        // Every other page (Grok, Premium, X settings…) takes the app's colours too (D73): X's
+        // design tokens on the page itself, and its fixed palette rewritten by [XPalette].
+        val tokens = if (chatKey) "" else shadow.replace(":host,[data-theme]", ":root,:root[data-theme],[data-theme]")
+        (chromeCss(key.root) + page + tokens) to (shadow + XCHAT_LAYOUT_CSS)
     }
+    val palette = remember(scheme, dark, chatKey) {
+        if (chatKey) "" else XPalette.script(XPalette.json(XPalette.entries(scheme.paletteRoles(), dark)))
+    }
+    val pageScript = remember(css, palette, key.root) { styleScript(css.first, key.root, css.second) + "\n" + palette }
 
     // Back walks the page's own history, but only what the person did there: entries x.com adds
     // while a page loads (a redirect, a modal pushed over Home) count as the page itself, so back
@@ -244,7 +262,7 @@ fun WebScreen(key: WebKey) {
     val touched = remember { booleanArrayOf(false) }
     fun backable(v: WebView): Boolean = v.copyBackForwardList().currentIndex > (WebViewCache.settledIndex[v] ?: 0)
     BackHandler(canGoBack) { webView?.goBack() }
-    val cacheKey = remember(key.url, css, dark) { "${key.url}|${css.hashCode()}|$dark" }
+    val cacheKey = remember(key.url, pageScript, dark) { "${key.url}|${pageScript.hashCode()}|$dark" }
 
     val surface = MaterialTheme.colorScheme.surface
     val isChat = key.url.contains("/i/chat") || key.url.contains("/messages")
@@ -313,7 +331,7 @@ fun WebScreen(key: WebKey) {
                         settings.userAgentString = WebConfigDiscovery.USER_AGENT
                         if (fullHeightChat) addJavascriptInterface(WebChromeBridge, "MXChrome")
                         @android.annotation.SuppressLint("RequiresFeature") // docStart is that check
-                        if (docStart) WebViewCompat.addDocumentStartJavaScript(this, styleScript(css.first, key.root, css.second), setOf("https://x.com", "https://twitter.com"))
+                        if (docStart) WebViewCompat.addDocumentStartJavaScript(this, pageScript, setOf("https://x.com", "https://twitter.com"))
                     }
                     (view.context as? MutableContextWrapper)?.baseContext = ctx
                     (view.parent as? ViewGroup)?.removeView(view)
@@ -363,10 +381,10 @@ fun WebScreen(key: WebKey) {
                                 return false
                             }
                             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-                                if (!docStart) view.evaluateJavascript(styleScript(css.first, key.root, css.second), null)
+                                if (!docStart) view.evaluateJavascript(pageScript, null)
                             }
                             override fun onPageCommitVisible(view: WebView, url: String?) {
-                                if (!docStart) view.evaluateJavascript(styleScript(css.first, key.root, css.second), null)
+                                if (!docStart) view.evaluateJavascript(pageScript, null)
                                 view.evaluateJavascript(BG_SCRIPT) { pageBg = parseCssColor(it) ?: pageBg }
                             }
                             override fun onPageFinished(view: WebView, url: String?) {

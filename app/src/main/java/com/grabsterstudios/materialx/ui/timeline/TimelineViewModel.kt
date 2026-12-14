@@ -35,6 +35,8 @@ class TimelineViewModel(
         val refreshing: Boolean = false,
         val appending: Boolean = false,
         val error: String? = null,
+        /** The last load failed because X couldn't be reached (no connection). */
+        val unreachable: Boolean = false,
         val endReached: Boolean = false,
         val blocked: Int = 0,
         /** Bumped each time a refresh replaces existing items: lists jump back to the top. */
@@ -120,7 +122,7 @@ class TimelineViewModel(
                     val fresh = page.items.filter { it !is TimelineItem.Unsupported && seen.add(it.key) }
                     s.copy(
                         items = base + fresh,
-                        initialLoading = false, refreshing = false, appending = false, error = null,
+                        initialLoading = false, refreshing = false, appending = false, error = null, unreachable = false,
                         endReached = stalled || (fresh.isEmpty() && !refresh) || newCursor == null,
                         blocked = (if (refresh) 0 else s.blocked) + page.blockedCount,
                         generation = if (refresh && s.items.isNotEmpty()) s.generation + 1 else s.generation,
@@ -130,7 +132,7 @@ class TimelineViewModel(
             }.onFailure { e ->
                 if (e is CancellationException) throw e
                 _state.update {
-                    it.copy(initialLoading = false, refreshing = false, appending = false, error = e.userMessage())
+                    it.copy(initialLoading = false, refreshing = false, appending = false, error = e.userMessage(), unreachable = e is IOException)
                 }
             }
         }

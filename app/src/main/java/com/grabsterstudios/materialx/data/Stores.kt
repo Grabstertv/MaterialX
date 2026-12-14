@@ -137,6 +137,12 @@ class AccountStore(context: Context, private val crypto: CryptoBox = CryptoBox()
         }
     }
 
+    /** Forgets account [id] (sign out); if it was the active one, the first one left takes over. */
+    suspend fun remove(id: String) = mutate { st ->
+        val rest = st.accounts.filterNot { it.id == id }
+        AccountsState(rest, if (st.active?.id == id) rest.firstOrNull()?.id else st.activeId)
+    }
+
     /** Caches the switcher's name/handle/avatar for [id]. */
     suspend fun updateProfile(id: String, name: String, handle: String, avatarUrl: String?) = mutate { st ->
         st.copy(accounts = st.accounts.map { if (it.id == id) it.copy(name = name, handle = handle, avatarUrl = avatarUrl) else it })

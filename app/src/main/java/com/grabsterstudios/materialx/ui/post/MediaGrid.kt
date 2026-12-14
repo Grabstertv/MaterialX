@@ -29,7 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
-import androidx.compose.material3.carousel.rememberCarouselState
+import androidx.compose.material3.carousel.CarouselState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -169,7 +169,10 @@ fun MediaGrid(media: List<Media>, sensitive: Boolean, modifier: Modifier = Modif
 /** Two items: the M3 hero, one large item with a narrow glimpse of the other. */
 @Composable
 private fun HeroCarousel(media: List<Media>, corner: Dp, fit: Boolean, modifier: Modifier) {
-    val state = rememberCarouselState { media.size }
+    val key = media.first().url
+    // Starts on the item this post's carousel showed last, anywhere (the card and its page, D69).
+    val state = remember(key) { CarouselState(currentItem = MediaPositions.of(key, media.size)) { media.size } }
+    LaunchedEffect(state, key) { snapshotFlow { state.currentItem }.collect { MediaPositions.byKey[key] = it } }
     val viewer = LocalMediaViewer.current
     // While the viewer is up, keep the item it shows in focus, so closing lands on it.
     LaunchedEffect(viewer, media) {
@@ -200,7 +203,10 @@ private fun HeroCarousel(media: List<Media>, corner: Dp, fit: Boolean, modifier:
 @Composable
 private fun SymmetricCarousel(media: List<Media>, corner: Dp, fit: Boolean, modifier: Modifier) {
     val n = media.size
-    val pager = rememberPagerState { n }
+    val key = media.first().url
+    // Starts on the page this post's carousel showed last, anywhere (the card and its page, D69).
+    val pager = remember(key) { PagerState(currentPage = MediaPositions.of(key, n)) { n } }
+    LaunchedEffect(pager, key) { snapshotFlow { pager.settledPage }.collect { MediaPositions.byKey[key] = it } }
     val viewer = LocalMediaViewer.current
     val scope = rememberCoroutineScope()
     val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
@@ -229,6 +235,15 @@ private fun SymmetricCarousel(media: List<Media>, corner: Dp, fit: Boolean, modi
             onClick = if (front) null else ({ scope.launch { pager.animateScrollToPage(page, animationSpec = spatial) } }),
         )
     }
+}
+
+/**
+ * Which item each post's carousel is on, by its first media URL: a card and its page share it, so
+ * the picture you swiped to is the one that grows into the page and shrinks back into the card.
+ */
+internal object MediaPositions {
+    val byKey = androidx.compose.runtime.mutableStateMapOf<String, Int>()
+    fun of(key: String, count: Int): Int = (byKey[key] ?: 0).coerceIn(0, (count - 1).coerceAtLeast(0))
 }
 
 /** The part of a carousel page that's on screen, in the page's own coordinates. */

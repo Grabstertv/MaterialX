@@ -42,6 +42,7 @@ class TimelineFilter(private val settings: FilterSettings) {
                 is TimelineItem.Unsupported -> !settings.blockUnsupportedInserts
                 is TimelineItem.Notification -> true
                 is TimelineItem.CommunityItem -> true
+                is TimelineItem.ListItem -> true
             } && !(settings.blockPromotedPosts && isPromotedEntry(item.key))
             if (keep) item else { blocked++; null }
         }

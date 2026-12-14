@@ -68,6 +68,11 @@ enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: Image
 @Serializable data object NavBarSettingsKey : NavKey
 @Serializable data object FeedSettingsKey : NavKey
 @Serializable data object ComposerSettingsKey : NavKey
+@Serializable data object AccountsKey : NavKey
+/** A Space (D72). */
+@Serializable data class SpaceKey(val id: String) : NavKey
+/** Live Spaces from people you follow, and search. */
+@Serializable data object SpacesKey : NavKey
 /** The signed-in user's own profile (resolved to their handle once the viewer loads). */
 @Serializable data object SelfProfileKey : NavKey
 @Serializable data object ListsKey : NavKey
@@ -76,3 +81,10 @@ enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: Image
 
 /** A themed WebView fallback for surfaces that aren't native yet (D1, D7). */
 @Serializable data class WebKey(val url: String, val title: String, val root: Boolean = false) : NavKey
+
+/** One X List: its posts, with members and followers a tap away. */
+@Serializable data class ListKey(val id: String) : NavKey
+/** A list's people. [kind]: a ListPeople name (Members, Followers). */
+@Serializable data class ListMembersKey(val id: String, val kind: String) : NavKey
+/** Replies the author of [postId] hid. */
+@Serializable data class HiddenRepliesKey(val postId: String) : NavKey

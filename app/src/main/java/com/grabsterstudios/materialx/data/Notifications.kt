@@ -44,6 +44,13 @@ object XNotifications {
         Other("other", "Other notifications"),
     }
 
+    /** Takes down the X notifications on screen (the account they belong to signed out). */
+    fun clearShown(context: Context) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val ids = Channel.entries.mapTo(HashSet()) { it.id }
+        runCatching { nm.activeNotifications.filter { it.notification.channelId in ids }.forEach { nm.cancel(it.tag, it.id) } }
+    }
+
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         Channel.entries.forEach { c ->
