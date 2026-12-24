@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.grabsterstudios.materialx.adblock.FilterScope
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.network.XRepository.FollowKind
 import com.grabsterstudios.materialx.ui.nav.LocalBottomInset
@@ -73,7 +74,7 @@ fun FollowListScreen(userId: String, handle: String, initial: FollowKind) {
             HorizontalPager(pager, Modifier.fillMaxSize(), key = { kinds[it].name }) { page ->
                 val k = kinds[page]
                 // Each list keeps its own pages and scroll position.
-                val vm = rememberTimeline("follow:$userId:${k.name}") { cursor -> repo.followList(k, userId, cursor) }
+                val vm = rememberTimeline("follow:$userId:${k.name}", scope = FilterScope.AdsOnly) { cursor -> repo.followList(k, userId, cursor) }
                 TimelineList(
                     vm, rememberLazyListState(),
                     contentPadding = PaddingValues(bottom = LocalBottomInset.current),

@@ -64,6 +64,7 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.outlined.SentimentDissatisfied
+import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material.icons.outlined.OfflinePin
 import androidx.compose.material.icons.outlined.CloudOff
@@ -300,6 +301,7 @@ fun PostMenu(post: Post) {
     var open by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<Confirm?>(null) }
     var replySheet by remember { mutableStateOf(false) }
+    var filterSheet by remember { mutableStateOf(false) }
     val author = (post.repostOf ?: post).author
     val mine = LocalAppContainer.current.viewer.collectAsStateWithLifecycle().value?.id == author.id
     val clipboard = LocalClipboard.current
@@ -399,6 +401,10 @@ fun PostMenu(post: Post) {
                 )
             } else {
                 DropdownMenuItem(
+                    text = { Text("Filter…") }, leadingIcon = { Icon(Icons.Outlined.FilterAlt, null) },
+                    onClick = { open = false; filterSheet = true },
+                )
+                DropdownMenuItem(
                     text = { Text("Mute @${author.handle}") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.VolumeOff, null) },
                     onClick = { open = false; moderate("Muted", "mute") { container.repo.setMuted(author, it) } },
                 )
@@ -425,6 +431,10 @@ fun PostMenu(post: Post) {
                 )
             }
         }
+    }
+    if (filterSheet) {
+        val suggestions = remember(post.id) { com.grabsterstudios.materialx.ui.filters.filterSuggestions(post) }
+        com.grabsterstudios.materialx.ui.filters.RuleEditorSheet(null, suggestions = suggestions) { filterSheet = false }
     }
     if (replySheet) {
         val target = post.repostOf ?: post

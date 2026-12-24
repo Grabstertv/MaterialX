@@ -71,6 +71,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.grabsterstudios.materialx.adblock.FilterScope
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.model.BookmarkFolder
 import com.grabsterstudios.materialx.model.Post
@@ -112,19 +113,19 @@ fun BookmarksScreen() {
     // Posts kept on the phone (D70): their own chip, and the fallback when X can't be reached.
     val kept by container.offline.kept.collectAsStateWithLifecycle()
     var offlineOn by rememberSaveable { mutableStateOf(false) }
-    val all = rememberTimeline("bookmarks") { cursor -> repo.bookmarks(cursor) }
+    val all = rememberTimeline("bookmarks", scope = FilterScope.AdsOnly) { cursor -> repo.bookmarks(cursor) }
     val allState by all.state.collectAsStateWithLifecycle()
     val autoOffline = allState.unreachable && allState.items.isEmpty() && kept.isNotEmpty() && folder == null
     val showOffline = (offlineOn || autoOffline) && kept.isNotEmpty()
-    val offline = rememberTimeline("bookmarks-offline") { c -> container.offline.page(c) }
+    val offline = rememberTimeline("bookmarks-offline", scope = FilterScope.AdsOnly) { c -> container.offline.page(c) }
     var keptBefore by remember { mutableStateOf(kept) }
     LaunchedEffect(kept) { if (kept != keptBefore) { keptBefore = kept; offline.refresh() } }
     val vm = when {
         submitted.isNotBlank() && showOffline ->
-            rememberTimeline("bookmarks-offline-search-$submitted") { c -> container.offline.search(submitted, c) }
-        submitted.isNotBlank() -> rememberTimeline("bookmarks-search-$submitted") { c -> repo.searchBookmarks(submitted, c) }
+            rememberTimeline("bookmarks-offline-search-$submitted", scope = FilterScope.AdsOnly) { c -> container.offline.search(submitted, c) }
+        submitted.isNotBlank() -> rememberTimeline("bookmarks-search-$submitted", scope = FilterScope.AdsOnly) { c -> repo.searchBookmarks(submitted, c) }
         showOffline -> offline
-        folder != null -> rememberTimeline("bookmarks-folder-${folder.id}") { c -> repo.bookmarkFolder(folder.id, c) }
+        folder != null -> rememberTimeline("bookmarks-folder-${folder.id}", scope = FilterScope.AdsOnly) { c -> repo.bookmarkFolder(folder.id, c) }
         else -> all
     }
     val focus = remember { FocusRequester() }

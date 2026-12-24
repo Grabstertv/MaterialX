@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.web
 
+import androidx.core.net.toUri
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.key
 import androidx.compose.ui.graphics.toArgb
@@ -216,6 +217,13 @@ private fun androidx.compose.material3.ColorScheme.paletteRoles() = XPalette.Rol
     outlineVariant = outlineVariant.toArgb(), primary = primary.toArgb(), primaryContainer = primaryContainer.toArgb(),
 )
 
+/** Hides what the blocklists name, one rule each (a selector the browser doesn't know spoils only itself). */
+private fun hideScript(selectors: List<String>): String {
+    val css = selectors.joinToString("\n") { "$it{display:none!important}" }
+    return "(function(){if(document.getElementById('mx-hide'))return;var s=document.createElement('style');s.id='mx-hide';" +
+        "s.textContent=${org.json.JSONObject.quote(css)};(document.head||document.documentElement).appendChild(s);})()"
+}
+
 /** Reads the page's background so the status-bar area and our bar can match it. */
 private const val BG_SCRIPT = "getComputedStyle(document.body).backgroundColor"
 
@@ -255,6 +263,15 @@ fun WebScreen(key: WebKey) {
         if (chatKey) "" else XPalette.script(XPalette.json(XPalette.entries(scheme.paletteRoles(), dark)))
     }
     val pageScript = remember(css, palette, key.root) { styleScript(css.first, key.root, css.second) + "\n" + palette }
+
+    // Your blocklists (D77): loading starts with the page; what they hide on X's pages is added once known.
+    val pageHost = remember { arrayOf(key.url.toUri().host ?: "x.com") }
+    var hideJs by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(webView) {
+        val view = webView ?: return@LaunchedEffect
+        hideJs = container.filters.hideSelectors().takeIf { it.isNotEmpty() }?.let(::hideScript)
+        hideJs?.let { view.evaluateJavascript(it, null) }
+    }
 
     // Back walks the page's own history, but only what the person did there: entries x.com adds
     // while a page loads (a redirect, a modal pushed over Home) count as the page itself, so back
@@ -367,8 +384,12 @@ fun WebScreen(key: WebKey) {
                             // Tracker blocking (on by default): X's telemetry and ad beacons get an
                             // empty 204 instead of reaching the network.
                             override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse? {
-                                if (!container.privacy.value.blockTrackers) return null
-                                if (!TrackerBlocklist.isTracker(req.url.toString())) return null
+                                val url = req.url.toString()
+                                val blocked = (container.privacy.value.blockTrackers && TrackerBlocklist.isTracker(url)) ||
+                                    // Your blocklists (D77): anything the page asks for, never the page itself.
+                                    (!req.isForMainFrame && req.url.scheme == "https" && container.filters.blocksWeb(url, pageHost[0], req.requestHeaders["Accept"]))
+                                if (!blocked) return null
+                                container.filters.stats.webBlocked()
                                 return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
                             }
                             override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
@@ -381,15 +402,18 @@ fun WebScreen(key: WebKey) {
                                 return false
                             }
                             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                                url?.toUri()?.host?.let { pageHost[0] = it }
                                 if (!docStart) view.evaluateJavascript(pageScript, null)
                             }
                             override fun onPageCommitVisible(view: WebView, url: String?) {
                                 if (!docStart) view.evaluateJavascript(pageScript, null)
                                 view.evaluateJavascript(BG_SCRIPT) { pageBg = parseCssColor(it) ?: pageBg }
+                                hideJs?.let { view.evaluateJavascript(it, null) }
                             }
                             override fun onPageFinished(view: WebView, url: String?) {
                                 view.evaluateJavascript(BG_SCRIPT) { pageBg = parseCssColor(it) ?: pageBg }
                                 if (fullHeightChat) view.evaluateJavascript(insetJs, null)
+                                hideJs?.let { view.evaluateJavascript(it, null) }
                             }
                             // X is a single-page app: in-page link taps change history without a
                             // navigation, so posts and profiles are caught here and opened natively.

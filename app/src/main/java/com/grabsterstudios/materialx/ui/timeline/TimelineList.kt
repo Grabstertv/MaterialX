@@ -57,7 +57,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.model.Post
+import com.grabsterstudios.materialx.adblock.FilterRule
 import com.grabsterstudios.materialx.model.TimelineItem
+import com.grabsterstudios.materialx.ui.filters.Collapsible
 import com.grabsterstudios.materialx.model.User
 import com.grabsterstudios.materialx.ui.nav.LocalNavigator
 import com.grabsterstudios.materialx.ui.nav.PostKey
@@ -229,7 +231,7 @@ fun TimelineList(
                 // No fade-out: during a refresh the outgoing items would linger semi-transparent
                 // underneath the incoming ones ("content under content").
                 Box(Modifier.animateItem(fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(), fadeOutSpec = null)) {
-                    TimelineRow(item, isAncestor = i < focalIndex, firstAncestor = i == 0, isFocal = i == focalIndex, hasAncestors = focalIndex > 0, focalContent = focalContent)
+                    TimelineRow(item, isAncestor = i < focalIndex, firstAncestor = i == 0, isFocal = i == focalIndex, hasAncestors = focalIndex > 0, focalContent = focalContent, collapsed = s.collapsed)
                 }
             }
             if (s.items.isNotEmpty()) {
@@ -256,7 +258,18 @@ fun TimelineList(
 private fun TimelineRow(
     item: TimelineItem, isAncestor: Boolean, firstAncestor: Boolean, isFocal: Boolean, hasAncestors: Boolean,
     focalContent: (@Composable (Post, CardPosition) -> Unit)?,
+    collapsed: Map<String, FilterRule> = emptyMap(),
 ) {
+    // One of your filters collapsed it (D76): a slim row until you ask to see it.
+    val hidden = if (collapsed.isEmpty()) null else when (item) {
+        is TimelineItem.PostItem -> item.post
+        is TimelineItem.Thread -> item.posts.firstOrNull { it.id in collapsed }
+        else -> null
+    }?.takeIf { it.id in collapsed }
+    if (hidden != null) {
+        Collapsible(hidden, collapsed[hidden.id]) { TimelineRow(item, isAncestor, firstAncestor, isFocal, hasAncestors, focalContent) }
+        return
+    }
     val dismissals = LocalAppContainer.current.dismissals
     val dismissed = dismissals.notInterested.collectAsStateWithLifecycle().value
     when (item) {

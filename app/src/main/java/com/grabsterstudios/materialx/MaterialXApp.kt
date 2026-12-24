@@ -164,6 +164,9 @@ class AppContainer(private val app: Application) {
     val embedHost: StateFlow<String> =
         settings.embedHost.stateIn(appScope, SharingStarted.Eagerly, EmbedLinks.DEFAULT_HOST)
 
+    /** Your own filters, what they blocked, and the web blocklists (D76, D77). */
+    val filters = com.grabsterstudios.materialx.data.filters.Filters(app, settings, http, appScope, onWebListsChanged = { WebViewCache.clear() })
+
     /** Zero Slop settings, kept hot for list rendering. */
     val zeroSlopSettings: StateFlow<ZeroSlopSettings> =
         settings.zeroSlop.stateIn(appScope, SharingStarted.Eagerly, ZeroSlopSettings())
@@ -332,6 +335,7 @@ class MaterialXApp : Application(), SingletonImageLoader.Factory {
     /** Gives memory back when Android asks: decoded images first (they reload from disk cache). */
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) container.filters.trim()
         @Suppress("DEPRECATION")
         when {
             level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> SingletonImageLoader.get(this).memoryCache?.clear()

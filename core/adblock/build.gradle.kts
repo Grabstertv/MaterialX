@@ -10,5 +10,6 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 dependencies {
     api(project(":core:model"))
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.re2j)
     testImplementation(libs.junit)
 }

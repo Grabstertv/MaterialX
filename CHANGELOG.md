@@ -2,6 +2,27 @@
 
 User-facing changes only. Newest first.
 
+## 0.12.0 (2026-12-24)
+
+### What's new
+- Your own filters: hide or collapse posts by word, account, website or pattern. A collapsed post leaves a small row that says why, with a Show button.
+- Filters can end by themselves after 24 hours, 7 days or 30 days. Handy for spoilers.
+- "Filter…" in a post's menu makes a filter from its author, link or hashtags.
+- Blocklists for web pages such as Grok and Premium: turn on EasyList or EasyPrivacy, or add your own list. They update by themselves.
+- See how much was blocked, in total and by each filter.
+- Export your filters to a file and import them on another phone.
+
+### What's changed
+- Filters work in your feeds, search, notifications and replies. Profiles you open, your bookmarks and a post you tap always show.
+- A new filter works at once on posts already on screen.
+
+### What's fixed
+- Muted words now match whole words only. Muting "cat" no longer hides posts about "education".
+- Posts that quote a muted account or a muted word are now hidden too.
+- Muted websites now match real web addresses only. Muting x.co no longer hides posts that mention x.com.
+- Feeds no longer stop early when everything on a page was filtered out.
+- Grok, Chat and other web pages no longer stay signed out after you close the app while adding an account.
+
 ## 0.11.0 (2026-12-14)
 
 ### What's new

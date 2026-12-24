@@ -33,6 +33,7 @@ import com.grabsterstudios.materialx.ui.shell.AppShell
 import com.grabsterstudios.materialx.ui.media.MediaWindow
 import androidx.compose.runtime.CompositionLocalProvider
 import com.grabsterstudios.materialx.ui.login.LoginScreen
+import com.grabsterstudios.materialx.ui.login.restoreWebCookies
 import com.grabsterstudios.materialx.ui.login.syncWebCookies
 import androidx.compose.runtime.key
 import kotlinx.coroutines.launch
@@ -160,7 +161,9 @@ private fun AppRoot(container: AppContainer) {
     val accounts by container.accounts.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
-        if (root == Root.Loading) root = if (container.api.session()?.isValid == true) Root.Main else Root.Login
+        val session = container.api.session()?.takeIf { it.isValid }
+        if (session != null && root != Root.AddAccount) restoreWebCookies(session)
+        if (root == Root.Loading) root = if (session != null) Root.Main else Root.Login
     }
 
     // The last account signed out (from the drawer, Accounts, or an expired session): log in again.

@@ -25,7 +25,7 @@ android {
         targetSdk = 37
         // CI passes the tag: -PversionName=0.1.0 -PversionCode=<run number>.
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
-        versionName = (project.findProperty("versionName") as String?) ?: "0.11.0"
+        versionName = (project.findProperty("versionName") as String?) ?: "0.12.0"
         // Phones only (D67): ML Kit's translator brings ~16 MB of native code per CPU type, and
         // x86 is only emulators and Chromebooks.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }

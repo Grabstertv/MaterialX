@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.grabsterstudios.materialx.adblock.FilterScope
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.designsystem.ContentTabs
 import com.grabsterstudios.materialx.model.Post
@@ -62,7 +63,7 @@ fun EngagementSheet(post: Post, initial: EngagementTab, own: Boolean, onDismiss:
             )
             HorizontalPager(pager, Modifier.fillMaxSize(), key = { tabs[it].name }) { page ->
                 val tab = tabs[page]
-                val vm = rememberTimeline("engagement-${post.id}-${tab.name}") { c ->
+                val vm = rememberTimeline("engagement-${post.id}-${tab.name}", scope = FilterScope.AdsOnly) { c ->
                     when (tab) {
                         EngagementTab.Quotes -> repo.quotes(post.id, c)
                         EngagementTab.Reposts -> repo.engagement(Engagement.Reposts, post.id, c)
@@ -89,7 +90,7 @@ fun EngagementSheet(post: Post, initial: EngagementTab, own: Boolean, onDismiss:
 fun HiddenRepliesScreen(postId: String) {
     val nav = LocalNavigator.current
     val repo = LocalAppContainer.current.repo
-    val vm = rememberTimeline("hidden-replies-$postId") { c -> repo.hiddenReplies(postId, c) }
+    val vm = rememberTimeline("hidden-replies-$postId", scope = FilterScope.AdsOnly) { c -> repo.hiddenReplies(postId, c) }
     Scaffold(
         topBar = {
             TopAppBar(

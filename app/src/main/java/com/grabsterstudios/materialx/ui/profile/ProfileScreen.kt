@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.grabsterstudios.materialx.adblock.FilterScope
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.model.User
 import com.grabsterstudios.materialx.ui.common.RichText
@@ -139,7 +140,7 @@ private fun ProfileContent(user: User, isRoot: Boolean) {
     val nav = LocalNavigator.current
     val scope = rememberCoroutineScope()
     var tab by rememberSaveable { mutableStateOf(ProfileTab.Posts) }
-    val vm = rememberTimeline("profile-${user.id}-${tab.name}") { cursor ->
+    val vm = rememberTimeline("profile-${user.id}-${tab.name}", scope = FilterScope.AdsOnly) { cursor ->
         when (tab) {
             ProfileTab.Posts -> repo.userPosts(user.id, cursor)
             ProfileTab.Replies -> repo.userReplies(user.id, cursor)

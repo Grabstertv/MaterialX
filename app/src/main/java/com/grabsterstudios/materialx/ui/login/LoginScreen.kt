@@ -168,6 +168,15 @@ fun syncWebCookies(session: XSession) {
     }
 }
 
+/**
+ * Signs the web pages back in when the WebView lost its login: "Add account" empties the jar, and
+ * only its Cancel button filled it again, so closing the app there left them signed out.
+ */
+fun restoreWebCookies(session: XSession) {
+    val jar = CookieManager.getInstance().getCookie("https://x.com")
+    if (jar == null || XSession(jar).authToken.isNullOrEmpty()) syncWebCookies(session)
+}
+
 /** Logging out clears the WebView's cookies too, so the next login starts clean. */
 fun clearWebCookies() {
     CookieManager.getInstance().removeAllCookies(null)

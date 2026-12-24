@@ -57,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.grabsterstudios.materialx.adblock.FilterScope
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.designsystem.ContentTabs
 import com.grabsterstudios.materialx.model.TimelineItem
@@ -119,7 +120,7 @@ fun ListMembersScreen(id: String, initial: ListPeople) {
             ContentTabs(kinds, kinds[pager.targetPage], { k -> scope.launch { pager.animateScrollToPage(k.ordinal) } }, { it.name }, pager = pager)
             HorizontalPager(pager, Modifier.fillMaxSize(), key = { kinds[it].name }) { page ->
                 val k = kinds[page]
-                val vm = rememberTimeline("list-people:$id:${k.name}") { c -> container.repo.listPeople(k, id, c) }
+                val vm = rememberTimeline("list-people:$id:${k.name}", scope = FilterScope.AdsOnly) { c -> container.repo.listPeople(k, id, c) }
                 if (k == ListPeople.Members) LaunchedEffect(added) { if (added > 0) vm.refresh() }
                 val trailing: (@Composable (User) -> Unit)? = if (own && k == ListPeople.Members) { u ->
                     val member = membership[u.id] ?: true

@@ -20,7 +20,7 @@ See [`CHANGELOG.md`](CHANGELOG.md) for what's new.
 - **Made for foldables:** on a wide screen the list and the post you open sit side by side, and the divider can be dragged. On the cover screen, a regular bottom navigation bar.
 - **Timelines, threads, profiles, search, notifications and communities,** all native. Post, reply, quote and write whole threads with photos, video (or straight from the camera), alt text and, for Premium, bold and italic.
 - **Privacy:** tracking parameters are stripped from links you copy or open, and X's telemetry is blocked in web pages.
-- **Ad blocking:** promoted posts, muted words and accounts are filtered out.
+- **Ad blocking and filters:** promoted posts are removed; hide or collapse posts by word, account, website or pattern, and add blocklists for web pages.
 - **Zero Slop (optional):** labels from the [Zero Slop](https://github.com/woodrock/zero-slop) community registry flag slop factories, AI-heavy accounts and AI-generated posts and images. Blur or hide them, vote on labels, and report slop yourself. Bait phrases can also be underlined, on the phone.
 - **Chat and Grok** run X's own web clients, themed to match the app (chat stays end-to-end encrypted by X).
 - **Several accounts,** with system notifications for mentions, replies, likes and follows.
@@ -163,9 +163,9 @@ For new posts, replies, quotes and threads:
 <details>
 <summary><b>0.12.0: your own filters</b></summary>
 
-- [ ] Your own rules: words, patterns, accounts or websites, hidden or collapsed
-- [ ] Ad and tracker blocklists for web pages, with your own list links and auto-update
-- [ ] Import and export, and a count of what was blocked
+- [x] Your own rules: words, patterns, accounts or websites, hidden or collapsed
+- [x] Ad and tracker blocklists for web pages, with your own list links and auto-update
+- [x] Import and export, and a count of what was blocked
 
 </details>
 

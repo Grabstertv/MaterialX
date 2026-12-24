@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.grabsterstudios.materialx.LocalAppContainer
+import com.grabsterstudios.materialx.adblock.FilterScope
 import com.grabsterstudios.materialx.model.TimelinePage
 
 /**
@@ -18,10 +19,14 @@ val LocalRootViewModelOwner = compositionLocalOf<ViewModelStoreOwner?> { null }
 fun rememberTimeline(
     key: String,
     root: Boolean = false,
+    /** Whether the user's own filters apply here (ads are removed everywhere). */
+    scope: FilterScope = FilterScope.Feed,
+    /** The post this timeline is about: never filtered. */
+    focalId: String? = null,
     loader: suspend (cursor: String?) -> TimelinePage,
 ): TimelineViewModel {
     val container = LocalAppContainer.current
     val owner = (if (root) LocalRootViewModelOwner.current else null)
         ?: checkNotNull(LocalViewModelStoreOwner.current) { "No ViewModelStoreOwner" }
-    return viewModel(viewModelStoreOwner = owner, key = key) { TimelineViewModel(loader, container.settings.filters) }
+    return viewModel(viewModelStoreOwner = owner, key = key) { TimelineViewModel(loader, container.settings.filters, scope, focalId, container.filters.stats::add) }
 }

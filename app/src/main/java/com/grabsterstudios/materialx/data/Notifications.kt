@@ -186,6 +186,8 @@ class NotificationWorker(context: Context, params: WorkerParameters) : Coroutine
             val mark = container.settings.notificationsWatermark()
             // Nothing unread and a baseline exists: done, without fetching the timeline.
             if (unread == 0 && mark != null) return Result.success()
+            // The same rules as the app's own Notifications list: nothing from accounts you filter out.
+            val filter = com.grabsterstudios.materialx.adblock.TimelineFilter(container.settings.filters.first())
             val all = container.repo.notifications().items.filterIsInstance<TimelineItem.Notification>()
             val mentions = container.repo.notifications(XRepository.NotificationTab.Mentions)
                 .items.filterIsInstance<TimelineItem.PostItem>()
@@ -195,7 +197,9 @@ class NotificationWorker(context: Context, params: WorkerParameters) : Coroutine
                 val mentionPosts = freshMentions.map { it.post.id }.toSet()
                 // Mentions also appear in All; show each once.
                 val fresh = NotificationTimes.newer(all, mark).filter { it.post?.id !in mentionPosts }
-                XNotifications.show(applicationContext, fresh, freshMentions)
+                val shown = filter.filter(fresh + freshMentions)
+                val left = shown.items.filter { it !is TimelineItem.PostItem || it.post.id !in shown.collapsed }
+                XNotifications.show(applicationContext, left.filterIsInstance<TimelineItem.Notification>(), left.filterIsInstance<TimelineItem.PostItem>())
             }
             // First check (no replay of what's already there), app in use, or shown: all handled.
             newest?.let { container.settings.advanceNotificationsWatermark(it) }

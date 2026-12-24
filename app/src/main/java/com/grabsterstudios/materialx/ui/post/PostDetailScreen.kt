@@ -58,6 +58,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.grabsterstudios.materialx.adblock.FilterScope
+import com.grabsterstudios.materialx.ui.filters.Collapsible
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.designsystem.ChoiceChipsRow
 import com.grabsterstudios.materialx.model.Post
@@ -140,7 +142,7 @@ fun PostDetailScreen(
     val nav = LocalNavigator.current
     val repo = LocalAppContainer.current.repo
     var sort by rememberSaveable { mutableStateOf(ReplySort.Relevant) }
-    val vm = rememberTimeline("detail-$id-${sort.name}") { cursor ->
+    val vm = rememberTimeline("detail-$id-${sort.name}", scope = FilterScope.Replies, focalId = id) { cursor ->
         // Asked for when the post was tapped (D69): usually here by the time the morph lands.
         (if (cursor == null && sort == ReplySort.Relevant) DetailPrefetch.take(id) else null) ?: repo.tweetDetail(id, sort, cursor)
     }
@@ -401,7 +403,9 @@ fun PostDetailScreen(
                         ) {
                             shownAncestors.forEachIndexed { i, p ->
                                 // Every ancestor connects down toward the post below it.
-                                ReplyRow(p, lineTop = i > 0, lineBottom = true, onOpen = { top -> openAncestor(p, shownAncestors, top) })
+                                Collapsible(p, s.collapsed[p.id], inSheet = true) {
+                                    ReplyRow(p, lineTop = i > 0, lineBottom = true, onOpen = { top -> openAncestor(p, shownAncestors, top) })
+                                }
                             }
                         }
                     }
@@ -473,10 +477,12 @@ fun PostDetailScreen(
                         // Who answers whom: connectors for straight chains, indents + "Replying to" where it branches.
                         val placed = remember(posts, focal.id) { placeReplies(posts, focal) }
                         posts.forEachIndexed { j, p ->
-                            ReplyRow(
-                                p, lineTop = placed[j].connectedAbove, lineBottom = placed.getOrNull(j + 1)?.connectedAbove == true, placement = placed[j],
-                                onOpen = { top -> openReply(p, posts, top) },
-                            )
+                            Collapsible(p, s.collapsed[p.id], inSheet = true) {
+                                ReplyRow(
+                                    p, lineTop = placed[j].connectedAbove, lineBottom = placed.getOrNull(j + 1)?.connectedAbove == true, placement = placed[j],
+                                    onOpen = { top -> openReply(p, posts, top) },
+                                )
+                            }
                         }
                     }
                 }

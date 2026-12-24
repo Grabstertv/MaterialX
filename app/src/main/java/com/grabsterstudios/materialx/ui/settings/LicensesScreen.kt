@@ -49,6 +49,10 @@ private val licenses = listOf(
         "SIL Open Font License 1.1", "licenses/Allo-OFL.txt",
     ),
     License(
+        "RE2/J", "Copyright (c) 2009 The Go Authors",
+        "Go License (BSD-style). Runs the patterns in your filters.", "licenses/RE2J.txt",
+    ),
+    License(
         "Zero Slop community registry", "Zero Slop by woodrock · github.com/woodrock/zero-slop",
         "Labels and votes come from the Zero Slop community registry. MaterialX uses its own code to read and add to it; no Zero Slop code is included.", null,
     ),

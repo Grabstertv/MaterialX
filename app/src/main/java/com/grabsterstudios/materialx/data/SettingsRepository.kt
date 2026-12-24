@@ -72,8 +72,11 @@ class SettingsRepository(private val context: Context) {
     val theme: Flow<ThemeSettings> = context.dataStore.data.map { p -> p.toTheme() }
 
     val filters: Flow<FilterSettings> = context.dataStore.data.map { p ->
-        p[K.filters]?.let { runCatching { json.decodeFromString<FilterSettings>(it) }.getOrNull() } ?: FilterSettings()
+        p.toFilters()
     }
+
+    private fun androidx.datastore.preferences.core.Preferences.toFilters(): FilterSettings =
+        (this[K.filters]?.let { runCatching { json.decodeFromString<FilterSettings>(it) }.getOrNull() } ?: FilterSettings()).migrated()
 
     /** Navigation bar destinations in order (see [Tab.DEFAULT_TABS]). */
     val tabs: Flow<List<Tab>> = context.dataStore.data.map { p -> parseTabs(p[K.tabs]) }
@@ -249,10 +252,11 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    suspend fun filtersNow(): FilterSettings = context.dataStore.data.first().toFilters()
+
     suspend fun updateFilters(transform: (FilterSettings) -> FilterSettings) {
         context.dataStore.edit { p ->
-            val cur = p[K.filters]?.let { runCatching { json.decodeFromString<FilterSettings>(it) }.getOrNull() } ?: FilterSettings()
-            p[K.filters] = json.encodeToString(FilterSettings.serializer(), transform(cur))
+            p[K.filters] = json.encodeToString(FilterSettings.serializer(), transform(p.toFilters()))
         }
     }
 
