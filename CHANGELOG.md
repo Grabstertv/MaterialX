@@ -2,6 +2,11 @@
 
 User-facing changes only. Newest first.
 
+## 0.13.1 (2026-12-24)
+
+### What's fixed
+- A quick fix for "main bundle not found". X is moving some accounts to its new website, and on those accounts the app couldn't load anything. It now falls back to a setup that comes with the app. Full support for the new website will come later.
+
 ## 0.13.0 (2026-12-24)
 
 ### What's new

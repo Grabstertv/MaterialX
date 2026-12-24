@@ -13,6 +13,19 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
+
+/**
+ * x.com answered with a page this app can't read. X is moving accounts to a new web client (`x-web`)
+ * with no main.js, chunk map or `ondemand.s`. Its page still carries the signing key and frames.
+ */
+class UnreadableSiteException(
+    message: String,
+    val verificationKey: String? = null,
+    val frames: List<String> = emptyList(),
+    /** The new client's key byte positions; they differ from the old client's. */
+    val indices: List<Int> = emptyList(),
+) : Exception(message)
 
 /**
  * Scrapes x.com's HTML and JS bundles for: bearer token, GraphQL operations (queryId + required
@@ -25,22 +38,21 @@ class WebConfigDiscovery(private val http: OkHttpClient) {
         val doc = Jsoup.parse(html)
 
         val verificationKey = doc.selectFirst("meta[name=twitter-site-verification]")?.attr("content")
-            ?: error("verification key not found")
-        val frames = doc.select("[id^=loading-x-anim]").mapNotNull { svg ->
-            svg.children().firstOrNull()?.children()?.getOrNull(1)?.attr("d")
-        }
-        check(frames.isNotEmpty()) { "animation frames not found" }
+            ?: throw UnreadableSiteException("verification key not found")
+        val frames = parseFrames(doc)
+        if (frames.isEmpty()) throw UnreadableSiteException("animation frames not found")
 
         val mainUrl = doc.select("script[src]").map { it.attr("src") }.firstOrNull { "/main." in it }
-            ?: error("main bundle not found")
+            ?: throw UnreadableSiteException("main bundle not found", verificationKey, frames, newSiteIndices(doc))
         val chunks = parseChunkMap(html)
 
         val mainJs = get(mainUrl, null)
-        val bearer = BEARER_REGEX.find(mainJs)?.groupValues?.get(1) ?: error("bearer not found")
+        val bearer = BEARER_REGEX.find(mainJs)?.groupValues?.get(1) ?: throw UnreadableSiteException("bearer not found")
         val ops = parseOperations(mainJs)
 
-        val ondemandUrl = chunks["ondemand.s"] ?: error("ondemand.s chunk not found")
-        val indices = INDICES_REGEX.findAll(get(ondemandUrl, null)).map { it.groupValues[1].toInt() }.toList()
+        val ondemandUrl = chunks["ondemand.s"] ?: throw UnreadableSiteException("ondemand.s chunk not found")
+        val indices = parseIndices(get(ondemandUrl, null))
+        if (indices.size < 2) throw UnreadableSiteException("key indices not found")
         val generator = TransactionIdGenerator.create(verificationKey, frames, indices)
 
         // Keep previously discovered lazy ops whose chunk is unchanged (same content hash).
@@ -58,6 +70,27 @@ class WebConfigDiscovery(private val http: OkHttpClient) {
             scannedChunks = kept,
             fetchedAtMs = System.currentTimeMillis(),
         )
+    }
+
+    /**
+     * The key byte positions of the new web client: page → entry script → `startup-dynamic` → the signing
+     * script, one of the few it loads as `import(…).then(e=>e.default())`. Falls back to the last known ones.
+     */
+    private fun newSiteIndices(doc: Document): List<Int> = runCatching {
+        val entry = NEW_ENTRY_REGEX.find(doc.outerHtml())!!.value
+        val startup = NEW_STARTUP_REGEX.find(get(entry, null))!!.value
+        val assets = entry.substringBeforeLast('/') + "/assets/"
+        NEW_SIGNER_REGEX.findAll(get(assets + startup, null)).map { it.groupValues[1] }.distinct().take(8)
+            .map { parseIndices(get(assets + it, null)) }.first { it.size >= 2 }
+    }.getOrDefault(NEW_SITE_INDICES)
+
+    /** [config] signed with the key of the page that couldn't be read, or as it is if that isn't possible. */
+    fun withPageKey(config: WebConfig, page: UnreadableSiteException): WebConfig {
+        val key = page.verificationKey ?: return config
+        if (page.frames.isEmpty() || page.indices.size < 2) return config
+        return runCatching {
+            config.copy(verificationKey = key, animationKey = TransactionIdGenerator.create(key, page.frames, page.indices).animationKey)
+        }.getOrDefault(config)
     }
 
     /**
@@ -131,11 +164,23 @@ class WebConfigDiscovery(private val http: OkHttpClient) {
                 "(?:,metadata:\\{featureSwitches:\\[([^\\]]*)],fieldToggles:\\[([^\\]]*)])?",
         )
         private val INDICES_REGEX = Regex("\\(\\w\\[(\\d{1,2})],\\s*16\\)")
+        private val NEW_ENTRY_REGEX = Regex("https://abs\\.twimg\\.com/x-web/x-web/entry-client[\\w.-]*\\.js")
+        private val NEW_STARTUP_REGEX = Regex("startup-dynamic-\\w+\\.js")
+        private val NEW_SIGNER_REGEX = Regex("import\\(`\\./([\\w-]+\\.js)`\\)\\.then\\(\\w+=>\\w+\\.default\\(\\)\\)")
+        /** Seen 2026-12-24. */
+        internal val NEW_SITE_INDICES = listOf(18, 5, 39, 40)
         private val CHUNK_REF_REGEX = Regex("""\.e\((\d+)\)""")
         private val CHUNK_PAIR_REGEX = Regex("(\\d+):\"([^\"]+)\"")
         private val HASH_REGEX = Regex("^[0-9a-f]{16}$")
         private val NAME_REGEX = Regex("^[\\w.~\\-/]+$")
         private val SKIP_CHUNKS = Regex("countries|emoji|i18n|icons|Lottie")
+
+        internal fun parseIndices(js: String): List<Int> = INDICES_REGEX.findAll(js).map { it.groupValues[1].toInt() }.toList()
+
+        /** The `d` of the second path in each loading animation (skipping the wrapper and style on the new site). */
+        internal fun parseFrames(doc: Document): List<String> = doc.select("[id^=loading-x-anim]").mapNotNull { svg ->
+            svg.children().firstOrNull()?.children()?.getOrNull(1)?.attr("d")
+        }
 
         fun parseOperations(js: String): Map<String, OperationInfo> =
             OP_REGEX.findAll(js).associate { m ->

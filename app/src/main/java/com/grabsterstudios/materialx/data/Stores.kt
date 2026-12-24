@@ -150,7 +150,7 @@ class AccountStore(context: Context, private val crypto: CryptoBox = CryptoBox()
 }
 
 /** Scraped web config (public data: queryIds, bearer, flags), cached as JSON. */
-class FileWebConfigStore(context: Context) : WebConfigStore {
+class FileWebConfigStore(private val context: Context) : WebConfigStore {
     private val file = File(context.filesDir, "webconfig.json")
 
     override suspend fun load(): WebConfig? = withContext(Dispatchers.IO) {
@@ -159,5 +159,11 @@ class FileWebConfigStore(context: Context) : WebConfigStore {
 
     override suspend fun save(config: WebConfig) = withContext(Dispatchers.IO) {
         file.writeText(json.encodeToString(WebConfig.serializer(), config))
+    }
+
+    override suspend fun bundled(): WebConfig? = withContext(Dispatchers.IO) {
+        runCatching {
+            json.decodeFromString<WebConfig>(context.assets.open("webconfig-fallback.json").bufferedReader().use { it.readText() })
+        }.getOrNull()
     }
 }

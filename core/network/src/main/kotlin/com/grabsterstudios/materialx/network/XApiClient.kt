@@ -80,10 +80,22 @@ class XApiClient(
         // numeric chunks must not trigger a full rediscovery on every request.
         val stale = inMemory == null && current != null && current.chunks.keys.none { it.all(Char::isDigit) }
         val cfg = if (current == null || force || stale) {
-            discovery.discover(session(), current).also { configStore.save(it) }
+            discover(current).also { configStore.save(it) }
         } else current
         adopt(cfg)
         cfg
+    }
+
+    /**
+     * Reads x.com's setup. For accounts on X's new web client, which can't be read yet, uses the newest
+     * of the saved setup and the one shipped with the app: X still accepts the old client's calls.
+     */
+    private suspend fun discover(current: WebConfig?): WebConfig = try {
+        discovery.discover(session(), current)
+    } catch (e: UnreadableSiteException) {
+        val known = listOfNotNull(current, configStore.bundled()).maxByOrNull { it.fetchedAtMs } ?: throw e
+        log("x.com not readable (${e.message}): using the setup from ${known.fetchedAtMs}")
+        discovery.withPageKey(known, e)
     }
 
     private fun adopt(cfg: WebConfig) {
@@ -102,7 +114,7 @@ class XApiClient(
             // bundle (or this app's chunk map), so rediscover once and search the fresh one.
             val found = discovery.findOperation(current, name)
                 ?: if (System.currentTimeMillis() - current.fetchedAtMs > 5 * 60_000) {
-                    discovery.findOperation(discovery.discover(session(), current), name)
+                    discovery.findOperation(discover(current), name)
                 } else null
             if (found == null) throw XApiException(404, "Operation $name not found")
             configStore.save(found)

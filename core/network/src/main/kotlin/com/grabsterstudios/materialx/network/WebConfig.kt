@@ -35,6 +35,9 @@ data class WebConfig(
 interface WebConfigStore {
     suspend fun load(): WebConfig?
     suspend fun save(config: WebConfig)
+
+    /** The copy that ships with the app, for accounts whose x.com can't be read (see [UnreadableSiteException]). */
+    suspend fun bundled(): WebConfig? = null
 }
 
 /** The logged-in web session. */
