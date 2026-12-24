@@ -26,4 +26,5 @@ dependencies {
     api(libs.androidx.graphics.shapes)
     api(libs.materialkolor)
     implementation(libs.compose.ui.tooling.preview)
+    testImplementation(libs.junit)
 }

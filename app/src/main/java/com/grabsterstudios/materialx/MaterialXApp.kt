@@ -154,6 +154,17 @@ class AppContainer(private val app: Application) {
     val mediaActual: StateFlow<Boolean> =
         settings.mediaActual.stateIn(appScope, SharingStarted.Eagerly, false)
 
+    /** Trends and who to follow beside Home on the unfolded screen (D80). */
+    val sideColumn: StateFlow<Boolean> = settings.sideColumn.stateIn(appScope, SharingStarted.Eagerly, true)
+    val photoQuality: StateFlow<com.grabsterstudios.materialx.model.PhotoQuality> =
+        settings.photoQuality.stateIn(appScope, SharingStarted.Eagerly, com.grabsterstudios.materialx.model.PhotoQuality.Auto)
+
+    /** On mobile data (or anything else that counts it). */
+    val metered: StateFlow<Boolean> = com.grabsterstudios.materialx.data.meteredNetwork(app)
+
+    /** Photos load small right now (D78). */
+    val photoSaver: Boolean get() = com.grabsterstudios.materialx.data.PhotoSizes.saver(photoQuality.value, metered.value)
+
     /** Motion blur on fast scrolls (D57). */
     val motionBlur: StateFlow<Boolean> =
         settings.motionBlur.stateIn(appScope, SharingStarted.Eagerly, false)
@@ -208,6 +219,14 @@ class AppContainer(private val app: Application) {
     /** The signed-in account, loaded once per session. */
     val viewer = MutableStateFlow<User?>(null)
 
+    /** Pinning and highlighting your own posts. */
+    val ownPosts = com.grabsterstudios.materialx.data.OwnPosts(repo, appScope, viewer)
+
+    /** Your latest searches (per account, on this phone). */
+    val recentSearches = com.grabsterstudios.materialx.data.RecentSearches(
+        settings, appScope, accounts.state.map { it.active?.id }.distinctUntilChanged(), { accounts.state.value.active?.id },
+    )
+
     /** Lists pinned to Home, and list edits (D66). */
     val lists = com.grabsterstudios.materialx.data.ListsState(repo, appScope, viewer)
 
@@ -231,6 +250,7 @@ class AppContainer(private val app: Application) {
         liveCounts.reset()
         lists.reset()
         dismissals.reset()
+        ownPosts.reset()
         viewer.value = null
         withContext(Dispatchers.Main) { WebViewCache.clear() }
         api.setSession(target.session)
@@ -257,7 +277,7 @@ class AppContainer(private val app: Application) {
                 "Held for @${handle ?: "an account"}, which signed out", scheduledFor = d.schedule?.at,
             )))
         }
-        if (!expired) offline.deleteAccount(id)
+        if (!expired) { offline.deleteAccount(id); recentSearches.deleteAccount(id) }
         if (!active) { accounts.remove(id); return accounts.state.value.accounts.isNotEmpty() }
         settings.resetNotificationState()
         com.grabsterstudios.materialx.data.XNotifications.clearShown(app)
@@ -280,6 +300,7 @@ class AppContainer(private val app: Application) {
         liveCounts.reset()
         lists.reset()
         dismissals.reset()
+        ownPosts.reset()
         viewer.value = null
         withContext(Dispatchers.Main) { WebViewCache.clear() }
         api.setSession(null)
@@ -349,6 +370,7 @@ class MaterialXApp : Application(), SingletonImageLoader.Factory {
             .components {
                 // Kept posts' pictures come from the phone (D70), online or not.
                 add(com.grabsterstudios.materialx.data.offline.OfflineImages { container.offline.localFile(it) })
+                add(com.grabsterstudios.materialx.data.PhotoSizes { container.photoSaver })
                 add(OkHttpNetworkFetcherFactory(callFactory = { container.http }))
                 // A frame from local videos, for the composer's attachment previews.
                 add(coil3.video.VideoFrameDecoder.Factory())

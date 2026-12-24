@@ -3,6 +3,7 @@ package com.grabsterstudios.materialx.network
 import com.grabsterstudios.materialx.model.Community
 import com.grabsterstudios.materialx.model.Post
 import com.grabsterstudios.materialx.model.ReplyControl
+import com.grabsterstudios.materialx.model.TimelineItem
 import com.grabsterstudios.materialx.model.TimelinePage
 import com.grabsterstudios.materialx.model.User
 import kotlinx.serialization.json.JsonObject
@@ -103,7 +104,10 @@ class XRepository(internal val api: XApiClient) {
             ),
         )
 
-    enum class FollowKind(val op: String) { Followers("Followers"), Following("Following"), Verified("BlueVerifiedFollowers") }
+    enum class FollowKind(val op: String) { Followers("Followers"), Following("Following"), Verified("BlueVerifiedFollowers"),
+        /** Their followers that you follow. */
+        Known("FollowersYouKnow"),
+    }
 
     private suspend fun userTimeline(op: String, userId: String, cursor: String?): TimelinePage =
         TimelineParser.parse(
@@ -157,9 +161,37 @@ class XRepository(internal val api: XApiClient) {
         return TimelineParser.parseTypeahead(root)
     }
 
+    /** What x.com's search box suggests while you type: accounts, and topics as plain text. */
+    suspend fun searchSuggestions(query: String): Typeahead {
+        val root = api.restGet(
+            "/i/api/1.1/search/typeahead.json",
+            mapOf(
+                "include_ext_is_blue_verified" to "1", "include_ext_verified_type" to "1",
+                "include_ext_profile_image_shape" to "1", "q" to query, "src" to "search_box",
+                "result_type" to "events,users,topics,lists",
+            ),
+        ).jsonObject
+        return TimelineParser.parseTypeahead(root, anyTopic = true)
+    }
+
     suspend fun exploreTabs(): List<ExploreTab> {
         val data = api.query("ExplorePage", buildJsonObject {})
         return TimelineParser.parseExploreTabs(data).map { (id, label) -> ExploreTab(id, label) }
+    }
+
+    /**
+     * What x.com shows beside the feed: trends and who to follow. When that call gives no trends,
+     * Explore's Trending tab stands in for them.
+     */
+    suspend fun sidebar(cursor: String? = null): TimelinePage {
+        if (cursor != null) return TimelinePage(emptyList(), null, null)
+        val side = runCatching { TimelineParser.parse(api.query("ExploreSidebar", buildJsonObject {})) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; api.note("sidebar: ${it.message}") }.getOrNull()
+        val items = side?.items.orEmpty().filter { it is TimelineItem.Trend || it is TimelineItem.UserItem }
+        if (items.any { it is TimelineItem.Trend }) return TimelinePage(items, null, null)
+        val tabs = exploreTabs()
+        val trending = tabs.firstOrNull { it.label.equals("Trending", ignoreCase = true) } ?: tabs.firstOrNull() ?: return TimelinePage(items, null, null)
+        return TimelinePage(exploreTimeline(trending.id).items.filter { it is TimelineItem.Trend || it is TimelineItem.UserItem } + items, null, null)
     }
 
     /** One Explore tab's trends, stories and posts. */
@@ -307,6 +339,8 @@ class XRepository(internal val api: XApiClient) {
         styles: List<com.grabsterstudios.materialx.model.TextStyleSpan> = emptyList(),
         cardUri: String? = null,
         replyControl: ReplyControl = ReplyControl.Everyone,
+        /** The post this one replaces (Premium edit); X answers with a new id. */
+        editOf: String? = null,
     ): Post? {
         // Formatted posts go out as note posts, like long ones, carrying their style ranges.
         val note = long || styles.isNotEmpty()
@@ -321,6 +355,7 @@ class XRepository(internal val api: XApiClient) {
             replyTo?.let { putJsonObject("reply") { put("in_reply_to_tweet_id", it); putJsonArray("exclude_reply_user_ids") {} } }
             quoteUrl?.let { put("attachment_url", it) }
             cardUri?.let { put("card_uri", it) }
+            editOf?.let { putJsonObject("edit_options") { put("previous_tweet_id", it) } }
             replyControl.wire?.let { mode -> putJsonObject("conversation_control") { put("mode", mode) } }
             if (note) putJsonObject("richtext_options") {
                 putJsonArray("richtext_tags") {

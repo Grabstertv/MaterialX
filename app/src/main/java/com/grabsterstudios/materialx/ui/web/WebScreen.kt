@@ -328,7 +328,12 @@ fun WebScreen(key: WebKey) {
                 .padding(bottom = maxOf(imeBottom, if (fullHeightChat) (if (chromeHost.immersive) inset else 0.dp) else if (key.root) inset else 0.dp)),
         ) {
             var renderKey by remember { mutableIntStateOf(0) }
-            key(renderKey) {
+            // Never a page signed in as another account than the app.
+            val signedIn by androidx.compose.runtime.produceState(false) {
+                container.api.session()?.let { com.grabsterstudios.materialx.ui.login.matchWebCookies(it) }
+                value = true
+            }
+            if (signedIn) key(renderKey) {
                 AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->

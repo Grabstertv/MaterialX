@@ -26,6 +26,8 @@ data class ComposeRequest(
     val draft: Draft? = null,
     /** A post scheduled on X being changed (its text, time and media; D62). */
     val scheduled: ScheduledTweet? = null,
+    /** The viewer's own post being changed on X (Premium, D82). */
+    val edit: Post? = null,
 )
 
 /**

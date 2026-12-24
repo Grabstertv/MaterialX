@@ -47,7 +47,8 @@ enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: Image
 }
 
 @Serializable data object HomeKey : NavKey
-@Serializable data class SearchKey(val query: String? = null) : NavKey
+/** [edit]: opens with [query] in the field, ready to type more, instead of searching for it. */
+@Serializable data class SearchKey(val query: String? = null, val edit: Boolean = false) : NavKey
 @Serializable data object NotificationsKey : NavKey
 /**
  * [inList]: opened from a list pane in the two-column layout. The post is still visible (and

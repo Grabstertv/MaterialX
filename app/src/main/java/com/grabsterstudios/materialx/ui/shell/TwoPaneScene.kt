@@ -55,6 +55,8 @@ import com.grabsterstudios.materialx.ui.common.rememberGestureProgress
 class TwoPaneStrategy<T : Any>(
     private val enabled: Boolean,
     private val split: SplitState,
+    /** Shown in the right column while nothing is open there, for lists that ask for it (D80). */
+    private val beside: @Composable () -> Unit = {},
 ) : SceneStrategy<T> {
 
     override fun SceneStrategyScope<T>.calculateScene(entries: List<NavEntry<T>>): Scene<T>? {
@@ -70,6 +72,7 @@ class TwoPaneStrategy<T : Any>(
             depth = after.size,
             previousEntries = entries.dropLast(1),
             split = split,
+            beside = beside.takeIf { entries[listIndex].metadata[LIST] == BESIDE },
             onBack = onBack,
         )
     }
@@ -77,7 +80,9 @@ class TwoPaneStrategy<T : Any>(
     companion object {
         private const val LIST = "materialx.pane.list"
         private const val DETAIL = "materialx.pane.detail"
-        fun list(): Map<String, Any> = mapOf(LIST to true)
+        private const val BESIDE = "beside"
+        /** [beside]: the right column has something to show before a post is opened. */
+        fun list(beside: Boolean = false): Map<String, Any> = mapOf(LIST to if (beside) BESIDE else true)
         fun detail(): Map<String, Any> = mapOf(DETAIL to true)
     }
 }
@@ -105,6 +110,7 @@ private class TwoPaneScene<T : Any>(
     private val depth: Int,
     override val previousEntries: List<NavEntry<T>>,
     private val split: SplitState,
+    private val beside: (@Composable () -> Unit)?,
     private val onBack: () -> Unit,
 ) : Scene<T> {
     override val entries: List<NavEntry<T>> = listOfNotNull(list, detail)
@@ -123,7 +129,7 @@ private class TwoPaneScene<T : Any>(
             // it's kept inside them (a saved split from a wider screen, after rotating).
             val fraction = if (dragging) split.fraction else split.fraction.coerceIn(minF, maxF)
             // The columns leave a gutter between them; the drag handle sits in its middle.
-            val target = if (open) full * fraction - PANE_GUTTER / 2 else full
+            val target = if (open || beside != null) full * fraction - PANE_GUTTER / 2 else full
             // The list column eases from full width to its share; the detail column slides in.
             // Follows the finger exactly while the divider is dragged; springs otherwise.
             val listWidth by animateDpAsState(target, if (dragging) androidx.compose.animation.core.snap() else motion.defaultSpatialSpec(), label = "listWidth")
@@ -149,9 +155,15 @@ private class TwoPaneScene<T : Any>(
             var closeProgress by remember { mutableFloatStateOf(0f) }
             // A closing column keeps the width it had, even once the split is put back.
             val detailWidth = remember { arrayOf(0.dp) }
-            if (open) detailWidth[0] = full - full * fraction - PANE_GUTTER / 2
+            if (open || beside != null) detailWidth[0] = full - full * fraction - PANE_GUTTER / 2
+            // The detail column slides in over it, and off it again; once it covers it, it's not drawn.
+            val sliding = remember { androidx.compose.animation.core.MutableTransitionState(open) }
+            sliding.targetState = open
+            if (beside != null && !(open && sliding.isIdle && back.value == 0f && closeProgress == 0f)) {
+                Box(Modifier.align(Alignment.TopEnd).width(detailWidth[0]).fillMaxHeight()) { beside() }
+            }
             AnimatedVisibility(
-                visible = open,
+                visibleState = sliding,
                 enter = slideInHorizontally(motion.defaultSpatialSpec()) { it } + Motion.fadeThroughIn(delay = 0),
                 exit = slideOutHorizontally(motion.defaultSpatialSpec()) { it } + fadeOut(Motion.fadeInSpec(delay = 0)),
                 modifier = Modifier.align(Alignment.TopEnd).width(detailWidth[0]).fillMaxHeight()

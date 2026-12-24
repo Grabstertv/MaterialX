@@ -43,6 +43,7 @@ private val FollowKind.label get() = when (this) {
     FollowKind.Following -> "Following"
     FollowKind.Followers -> "Followers"
     FollowKind.Verified -> "Verified"
+    FollowKind.Known -> "You know"
 }
 
 /** Who [handle] follows and who follows them, switched with a connected button group. */
@@ -51,7 +52,9 @@ fun FollowListScreen(userId: String, handle: String, initial: FollowKind) {
     val nav = LocalNavigator.current
     val zeroSlopOn = LocalAppContainer.current.zeroSlopSettings.collectAsStateWithLifecycle().value.enabled
     val repo = LocalAppContainer.current.repo
-    val kinds = listOf(FollowKind.Following, FollowKind.Followers, FollowKind.Verified)
+    // Who you know among them, on other people's profiles.
+    val own = LocalAppContainer.current.viewer.collectAsStateWithLifecycle().value?.id == userId
+    val kinds = listOfNotNull(FollowKind.Following, FollowKind.Followers, FollowKind.Known.takeIf { !own }, FollowKind.Verified)
     val pager = rememberPagerState(initialPage = kinds.indexOf(initial).coerceAtLeast(0)) { kinds.size }
     val scope = rememberCoroutineScope()
     Scaffold(
@@ -82,6 +85,7 @@ fun FollowListScreen(userId: String, handle: String, initial: FollowKind) {
                         FollowKind.Following -> "@$handle isn't following anyone yet."
                         FollowKind.Followers -> "@$handle doesn't have any followers yet."
                         FollowKind.Verified -> "No verified followers yet."
+                        FollowKind.Known -> "Nobody you follow follows @$handle."
                     },
                     header = {
                         // Zero Slop: check this whole list against the registry, on its site.

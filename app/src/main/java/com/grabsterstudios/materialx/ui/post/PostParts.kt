@@ -49,7 +49,11 @@ import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.Delete
@@ -85,6 +89,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.draw.clip
@@ -103,6 +109,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.model.LinkCard
@@ -250,9 +257,15 @@ fun PostHeader(post: Post, modifier: Modifier = Modifier, avatar: Dp = 44.dp, sh
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "@${post.author.handle} · ${relativeTime(post.createdAt)}",
+                    "@${post.author.handle}",
                     style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                )
+                // Its own text, so a long handle is what gets cut, never the time.
+                Text(
+                    " · ${relativeTime(post.createdAt)}",
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, softWrap = false,
                 )
                 SlopLabel(post, Modifier.padding(start = 6.dp))
             }
@@ -388,6 +401,7 @@ fun PostMenu(post: Post) {
             )
             HorizontalDivider()
             if (mine) {
+                OwnPostItems(post.repostOf ?: post) { open = false }
                 // Who can reply: only on a post that starts its conversation (replies follow it).
                 if ((post.repostOf ?: post).inReplyToId == null) DropdownMenuItem(
                     text = { Text("Change who can reply") },
@@ -485,6 +499,45 @@ fun PostMenu(post: Post) {
     }
 }
 
+/** ⋯ on your own post: edit it while X allows, pin or highlight it, and see how it did (D82). */
+@Composable
+private fun OwnPostItems(post: Post, close: () -> Unit) {
+    val container = LocalAppContainer.current
+    val nav = LocalNavigator.current
+    val compose = LocalCompose.current
+    val viewer = container.viewer.collectAsStateWithLifecycle().value ?: return
+    val own = container.ownPosts
+    val pinned = post.id in viewer.pinnedIds
+    val highlighted = post.id in own.highlighted.collectAsStateWithLifecycle().value
+    if (viewer.verification != com.grabsterstudios.materialx.model.Verification.None && post.canEdit(System.currentTimeMillis())) DropdownMenuItem(
+        text = { Text("Edit post") }, leadingIcon = { Icon(Icons.Outlined.Edit, null) },
+        onClick = { close(); compose.open(ComposeRequest(edit = post, quote = post.quoted)) },
+    )
+    DropdownMenuItem(
+        text = { Text(if (pinned) "Unpin from your profile" else "Pin to your profile") }, leadingIcon = { Icon(Icons.Outlined.PushPin, null) },
+        onClick = {
+            close()
+            own.setPinned(post, !pinned) { ok ->
+                nav.showMessage(if (!ok) "Couldn't ${if (pinned) "unpin" else "pin"} the post" else if (pinned) "Unpinned" else "Pinned to your profile")
+            }
+        },
+    )
+    if (viewer.canHighlight) DropdownMenuItem(
+        text = { Text(if (highlighted) "Remove from Highlights" else "Highlight on your profile") }, leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null) },
+        onClick = {
+            close()
+            own.setHighlighted(post, !highlighted) { ok ->
+                nav.showMessage(if (!ok) "Couldn't change your Highlights" else if (highlighted) "Removed from Highlights" else "Added to Highlights")
+            }
+        },
+    )
+    DropdownMenuItem(
+        text = { Text("View post activity") }, leadingIcon = { Icon(Icons.Outlined.BarChart, null) },
+        // X has no plain call for these numbers: its own page, in the app.
+        onClick = { close(); nav.open(WebKey(post.url() + "/analytics", "Post activity")) },
+    )
+}
+
 private enum class Confirm { Delete, Block }
 
 /**
@@ -548,7 +601,7 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
             ActionToggle(
                 Icons.Filled.Repeat, Icons.Filled.Repeat, s.repostCount, s.reposted || repostMenu.targetState,
                 scheme.secondaryContainer, scheme.onSecondaryContainer, large, "Repost", Modifier.fillMaxWidth(),
-                part = Modifier.sharedPart(post.id, "act-repost", PartFit.Remeasure),
+                part = Modifier.sharedPart(post.id, "act-repost", PartFit.Remeasure), state = if (s.reposted) "Reposted" else "Not reposted",
             ) { repostMenu.targetState = !repostMenu.targetState }
             RepostPopup(
                 state = repostMenu, reposted = s.reposted,
@@ -566,12 +619,12 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
         ActionToggle(
             Icons.Outlined.FavoriteBorder, Icons.Filled.Favorite, s.likeCount, s.liked,
             scheme.tertiaryContainer, scheme.onTertiaryContainer, large, "Like", Modifier.weight(1f),
-            part = Modifier.sharedPart(post.id, "act-like", PartFit.Remeasure), pulse = true,
+            part = Modifier.sharedPart(post.id, "act-like", PartFit.Remeasure), pulse = true, state = if (s.liked) "Liked" else "Not liked",
         ) { collapse(); interactions.toggleLike(post) }
         ActionToggle(
             Icons.Outlined.BookmarkBorder, Icons.Filled.Bookmark, if (large) s.bookmarkCount else -1, s.bookmarked,
             scheme.primary, scheme.onPrimary, large, "Bookmark", if (large) Modifier.weight(1f) else Modifier,
-            part = Modifier.sharedPart(post.id, "act-bookmark", PartFit.Remeasure), fill = large,
+            part = Modifier.sharedPart(post.id, "act-bookmark", PartFit.Remeasure), fill = large, state = if (s.bookmarked) "Bookmarked" else "Not bookmarked",
         ) {
             collapse()
             val adding = !s.bookmarked
@@ -699,6 +752,8 @@ private fun ActionToggle(
     part: Modifier = Modifier,
     /** Fill the width [modifier] gives (weighted buttons); otherwise wrap the content. */
     fill: Boolean = true,
+    /** What a screen reader says for its state ("Liked"); empty for a plain button. */
+    state: String = "",
     onClick: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -742,8 +797,9 @@ private fun ActionToggle(
             checkedContainerColor = checkedContainer,
             checkedContentColor = checkedContent,
         ),
-        contentPadding = PaddingValues(horizontal = 8.dp),
-        modifier = part.then(if (fill) Modifier.fillMaxWidth() else Modifier).heightIn(min = if (large) 48.dp else 40.dp),
+        // Narrow only matters when the count needs the room: the content is centred.
+        contentPadding = PaddingValues(horizontal = if (fill) 4.dp else 8.dp),
+        modifier = part.semantics { stateDescription = state }.then(if (fill) Modifier.fillMaxWidth() else Modifier).heightIn(min = if (large) 48.dp else 40.dp),
     ) {
         Icon(
             if (checked) checkedIcon else icon, label,
@@ -782,9 +838,14 @@ private fun RowScope.Count(count: Long) {
         modifier = Modifier.clipToBounds(),
         label = "count",
     ) { c ->
+        // Shrinks to fit a narrow button or large system text: half a number reads as another number.
+        val size = MaterialTheme.typography.labelLarge.fontSize
         Text(
             compactCount(c), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium,
             maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 4.dp),
+            autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(
+                minFontSize = 9.sp / LocalDensity.current.fontScale.coerceAtLeast(1f), maxFontSize = size, stepSize = 0.5.sp,
+            ),
         )
     }
 }

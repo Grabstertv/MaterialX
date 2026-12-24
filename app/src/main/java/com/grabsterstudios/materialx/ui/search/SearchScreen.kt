@@ -1,5 +1,15 @@
 package com.grabsterstudios.materialx.ui.search
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -52,25 +62,47 @@ import com.grabsterstudios.materialx.network.XRepository
 import com.grabsterstudios.materialx.ui.nav.PostKey
 import kotlinx.coroutines.CancellationException
 
-private val TABS = listOf(SearchTab.Top, SearchTab.Latest, SearchTab.People, SearchTab.Media)
+private val TABS = listOf(SearchTab.Top, SearchTab.Latest, SearchTab.People, SearchTab.Media, SearchTab.Lists)
 
 /** A post link: https://x.com/<handle>/status/<id> (also twitter.com and the embed hosts). */
 private val POST_LINK = Regex("""^\s*(?:https?://)?(?:www\.|mobile\.)?[a-z0-9.-]+\.com/[A-Za-z0-9_]+/status(?:es)?/(\d+)""", RegexOption.IGNORE_CASE)
 
-/** Search: a pill field on top; Explore (trends, news) until something is searched, then Top / Latest / People / Media results. */
+/**
+ * Search: a pill field on top; Explore (trends, news) until something is searched, then Top /
+ * Latest / People / Media / Lists results. While the field is in use: recent searches and
+ * suggestions. [edit] starts there, with [initialQuery] typed in (searching within a profile).
+ */
 @Composable
-fun SearchScreen(initialQuery: String?, isRoot: Boolean) {
+fun SearchScreen(initialQuery: String?, isRoot: Boolean, edit: Boolean = false) {
     val nav = LocalNavigator.current
     val focus = LocalFocusManager.current
-    var text by rememberSaveable { mutableStateOf(initialQuery.orEmpty()) }
-    var query by rememberSaveable { mutableStateOf(initialQuery.orEmpty()) }
+    val recent = LocalAppContainer.current.recentSearches
+    var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(initialQuery.orEmpty().let { TextFieldValue(it, TextRange(it.length)) }) }
+    val text = field.text
+    var query by rememberSaveable { mutableStateOf(if (edit) "" else initialQuery.orEmpty()) }
+    var focused by remember { mutableStateOf(false) }
+    var advanced by remember { mutableStateOf(false) }
+    val requester = remember { FocusRequester() }
+    var started by rememberSaveable { mutableStateOf(!edit) }
+    LaunchedEffect(Unit) { if (!started) { started = true; requester.requestFocus() } }
+    fun setText(t: String) { field = TextFieldValue(t, TextRange(t.length)) }
+    fun search(q: String) {
+        focus.clearFocus()
+        // A pasted post link (x.com, twitter.com or an embed host) opens that post.
+        val postId = POST_LINK.find(q)?.groupValues?.get(1)
+        if (postId != null) { nav.open(PostKey(postId)); return }
+        setText(q.trim())
+        query = q.trim()
+        recent.add(q)
+    }
     val pager = rememberPagerState { TABS.size }
     val scope = rememberCoroutineScope()
 
+    if (advanced) AdvancedSearchSheet(text, onDismiss = { advanced = false }) { q -> advanced = false; search(q) }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         TextField(
-            value = text,
-            onValueChange = { text = it },
+            value = field,
+            onValueChange = { field = it },
             placeholder = { Text("Search") },
             leadingIcon = {
                 if (isRoot) Icon(Icons.Filled.Search, null)
@@ -78,20 +110,26 @@ fun SearchScreen(initialQuery: String?, isRoot: Boolean) {
             },
             trailingIcon = {
                 // Clearing the field goes back to Explore.
-                if (text.isNotEmpty()) IconButton(onClick = { text = ""; if (isRoot) query = "" }) { Icon(Icons.Filled.Close, "Clear") }
+                Row {
+                    if (text.isNotEmpty()) IconButton(onClick = { setText(""); if (isRoot) query = "" }) { Icon(Icons.Filled.Close, "Clear") }
+                    IconButton(onClick = { advanced = true }) { Icon(Icons.Outlined.Tune, "Advanced search") }
+                }
             },
             singleLine = true,
             shape = CircleShape,
             colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = {
-                focus.clearFocus()
-                // A pasted post link (x.com, twitter.com or an embed host) opens that post.
-                val postId = POST_LINK.find(text)?.groupValues?.get(1)
-                if (postId != null) nav.open(PostKey(postId)) else query = text.trim()
-            }),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            keyboardActions = KeyboardActions(onSearch = { search(text) }),
+            modifier = Modifier.focusRequester(requester).onFocusChanged { focused = it.isFocused }.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         )
+        // Focused with nothing typed and nothing searched before: Explore stays.
+        val recents by recent.list.collectAsStateWithLifecycle()
+        val panel = focused && (if (text.isBlank()) recents.isNotEmpty() else text.trim() != query)
+        BackHandler(enabled = panel) { focus.clearFocus(); if (query.isNotBlank()) setText(query) }
+        if (panel) {
+            SearchPanel(text, ::search)
+            return@Column
+        }
         if (query.isBlank()) {
             Explore()
             return@Column

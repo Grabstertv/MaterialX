@@ -84,7 +84,9 @@ fun MaterialXTheme(settings: ThemeSettings = ThemeSettings(), content: @Composab
             contrastLevel = settings.contrast,
         )
     }
-    val motion = if (settings.expressiveMotion) MotionScheme.expressive() else MotionScheme.standard()
+    val reduced = rememberReducedMotion().value
+    val screenReader = rememberScreenReader().value
+    val motion = if (settings.expressiveMotion && !reduced) MotionScheme.expressive() else MotionScheme.standard()
     MaterialExpressiveTheme(
         colorScheme = animateColorScheme(target, motion.slowEffectsSpec()),
         motionScheme = motion,
@@ -95,6 +97,8 @@ fun MaterialXTheme(settings: ThemeSettings = ThemeSettings(), content: @Composab
         val scaled = Density(density.density, density.fontScale * settings.textScale.coerceIn(0.8f, 1.2f))
         CompositionLocalProvider(
             LocalDensity provides scaled,
+            LocalReducedMotion provides reduced,
+            LocalScreenReader provides screenReader,
             LocalBrandInk provides (if (settings.source == ColorSource.X) BrandSchemes.xInk(dark) else null),
             content = content,
         )

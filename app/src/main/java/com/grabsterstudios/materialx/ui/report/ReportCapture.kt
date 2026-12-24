@@ -93,7 +93,7 @@ class ReportController {
             BookmarksKey -> "https://x.com/i/bookmarks"
             CommunitiesKey -> "https://x.com/i/communities"
             is CommunityKey -> "https://x.com/i/communities/${key.id}"
-            is FollowListKey -> "https://x.com/${key.handle}/" + when (key.kind) { "Followers" -> "followers"; "Verified" -> "verified_followers"; else -> "following" }
+            is FollowListKey -> "https://x.com/${key.handle}/" + when (key.kind) { "Followers" -> "followers"; "Verified" -> "verified_followers"; "Known" -> "followers_you_follow"; else -> "following" }
             SelfProfileKey -> ownHandle?.let { "https://x.com/$it" }
             ListsKey -> ownHandle?.let { "https://x.com/$it/lists" }
             is com.grabsterstudios.materialx.ui.nav.ListKey -> "https://x.com/i/lists/${key.id}"

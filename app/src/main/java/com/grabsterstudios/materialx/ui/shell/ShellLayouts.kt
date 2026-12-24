@@ -127,7 +127,7 @@ internal fun WideLayout(
                     selected = t == tab,
                     onClick = { onSelect(t); scope.launch { rail.collapse() } },
                     icon = { TabIcon(t, t == tab) },
-                    label = { Text(t.label) },
+                    label = { TabLabel(t.label) },
                     railExpanded = expanded,
                     colors = itemColors,
                 )

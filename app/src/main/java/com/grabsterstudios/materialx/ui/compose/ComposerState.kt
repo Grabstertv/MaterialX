@@ -31,14 +31,22 @@ internal class ComposerState(val request: ComposeRequest, private val store: Dra
     val segments = run {
         val saved = request.draft?.segments?.takeIf { it.isNotEmpty() }
             ?: request.scheduled?.let { listOf(DraftSegment(it.text)) }
+            ?: request.edit?.let { listOf(DraftSegment(it.text, it.styles)) }
         if (saved == null) mutableStateListOf(Segment()) else mutableStateListOf(*saved.map { Segment(initial = it) }.toTypedArray())
     }
 
     // Scheduling and who can reply (D62). Changing a post scheduled on X: only its text, time and
     // media (it stays a plain single post that X schedules); its media on X are kept by id.
     val editingOnX = request.scheduled
-    var keptIds by mutableStateOf(request.scheduled?.mediaIds.orEmpty())
-    var replyControl by mutableStateOf(request.draft?.replyControl ?: ReplyControl.Everyone)
+    // Changing a post already out (or a failed try at it, kept as a draft) works the same way.
+    val editOf: String? = request.edit?.id ?: request.draft?.editOf
+    private val editMedia: List<String> = request.edit?.media?.mapNotNull { it.id } ?: request.draft?.keepMedia.orEmpty()
+    var keptIds by mutableStateOf(request.scheduled?.mediaIds ?: editMedia)
+    val keptUrls: List<String> = request.scheduled?.mediaUrls ?: request.edit?.media?.map { it.previewUrl }.orEmpty()
+    /** Whether an edit differs from the post as it is on X. */
+    fun editChanged(): Boolean = segments.firstOrNull().let { it?.text != request.edit?.text || it?.styles != request.edit?.styles } ||
+        segments.any { it.media.isNotEmpty() } || keptIds != editMedia
+    var replyControl by mutableStateOf(request.edit?.replyControl ?: request.draft?.replyControl ?: ReplyControl.Everyone)
     var scheduleAt by mutableStateOf(request.draft?.schedule?.at ?: request.scheduled?.executeAt ?: request.draft?.failure?.scheduledFor)
 
     /**
@@ -87,6 +95,8 @@ internal class ComposerState(val request: ComposeRequest, private val store: Dra
         segments = parts.map { p -> DraftSegment(p.text, p.styles, p.media.mapNotNull(::keepMedia), p.poll) },
         failure = request.draft?.failure,
         replyControl = replyControl,
+        editOf = editOf,
+        keepMedia = if (editOf != null) keptIds else emptyList(),
         // A held post stays held (paused while it's open, see above).
         schedule = request.draft?.schedule?.let { held -> scheduleAt?.let { DraftSchedule(it, held.accountId) } },
     )

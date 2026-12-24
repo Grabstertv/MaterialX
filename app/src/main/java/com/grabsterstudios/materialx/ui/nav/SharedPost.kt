@@ -130,13 +130,13 @@ fun Modifier.sharedPostContent(id: String): Modifier {
 
 @Composable
 internal fun morphs(id: String): Boolean =
-    LocalPaneRole.current == PaneRole.Single &&
+    !com.grabsterstudios.materialx.designsystem.LocalReducedMotion.current && LocalPaneRole.current == PaneRole.Single &&
         // Only the posts being opened or closed morph; the same post elsewhere (Home and a profile) stays put.
         id in LocalMorph.current.ids
 
 @Composable
 internal fun moves(id: String): Boolean =
-    LocalPaneRole.current == PaneRole.Single && id in LocalMorph.current.moving
+    !com.grabsterstudios.materialx.designsystem.LocalReducedMotion.current && LocalPaneRole.current == PaneRole.Single && id in LocalMorph.current.moving
 
 /** How a [sharedPart] fits the moving bounds. */
 enum class PartFit {

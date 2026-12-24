@@ -2,6 +2,31 @@
 
 User-facing changes only. Newest first.
 
+## 0.13.0 (2026-12-24)
+
+### What's new
+- **A new app icon:** an orange axolotl whose gills form an X.
+- **Better search.** Your recent searches are kept on your phone, and you get suggestions while you type. Advanced search helps you search by account, words, dates, language, likes and more. Results now have a Lists tab.
+- **Search in a profile.** Tap the search button on any profile to look through that account's posts.
+- **More on the unfolded screen.** Trends and Who to follow show beside Home until you open a post. You can turn this off in Settings → Feed.
+- **Edit, pin and highlight your posts.** Open ⋮ on one of your own posts to pin it to your profile or see its activity. With Premium you can also highlight it, or edit it for as long as X allows.
+- **More on profiles:** Reposts and Highlights tabs, and a line showing who you follow that also follows them.
+- **Keyboard shortcuts.** With a keyboard connected, use the same keys as on X: J and K to move, L to like, R to reply, N for a new post. Press ? to see them all.
+- **Photo quality.** Photos are now sharp on Wi-Fi and smaller on mobile data. You can change this in Settings → Feed.
+
+### What's changed
+- The app is about 40% smaller to download.
+- Pictures further down your feed load before you reach them.
+- TalkBack reads each post in one go, with like, reply, repost and more as actions.
+- When Android's "Remove animations" is on, GIFs and motion effects stay still.
+- Grey text in the X and Twitter looks is easier to read.
+
+### What's fixed
+- With several accounts, X's web pages in the app could open signed in as a different account than the one you were using.
+- With greyscale wallpaper colours, the text of the post you had open was hard to read in the feed on the unfolded screen.
+- Like, reply and repost counts are no longer cut off on narrow buttons or with large text.
+- A long username no longer pushes the time off a post.
+
 ## 0.12.0 (2026-12-24)
 
 ### What's new

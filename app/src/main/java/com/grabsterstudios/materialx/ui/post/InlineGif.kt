@@ -44,7 +44,8 @@ private const val SETTLE_MS = 150L
 @Composable
 fun InlineGif(videoUrl: String, modifier: Modifier = Modifier) {
     val container = LocalAppContainer.current
-    val enabled by container.autoplayGifs.collectAsStateWithLifecycle()
+    val autoplay by container.autoplayGifs.collectAsStateWithLifecycle()
+    val enabled = autoplay && !com.grabsterstudios.materialx.designsystem.LocalReducedMotion.current
     val foreground by container.foreground.collectAsStateWithLifecycle()
     val viewer = LocalMediaViewer.current
     val window = LocalWindowInfo.current.containerSize

@@ -65,7 +65,7 @@ fun BottomNavBar(tabs: List<Tab>, selected: Tab?, onSelect: (Tab) -> Unit, modif
                     selected = t == selected,
                     onClick = { onSelect(t) },
                     icon = { TabIcon(t, t == selected, badge = !preview) },
-                    label = { Text(t.label, maxLines = 1) },
+                    label = { TabLabel(t.label) },
                 )
             }
         }
@@ -82,3 +82,15 @@ private fun TabBadge(t: Tab, modifier: Modifier = Modifier) {
         }
     }
 }
+
+/** A tab's name. Large system text stops growing here, where "Notifications" would break in two. */
+@Composable
+internal fun TabLabel(text: String) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides
+            androidx.compose.ui.unit.Density(density.density, density.fontScale.coerceAtMost(TAB_LABEL_MAX_SCALE)),
+    ) { Text(text, maxLines = 1, softWrap = false) }
+}
+
+private const val TAB_LABEL_MAX_SCALE = 1.15f

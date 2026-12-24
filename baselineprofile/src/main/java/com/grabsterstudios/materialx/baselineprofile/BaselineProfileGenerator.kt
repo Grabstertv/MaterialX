@@ -60,6 +60,15 @@ class BaselineProfileGenerator {
             device.findObject(By.desc(tab))?.click()
             Thread.sleep(1_200)
         }
+
+        // Search suggestions and results, bookmarks and lists, through the app's own links.
+        for (link in listOf("https://x.com/search?q=android", "https://x.com/i/bookmarks", "https://x.com/i/lists")) {
+            device.executeShellCommand("am start -W -a android.intent.action.VIEW -d $link $PACKAGE")
+            Thread.sleep(2_500)
+            device.findObject(By.scrollable(true))?.fling(Direction.DOWN)
+            device.waitForIdle()
+            device.pressBack(); device.waitForIdle(); Thread.sleep(600)
+        }
     }
 
     private companion object {

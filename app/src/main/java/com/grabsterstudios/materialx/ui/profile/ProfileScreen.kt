@@ -72,7 +72,11 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.grabsterstudios.materialx.adblock.FilterScope
 import com.grabsterstudios.materialx.LocalAppContainer
+import com.grabsterstudios.materialx.model.TimelineItem
 import com.grabsterstudios.materialx.model.User
+import com.grabsterstudios.materialx.network.knownFollowers
+import com.grabsterstudios.materialx.network.userHighlights
+import com.grabsterstudios.materialx.network.userReposts
 import com.grabsterstudios.materialx.ui.common.RichText
 import com.grabsterstudios.materialx.ui.common.compactCount
 import com.grabsterstudios.materialx.ui.common.displayUrl
@@ -97,12 +101,18 @@ import com.grabsterstudios.materialx.ui.nav.EditProfileKey
 import com.grabsterstudios.materialx.ui.nav.FollowListKey
 import com.grabsterstudios.materialx.ui.nav.ProfileOrigin
 import com.grabsterstudios.materialx.ui.post.PostCache
+import androidx.compose.material.icons.filled.Search
+import com.grabsterstudios.materialx.ui.nav.SearchKey
 import com.grabsterstudios.materialx.ui.slop.LocalSlopSheet
 import com.grabsterstudios.materialx.ui.slop.ProfileSlopAlert
 import com.grabsterstudios.materialx.ui.slop.SlopPill
 import com.grabsterstudios.materialx.ui.slop.SlopTarget
 
-private enum class ProfileTab(val label: String) { Posts("Posts"), Replies("Replies"), Media("Media") }
+private enum class ProfileTab(val label: String) { Posts("Posts"), Replies("Replies"), Media("Media"),
+    Reposts("Reposts"), Highlights("Highlights") }
+
+/** Highlights only shows when there are some. */
+private fun tabsFor(user: User) = ProfileTab.entries.filter { it != ProfileTab.Highlights || user.highlightsCount > 0 }
 
 @Composable
 fun ProfileScreen(handle: String, isRoot: Boolean = false) {
@@ -140,11 +150,21 @@ private fun ProfileContent(user: User, isRoot: Boolean) {
     val nav = LocalNavigator.current
     val scope = rememberCoroutineScope()
     var tab by rememberSaveable { mutableStateOf(ProfileTab.Posts) }
-    val vm = rememberTimeline("profile-${user.id}-${tab.name}", scope = FilterScope.AdsOnly) { cursor ->
+    val container = LocalAppContainer.current
+    val mine = container.viewer.collectAsStateWithLifecycle().value?.id == user.id
+    val tabs = tabsFor(user)
+    LaunchedEffect(tabs) { if (tab !in tabs) tab = ProfileTab.Posts }
+    // A pin or highlight changed: your own profile loads its posts again.
+    val changes = if (mine) container.ownPosts.changes.collectAsStateWithLifecycle().value else 0
+    val vm = rememberTimeline("profile-${user.id}-${tab.name}-$changes", scope = FilterScope.AdsOnly) { cursor ->
         when (tab) {
             ProfileTab.Posts -> repo.userPosts(user.id, cursor)
             ProfileTab.Replies -> repo.userReplies(user.id, cursor)
             ProfileTab.Media -> repo.userMedia(user.id, cursor)
+            ProfileTab.Reposts -> repo.userReposts(user.id, cursor)
+            ProfileTab.Highlights -> repo.userHighlights(user.id, cursor).also { page ->
+                if (mine) container.ownPosts.sawHighlights(page.items.filterIsInstance<TimelineItem.PostItem>().map { it.post.id })
+            }
         }
     }
     val list = rememberLazyListState()
@@ -158,6 +178,7 @@ private fun ProfileContent(user: User, isRoot: Boolean) {
             if (tabs != null) tabs.offset < barPx else list.firstVisibleItemIndex > 0
         }
     }
+    val searchIn = { nav.open(SearchKey("from:${user.handle} ", edit = true)) }
     val selectTab: (ProfileTab) -> Unit = { t ->
         if (t != tab) {
             tab = t
@@ -170,17 +191,22 @@ private fun ProfileContent(user: User, isRoot: Boolean) {
             vm, list,
             contentPadding = PaddingValues(bottom = LocalBottomInset.current),
             refreshable = false,
-            emptyText = if (user.isProtected && !user.following) "These posts are protected." else "No posts yet.",
-            ownPosts = tab == ProfileTab.Posts && LocalAppContainer.current.viewer.collectAsStateWithLifecycle().value?.id == user.id,
+            emptyText = if (user.isProtected && !user.following) "These posts are protected." else when (tab) {
+                ProfileTab.Reposts -> "No reposts yet."
+                ProfileTab.Media -> "No photos or videos yet."
+                else -> "No posts yet."
+            },
+            ownPosts = tab == ProfileTab.Posts && mine,
         ) {
             item("header") {
                 // The back button rides on the banner, so it never floats over the bio.
                 Box {
                     ProfileHeader(user)
                     if (!isRoot) FloatingBack(nav::back)
+                    FloatingBannerButton(Icons.Filled.Search, "Search @${user.handle}'s posts", Modifier.align(Alignment.TopEnd).padding(end = 20.dp), searchIn)
                 }
             }
-            item("tabs") { ProfileTabs(tab, selectTab) }
+            item("tabs") { ProfileTabs(tabs, tab, selectTab) }
         }
         AnimatedVisibility(pinned, enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()), exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())) {
             Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -195,9 +221,10 @@ private fun ProfileContent(user: User, isRoot: Boolean) {
                         navigationIcon = {
                             if (!isRoot) IconButton(onClick = nav::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                         },
+                        actions = { IconButton(onClick = searchIn) { Icon(Icons.Filled.Search, "Search @${user.handle}'s posts") } },
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                     )
-                    ProfileTabs(tab, selectTab, pinned = true)
+                    ProfileTabs(tabs, tab, selectTab, pinned = true)
                 }
             }
         }
@@ -207,13 +234,16 @@ private fun ProfileContent(user: User, isRoot: Boolean) {
 
 /** A translucent back button drawn over a banner. */
 @Composable
-fun FloatingBack(onBack: () -> Unit) {
+fun FloatingBack(onBack: () -> Unit) = FloatingBannerButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", Modifier.padding(start = 20.dp), onBack)
+
+@Composable
+private fun FloatingBannerButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
     FilledIconButton(
-        onClick = onBack,
+        onClick = onClick,
         shapes = IconButtonDefaults.shapes(),
         colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Black.copy(alpha = 0.5f), contentColor = Color.White),
-        modifier = Modifier.statusBarsPadding().padding(start = 20.dp, top = 16.dp).size(48.dp),
-    ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        modifier = modifier.statusBarsPadding().padding(top = 16.dp).size(48.dp),
+    ) { Icon(icon, label) }
 }
 
 /** Content scrolls under the transparent status bar; this keeps it readable. */
@@ -227,9 +257,9 @@ fun StatusBarScrim(modifier: Modifier = Modifier) {
 
 
 @Composable
-private fun ProfileTabs(tab: ProfileTab, onSelect: (ProfileTab) -> Unit, pinned: Boolean = false) {
+private fun ProfileTabs(tabs: List<ProfileTab>, tab: ProfileTab, onSelect: (ProfileTab) -> Unit, pinned: Boolean = false) {
     ContentTabs(
-        ProfileTab.entries, tab, onSelect, { it.label },
+        tabs, tab, onSelect, { it.label }, scrollable = tabs.size > 4,
         containerColor = if (pinned) Color.Transparent else MaterialTheme.colorScheme.surface,
     )
 }
@@ -343,7 +373,44 @@ private fun ProfileHeader(user: User) {
                     nav.open(FollowListKey(user.id, user.handle, "Followers"))
                 }
             }
+            if (viewer != null && viewer?.id != user.id) KnownFollowersRow(user)
         }
+    }
+}
+
+/** "Followed by A, B and 12 others" you follow, opening the whole list. Nothing when there are none. */
+@Composable
+private fun KnownFollowersRow(user: User) {
+    val repo = LocalAppContainer.current.repo
+    val nav = LocalNavigator.current
+    val known by produceState<com.grabsterstudios.materialx.network.KnownFollowers?>(null, user.id) {
+        value = runCatching { repo.knownFollowers(user.id) }.getOrNull()
+    }
+    val shown = known?.takeIf { it.users.isNotEmpty() }
+    AnimatedVisibility(shown != null) {
+        val k = shown ?: return@AnimatedVisibility
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp).clip(MaterialTheme.shapes.large)
+                .clickable(onClickLabel = "See who you know") { nav.open(FollowListKey(user.id, user.handle, "Known")) }
+                .heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) { k.users.take(3).forEach { Avatar(it, 28.dp, clickable = false) } }
+            Text(
+                followedByLine(k.users.map { it.name }, k.total), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp),
+            )
+        }
+    }
+}
+
+/** The first two names, then how many more. */
+internal fun followedByLine(names: List<String>, total: Int): String {
+    val n = names.take(2)
+    val more = total - n.size
+    return "Followed by " + when {
+        more > 0 -> n.joinToString(", ") + " and $more " + if (more == 1) "other" else "others"
+        else -> n.joinToString(" and ")
     }
 }
 

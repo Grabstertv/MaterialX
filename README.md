@@ -138,7 +138,7 @@ For new posts, replies, quotes and threads:
 </details>
 
 <details>
-<summary><b>🔜 Next: 0.10.0, more to read</b></summary>
+<summary><b>✅ 0.10.0: more to read</b></summary>
 
 - [x] Your pinned lists as tabs on Home, in one header row with your account
 - [x] Posts in other languages translated automatically into yours (X's translator or on-device), with the original one tap away
@@ -151,7 +151,7 @@ For new posts, replies, quotes and threads:
 </details>
 
 <details>
-<summary><b>0.11.0: offline and more screens</b></summary>
+<summary><b>✅ 0.11.0: offline and more screens</b></summary>
 
 - [x] Save posts to read offline, and search them
 - [x] Sign out of a single account
@@ -161,7 +161,7 @@ For new posts, replies, quotes and threads:
 </details>
 
 <details>
-<summary><b>0.12.0: your own filters</b></summary>
+<summary><b>✅ 0.12.0: your own filters</b></summary>
 
 - [x] Your own rules: words, patterns, accounts or websites, hidden or collapsed
 - [x] Ad and tracker blocklists for web pages, with your own list links and auto-update
@@ -170,18 +170,21 @@ For new posts, replies, quotes and threads:
 </details>
 
 <details>
-<summary><b>0.13.0: polish, then 1.0</b></summary>
+<summary><b>✅ 0.13.0: polish and missing features</b></summary>
 
-- [ ] Smaller and lighter: image sizes, preloading the next page
-- [ ] Accessibility pass (TalkBack, contrast, touch targets)
-- [ ] Final app icon
-- [ ] Remaining x.com features that still open in a web page
+- [x] Smaller and lighter: a 40% smaller download, photo sizes that fit your screen and connection, pictures loaded ahead
+- [x] Accessibility pass (TalkBack, contrast, touch targets, reduced motion)
+- [x] Final app icon
+- [x] Search: recent searches, suggestions, advanced search, search in a profile, lists
+- [x] Your own posts: pin, highlight, edit and activity; Reposts and Highlights tabs on profiles
+- [x] Unfolded: trends beside Home, and keyboard shortcuts
 
 </details>
 
 <details>
 <summary><b>Later</b></summary>
 
+- [ ] Notification bell on profiles, requesting a Community Note, and a menu on trends
 - [ ] Post preview: see how a post or thread will look on x.com and in MaterialX before you post it
 
 </details>

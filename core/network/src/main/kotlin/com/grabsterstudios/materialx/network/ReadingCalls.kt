@@ -49,9 +49,6 @@ enum class ListPeople(val op: String) { Members("ListMembers"), Followers("ListS
 suspend fun XRepository.listPeople(kind: ListPeople, id: String, cursor: String? = null): TimelinePage =
     TimelineParser.parse(api.query(kind.op, page(cursor) { put("listId", id) }))
 
-suspend fun XRepository.listSearch(query: String, cursor: String? = null): TimelinePage =
-    TimelineParser.parse(api.query("ListSearchTimeline", page(cursor) { put("rawQuery", query); put("querySource", "typed_query") }))
-
 /** Creates a list and returns it. */
 suspend fun XRepository.createList(name: String, description: String, private: Boolean): XList? =
     TimelineParser.parseList(api.mutate("CreateList", ReadingVars.listFields(null, name, description, private))["list"] as? JsonObject)

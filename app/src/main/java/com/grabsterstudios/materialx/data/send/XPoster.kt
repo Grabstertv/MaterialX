@@ -47,7 +47,7 @@ class XPoster(
 
     override suspend fun create(
         text: String, styles: List<TextStyleSpan>, replyTo: String?, quoteUrl: String?, mediaIds: List<String>,
-        cardUri: String?, replyControl: ReplyControl,
+        cardUri: String?, replyControl: ReplyControl, editOf: String?,
     ): Post? {
         val body = text.trim()
         return repo.createPost(
@@ -56,6 +56,7 @@ class XPoster(
             cardUri = cardUri,
             // Replies follow the conversation's own setting; X ignores a limit on them.
             replyControl = if (replyTo == null) replyControl else ReplyControl.Everyone,
+            editOf = editOf,
         )
     }
 

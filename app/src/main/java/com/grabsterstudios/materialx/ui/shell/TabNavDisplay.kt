@@ -93,6 +93,7 @@ import com.grabsterstudios.materialx.ui.post.ThreadSeeds
 import com.grabsterstudios.materialx.ui.nav.ProfileOrigin
 import com.grabsterstudios.materialx.ui.nav.ReportKey
 import com.grabsterstudios.materialx.ui.nav.ZeroSlopKey
+import com.grabsterstudios.materialx.ui.home.SideColumn
 import com.grabsterstudios.materialx.ui.profile.EditProfileScreen
 import com.grabsterstudios.materialx.ui.profile.FollowListScreen
 import com.grabsterstudios.materialx.ui.report.ReportScreen
@@ -132,8 +133,9 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
     val scope = rememberCoroutineScope()
     val split = remember { SplitState(saved) { f -> scope.launch { container.settings.setSplitFraction(f) } } }
     LaunchedEffect(saved) { split.fraction = saved }
-    val listDetail = remember(widthDp >= 840) { TwoPaneStrategy<NavKey>(enabled = widthDp >= 840, split = split) }
+    val listDetail = remember(widthDp >= 840) { TwoPaneStrategy<NavKey>(enabled = widthDp >= 840, split = split, beside = { SideColumn() }) }
     val twoPane = widthDp >= 840
+    val sideColumn by container.sideColumn.collectAsStateWithLifecycle()
     // The post open on the right (if it came from the list) is highlighted in the list.
     val selectedPost = if (twoPane) stack.lastOrNull { it is PostKey && it.inList }?.let { (it as PostKey).id } else null
     val listRole = if (twoPane) PaneRole.List else PaneRole.Single
@@ -225,8 +227,8 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
         predictivePopTransitionSpec = { edge -> predictivePop(edge) },
         entryProvider = entryProvider {
             // On wide screens Home's second column is the deck until a post or profile takes its place.
-            entry<HomeKey>(metadata = TwoPaneStrategy.list()) { Pane(listRole) { HomeScreen() } }
-            entry<SearchKey>(metadata = TwoPaneStrategy.list()) { Pane(listRole) { SearchScreen(it.query, isRoot = it.query == null) } }
+            entry<HomeKey>(metadata = TwoPaneStrategy.list(beside = sideColumn)) { Pane(listRole) { HomeScreen() } }
+            entry<SearchKey>(metadata = TwoPaneStrategy.list()) { Pane(listRole) { SearchScreen(it.query, isRoot = it.query == null, edit = it.edit) } }
             entry<NotificationsKey>(metadata = TwoPaneStrategy.list()) { Pane(listRole) { NotificationsScreen() } }
             entry<PostKey>(metadata = TwoPaneStrategy.detail() + postTransitions) { key ->
                 // Fixed when the page first shows: while it leaves it's no longer in the stack.

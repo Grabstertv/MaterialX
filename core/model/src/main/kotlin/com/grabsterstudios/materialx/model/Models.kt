@@ -22,6 +22,11 @@ data class User(
     val followedBy: Boolean = false,
     val createdAt: String? = null,
     val affiliateBadgeUrl: String? = null,
+    /** Posts pinned to the profile (X allows one). */
+    val pinnedIds: List<String> = emptyList(),
+    /** Premium: this account may highlight its posts. */
+    val canHighlight: Boolean = false,
+    val highlightsCount: Long = 0,
 )
 
 enum class Verification { None, Blue, Business, Government }
@@ -63,6 +68,8 @@ data class Media(
     val hlsUrl: String? = null,
     /** Every progressive MP4 X offers, smallest bitrate first. */
     val variants: List<VideoVariant> = emptyList(),
+    /** X's media id: an edited post keeps its media by it. */
+    val id: String? = null,
 )
 
 @Serializable
@@ -165,7 +172,13 @@ data class Post(
     val translatable: Boolean? = null,
     /** The Space this post shares (its card), opened natively (D72). */
     val spaceId: String? = null,
-)
+    /** Until when (epoch ms) X lets its author change it; null when it can't be edited. */
+    val editableUntilMs: Long? = null,
+) {
+    /** Whether the app can edit it: X says so, and nothing in it would be lost (replies and polls can't be edited). */
+    fun canEdit(now: Long): Boolean =
+        editableUntilMs != null && now < editableUntilMs && repostOf == null && inReplyToId == null && poll == null && media.all { it.id != null }
+}
 
 /** A post's text in another language. [sourceLanguage] is a code ("ja"); [sourceName] X's own name for it, when given. */
 @Serializable

@@ -261,6 +261,7 @@ object TimelineParser {
             communityNoteLinks = result.obj("birdwatch_pivot")?.obj("subtitle")?.let(::noteLinks).orEmpty(),
             communityNoteUrl = result.obj("birdwatch_pivot")?.let { bw -> noteUrl(bw.s("destinationUrl"), bw.obj("note")?.s("rest_id")) },
             isEdited = (result.obj("edit_control")?.arr("edit_tweet_ids")?.size ?: 1) > 1,
+            editableUntilMs = editableUntil(result),
             lang = legacy.s("lang"),
             sensitive = legacy.b("possibly_sensitive"),
             translatable = (result["is_translatable"] as? JsonPrimitive)?.booleanOrNull,
@@ -270,6 +271,16 @@ object TimelineParser {
                 }
             },
         )
+    }
+
+    /** Until when X takes an edit of this post: only its newest version, while edits are left. */
+    private fun editableUntil(result: JsonObject): Long? {
+        val control = result.obj("edit_control") ?: return null
+        val e = control.obj("edit_control_initial") ?: control
+        if (!e.b("is_edit_eligible") || e.l("edits_remaining") <= 0) return null
+        val newest = (e.arr("edit_tweet_ids")?.lastOrNull() as? JsonPrimitive)?.content
+        if (newest != null && newest != result.s("rest_id")) return null
+        return e.l("editable_until_msecs").takeIf { it > 0 }
     }
 
     /** X's feedback actions for this timeline (`responseObjects.feedbackActions`), by key. */
@@ -375,6 +386,7 @@ object TimelineParser {
             durationMs = video?.l("duration_millis")?.takeIf { it > 0 },
             hlsUrl = hls,
             variants = mp4s,
+            id = m.s("id_str"),
         )
     }
 
@@ -421,6 +433,10 @@ object TimelineParser {
             followedBy = rel?.b("followed_by") ?: legacy.b("followed_by"),
             createdAt = core?.s("created_at") ?: legacy.s("created_at"),
             affiliateBadgeUrl = r.obj("affiliates_highlighted_label")?.obj("label")?.obj("badge")?.s("url"),
+            pinnedIds = (r.obj("pinned_items")?.arr("tweet_ids_str") ?: legacy.arr("pinned_tweet_ids_str"))
+                ?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty(),
+            canHighlight = r.obj("highlights_info")?.b("can_highlight_tweets") ?: false,
+            highlightsCount = r.obj("highlights_info")?.l("highlighted_tweets") ?: 0,
         )
     }
 
@@ -509,7 +525,7 @@ object TimelineParser {
      * Suggestions from `1.1/search/typeahead.json`, what x.com's composer asks while you type an
      * @mention or a #hashtag: `users` (legacy user objects) and `topics` / `hashtags` (their text).
      */
-    fun parseTypeahead(root: JsonObject): Typeahead {
+    fun parseTypeahead(root: JsonObject, anyTopic: Boolean = false): Typeahead {
         val users = root.arr("users").objects().mapNotNull { u ->
             User(
                 id = u.s("id_str") ?: u.s("id") ?: return@mapNotNull null,
@@ -526,7 +542,7 @@ object TimelineParser {
         }
         val tags = (root.arr("hashtags").objects().mapNotNull { it.s("hashtag") } +
             root.arr("topics").objects().mapNotNull { it.s("topic") })
-            .map { it.trim() }.filter { it.startsWith("#") && it.length > 1 }
+            .map { it.trim() }.filter { (anyTopic || it.startsWith("#")) && it.length > 1 }
             .distinctBy { it.lowercase() }
         return Typeahead(users, tags)
     }

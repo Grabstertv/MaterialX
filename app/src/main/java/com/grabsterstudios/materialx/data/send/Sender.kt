@@ -32,6 +32,8 @@ interface Poster {
     suspend fun create(
         text: String, styles: List<TextStyleSpan>, replyTo: String?, quoteUrl: String?, mediaIds: List<String>,
         cardUri: String? = null, replyControl: ReplyControl = ReplyControl.Everyone,
+        /** Set to change that post instead of making a new one. */
+        editOf: String? = null,
     ): Post?
     /**
      * Hands a single post to X's own scheduler for [at] (epoch ms), or changes the one with id
@@ -210,7 +212,7 @@ class Sender(
                 val card = seg.poll?.let { via.pollCard(it) }
                 // X answering without the post means it wasn't made (a reply to a deleted post): kept
                 // as failed rather than reported as posted.
-                val post = via.create(seg.text, seg.styles, previous, if (n == 1) d.quoteUrl else null, ids, card, d.replyControl)
+                val post = via.create(seg.text, seg.styles, previous, if (n == 1) d.quoteUrl else null, d.keepMedia + ids, card, d.replyControl, d.editOf)
                     ?: throw IllegalStateException("X didn't confirm it was posted. Check your profile before trying again")
                 posted = n
                 if (first == null) first = post
@@ -218,7 +220,7 @@ class Sender(
                 previous = post.id
             }
             store.delete(d.id)
-            if (own && d.replyToId == null) first?.let { p -> _sent.update { (listOf(p) + it).take(20) } }
+            if (own && d.replyToId == null) first?.let { p -> _sent.update { l -> (listOf(p) + l.filter { it.id != d.editOf }).take(20) } }
             set(d, SendState.Done(first))
             _events.tryEmit(SendEvent.Sent(d, first))
             delay(DONE_LINGER_MS)

@@ -6,6 +6,14 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import com.grabsterstudios.materialx.designsystem.LocalScreenReader
+import com.grabsterstudios.materialx.ui.slop.coveredBy
+import com.grabsterstudios.materialx.ui.slop.reveal
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.foundation.clickable
@@ -74,6 +82,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.model.User
+import com.grabsterstudios.materialx.ui.nav.KeyCursor
 import com.grabsterstudios.materialx.ui.nav.LocalPaneRole
 import com.grabsterstudios.materialx.ui.nav.LocalSelectedPostId
 import com.grabsterstudios.materialx.ui.nav.PaneRole
@@ -120,12 +129,16 @@ fun PostCard(
     val motion = MaterialTheme.motionScheme
     val outer by animateDpAsState(if (pressed) 18.dp else if (selected) 36.dp else OUTER, motion.fastSpatialSpec(), label = "corner")
     // The post open on the right is lifted and tinted in the feed, so the two columns read as one.
+    // Not primaryContainer: greyscale wallpaper colours make that light in dark mode, under light text.
     val color by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primaryContainer else containerColor, motion.defaultEffectsSpec(), label = "selected",
+        if (selected) MaterialTheme.colorScheme.secondaryContainer else containerColor, motion.defaultEffectsSpec(), label = "selected",
     )
     val lift by animateDpAsState(if (selected) 6.dp else 0.dp, motion.defaultSpatialSpec(), label = "lift")
 
     val container = LocalAppContainer.current
+    val slop = rememberSlopInfo(shown)
+    // With TalkBack the card is one stop that reads the whole post, its buttons as actions (D79).
+    val speech = if (LocalScreenReader.current) rememberPostSpeech(post, shown, socialContext, slop) else null
     Surface(
         onClick = {
             // The thread is asked for now, so it's usually there by the time the post has opened (D69).
@@ -135,13 +148,14 @@ fun PostCard(
         shape = cardShape(position, outer),
         color = color,
         shadowElevation = lift,
+        border = if (KeyCursor.postId == shown.id) androidx.compose.foundation.BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else null,
         interactionSource = interaction,
         // Connected cards sit 2dp apart; groups and single cards get 8dp between them.
         modifier = modifier.fillMaxWidth().padding(
             start = 12.dp, end = 12.dp,
             top = if (position == CardPosition.Single || position == CardPosition.First) 4.dp else 1.dp,
             bottom = if (position == CardPosition.Single || position == CardPosition.Last) 4.dp else 1.dp,
-        ).sharedPost(shown.id, cardShape(position, outer)),
+        ).then(speech ?: Modifier).sharedPost(shown.id, cardShape(position, outer)),
     ) {
         val accent = MaterialTheme.colorScheme.tertiary
         val reposted = post.repostOf != null
@@ -153,19 +167,55 @@ fun PostCard(
                     val w = 4.dp.toPx()
                     drawRoundRect(accent, Offset(0f, 28.dp.toPx()), Size(w, size.height - 56.dp.toPx()), CornerRadius(w, w))
                 } else Modifier)
-                .padding(top = 14.dp, bottom = 8.dp),
+                .padding(top = if (reposted) 4.dp else 14.dp, bottom = 8.dp)
+                .then(if (speech != null) Modifier.clearAndSetSemantics {} else Modifier),
         ) {
             when {
                 reposted -> RepostHeader(post.author)
                 socialContext != null -> ContextChip(if (socialContext.contains("Pinned", true)) Icons.Filled.PushPin else null, socialContext)
             }
             PostHeader(shown, Modifier.padding(start = 16.dp, end = 4.dp))
-            val slop = rememberSlopInfo(shown)
             SlopVeiled(shown, slop) { PostBody(shown, Modifier.padding(horizontal = 16.dp), collapsible = true) }
             StatsLine(shown, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
             ActionRow(shown, Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp))
         }
     }
+}
+
+/** The card's spoken text and its actions, for a screen reader. */
+@Composable
+private fun rememberPostSpeech(post: Post, shown: Post, context: String?, slop: com.grabsterstudios.materialx.ui.slop.SlopInfo?): Modifier {
+    val container = LocalAppContainer.current
+    val nav = LocalNavigator.current
+    val compose = com.grabsterstudios.materialx.ui.compose.LocalCompose.current
+    val viewer = com.grabsterstudios.materialx.ui.nav.LocalMediaViewer.current
+    val activity = androidx.compose.ui.platform.LocalContext.current
+    val inList = LocalPaneRole.current == PaneRole.List
+    val interactions = container.interactions
+    val state = interactions.posts.collectAsStateWithLifecycle().value[shown.id] ?: interactions.stateOf(shown)
+    val translation = rememberTranslation(shown)
+    val covered = coveredBy(shown, slop)
+    val text = translation?.takeIf { it.showing }?.result?.text ?: shown.text
+    val said = postSpeech(shown, state, text, post.author.takeIf { post.repostOf != null }, context, covered)
+    fun action(label: String, run: () -> Unit) = CustomAccessibilityAction(label) { run(); true }
+    val actions = buildList {
+        if (covered != null) add(action("Show post") { reveal(shown) })
+        add(action(if (state.liked) "Unlike" else "Like") { interactions.toggleLike(shown) })
+        add(action("Reply") { compose.open(com.grabsterstudios.materialx.ui.compose.ComposeRequest(replyTo = shown)) })
+        add(action(if (state.reposted) "Undo repost" else "Repost") { interactions.toggleRepost(shown) })
+        add(action("Quote") { compose.open(com.grabsterstudios.materialx.ui.compose.ComposeRequest(quote = shown)) })
+        add(action(if (state.bookmarked) "Remove bookmark" else "Bookmark") { interactions.toggleBookmark(shown) })
+        add(action("Share") {
+            activity.startActivity(android.content.Intent.createChooser(
+                android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, container.cleanLink(shown.url())), null,
+            ))
+        })
+        add(action("Open profile") { nav.open(ProfileKey(shown.author.handle)) })
+        // Covered or sensitive media stays behind its own warning, on the post's page.
+        if (shown.media.isNotEmpty() && !shown.sensitive && covered == null) add(action("View media") { viewer.open(shown.media, 0) })
+        shown.quoted?.let { q -> add(action("Open quoted post") { nav.open(PostKey(q.id, inList = inList)) }) }
+    }
+    return Modifier.semantics { contentDescription = said; customActions = actions }
 }
 
 /** Everything between the header and the actions. Shared with the focal post in detail. */
@@ -233,9 +283,10 @@ fun PostBody(
 private fun RepostHeader(reposter: User) {
     val nav = LocalNavigator.current
     Row(
-        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
-            .clip(RoundedCornerShape(50)).clickable { nav.open(ProfileKey(reposter.handle)) }
-            .padding(end = 8.dp),
+        // 48dp to touch; the card gives up its own padding for it, so it looks the same as 28dp.
+        Modifier.padding(start = 16.dp, end = 16.dp)
+            .clip(RoundedCornerShape(50)).clickable(onClickLabel = "Open profile") { nav.open(ProfileKey(reposter.handle)) }
+            .heightIn(min = 48.dp).padding(end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
@@ -266,11 +317,11 @@ fun StatsLine(
     data class Stat(val icon: ImageVector, val n: Long, val label: String, val tab: EngagementTab? = null)
     val open = onOpen != null
     val stats = listOfNotNull(
-        post.viewCount?.takeIf { it > 0 }?.let { Stat(Icons.Outlined.BarChart, it, "views") },
+        post.viewCount?.takeIf { it > 0 }?.let { Stat(Icons.Outlined.BarChart, it, if (it == 1L) "view" else "views") },
         post.repostCount.takeIf { open && it > 0 }?.let { Stat(Icons.Outlined.Repeat, it, "reposts", EngagementTab.Reposts) },
-        post.quoteCount.takeIf { it > 0 }?.let { Stat(Icons.Outlined.FormatQuote, it, "quotes", EngagementTab.Quotes) },
+        post.quoteCount.takeIf { it > 0 }?.let { Stat(Icons.Outlined.FormatQuote, it, if (it == 1L) "quote" else "quotes", EngagementTab.Quotes) },
         post.likeCount.takeIf { open && own && it > 0 }?.let { Stat(Icons.Outlined.FavoriteBorder, it, "likes", EngagementTab.Likes) },
-        post.bookmarkCount.takeIf { it > 0 }?.let { Stat(Icons.Outlined.BookmarkBorder, it, "bookmarks") },
+        post.bookmarkCount.takeIf { it > 0 }?.let { Stat(Icons.Outlined.BookmarkBorder, it, if (it == 1L) "bookmark" else "bookmarks") },
     )
     if (stats.isEmpty()) return
     val color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -282,7 +333,7 @@ fun StatsLine(
                 if (!open) Modifier else Modifier
                     .clip(CircleShape)
                     .then(if (tappable) Modifier.clickable(role = Role.Button) { onOpen!!(tab!!) } else Modifier)
-                    .heightIn(min = 40.dp)
+                    .heightIn(min = if (tappable) 48.dp else 40.dp)
                     .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

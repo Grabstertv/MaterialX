@@ -61,6 +61,8 @@ class SettingsRepository(private val context: Context) {
         val autoplayGifs = booleanPreferencesKey("feed_autoplay_gifs")
         val mediaCarousel = booleanPreferencesKey("feed_media_carousel")
         val mediaActual = booleanPreferencesKey("feed_media_actual")
+        val photoQuality = stringPreferencesKey("feed_photo_quality")
+        val sideColumn = booleanPreferencesKey("feed_side_column")
         val motionBlur = booleanPreferencesKey("feed_motion_blur")
         val videoPip = booleanPreferencesKey("video_pip")
         val newPosts = booleanPreferencesKey("feed_new_posts_button")
@@ -174,6 +176,32 @@ class SettingsRepository(private val context: Context) {
     val mediaActual: Flow<Boolean> = context.dataStore.data.map { it[K.mediaActual] ?: false }
 
     suspend fun setMediaActual(on: Boolean) { context.dataStore.edit { it[K.mediaActual] = on } }
+
+    private fun recentKey(account: String) = stringPreferencesKey("search_recent_$account")
+
+    private fun decodeRecent(json: String?): List<String> =
+        json?.let { runCatching { kotlinx.serialization.json.Json.decodeFromString<List<String>>(it) }.getOrNull() }.orEmpty()
+
+    /** An account's latest searches, newest first. */
+    fun recentSearches(account: String): Flow<List<String>> = context.dataStore.data.map { decodeRecent(it[recentKey(account)]) }
+
+    suspend fun editRecentSearches(account: String, change: (List<String>) -> List<String>) {
+        context.dataStore.edit { p ->
+            val next = change(decodeRecent(p[recentKey(account)]))
+            if (next.isEmpty()) p.remove(recentKey(account)) else p[recentKey(account)] = kotlinx.serialization.json.Json.encodeToString(next)
+        }
+    }
+
+    /** Trends and who to follow beside Home on a wide screen. On by default. */
+    val sideColumn: Flow<Boolean> = context.dataStore.data.map { it[K.sideColumn] ?: true }
+    suspend fun setSideColumn(on: Boolean) { context.dataStore.edit { it[K.sideColumn] = on } }
+
+    /** How sharp photos load in lists: by connection, always sharp, or always small. */
+    val photoQuality: Flow<com.grabsterstudios.materialx.model.PhotoQuality> = context.dataStore.data.map { p ->
+        com.grabsterstudios.materialx.model.PhotoQuality.entries.firstOrNull { it.name == p[K.photoQuality] } ?: com.grabsterstudios.materialx.model.PhotoQuality.Auto
+    }
+
+    suspend fun setPhotoQuality(q: com.grabsterstudios.materialx.model.PhotoQuality) { context.dataStore.edit { it[K.photoQuality] = q.name } }
 
     /** Lists blur a little along the scroll while they move fast (fling, jump to top). On by default. */
     val motionBlur: Flow<Boolean> = context.dataStore.data.map { it[K.motionBlur] ?: false }

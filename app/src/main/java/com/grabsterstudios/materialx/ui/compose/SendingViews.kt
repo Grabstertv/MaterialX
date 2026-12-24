@@ -32,6 +32,10 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -122,7 +126,9 @@ fun SendingPill(modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.surfaceContainerHighest,
             shape = RoundedCornerShape(28.dp),
             shadowElevation = 6.dp,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).widthIn(max = 560.dp).fillMaxWidth(),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).widthIn(max = 560.dp).fillMaxWidth()
+                // Said once per stage, not on every tick of the countdown.
+                .semantics { liveRegion = LiveRegionMode.Polite; contentDescription = if (shown.state is SendState.Waiting) "Sending soon" else "Sending your post" },
         ) {
             Row(Modifier.padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 viewer?.let { Avatar(it, 36.dp, clickable = false) }

@@ -133,7 +133,8 @@ suspend fun LazyListState.fastScrollToTop() {
  */
 @Composable
 fun Modifier.scrollMotionBlur(state: LazyListState): Modifier {
-    val on by LocalAppContainer.current.motionBlur.collectAsStateWithLifecycle()
+    val wanted by LocalAppContainer.current.motionBlur.collectAsStateWithLifecycle()
+    val on = wanted && !com.grabsterstudios.materialx.designsystem.LocalReducedMotion.current
     val b = remember(state) { state.blur() }
     val measure = remember(b) {
         object : NestedScrollConnection {

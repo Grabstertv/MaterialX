@@ -46,6 +46,9 @@ import com.grabsterstudios.materialx.designsystem.Motion
 import com.grabsterstudios.materialx.network.NotLoggedInException
 import com.grabsterstudios.materialx.ui.media.MediaViewer
 import com.grabsterstudios.materialx.ui.nav.HomeKey
+import com.grabsterstudios.materialx.ui.nav.KeyCursor
+import com.grabsterstudios.materialx.ui.nav.SearchKey
+import com.grabsterstudios.materialx.ui.nav.Shortcut
 import com.grabsterstudios.materialx.ui.nav.LocalMediaViewer
 import com.grabsterstudios.materialx.ui.nav.LocalNavigator
 import com.grabsterstudios.materialx.ui.nav.LocalSharedTransition
@@ -119,6 +122,9 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
     val currentTab = rememberUpdatedState(tab)
     val stacks: Map<Tab, NavBackStack<NavKey>> = Tab.entries.associateWith { rememberNavBackStack(it.root) }
     val stack = stacks.getValue(tab)
+    // The same limit as the two columns in TabNavDisplay.
+    val windowWidth = with(androidx.compose.ui.platform.LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp().value }
+    val twoColumns = rememberUpdatedState(windowWidth >= 840)
     var barVisible by remember { mutableStateOf(true) }
     // The compose button comes back whenever the screen changes (it only tucks away while scrolling).
     LaunchedEffect(tab, stacks.getValue(tab).size) { barVisible = true }
@@ -214,10 +220,14 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
         container.sender.events.collect { e ->
             when (e) {
                 is SendEvent.Part -> container.createdPosts.tryEmit(e.post to e.replyTo)
-                is SendEvent.Sent -> navigator.showMessage(
-                    when { e.draft.isThread -> "Thread posted"; e.draft.replyToId != null -> "Reply posted"; e.draft.quoteUrl != null -> "Quote posted"; else -> "Posted" },
+                is SendEvent.Sent -> {
+                    // An edit comes back as a new post: the old version goes from every list.
+                    e.draft.editOf?.let { container.deletedPosts.value += it }
+                    navigator.showMessage(
+                    when { e.draft.editOf != null -> "Post updated"; e.draft.isThread -> "Thread posted"; e.draft.replyToId != null -> "Reply posted"; e.draft.quoteUrl != null -> "Quote posted"; else -> "Posted" },
                     action = e.first?.let { p -> "View" to { navigator.open(PostKey(p.id)) } },
-                )
+                    )
+                }
                 is SendEvent.Scheduled -> navigator.showMessage(
                     "Scheduled for ${scheduleLabel(e.at)}. X will post it then.",
                 )
@@ -294,6 +304,52 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
                 return Offset.Zero
             }
         }
+    }
+
+    // Hardware keyboard shortcuts (D80).
+    var shortcutHelp by remember { mutableStateOf(false) }
+    var repostAsk by remember { mutableStateOf<com.grabsterstudios.materialx.model.Post?>(null) }
+    val onShortcut = rememberUpdatedState<(Shortcut) -> Boolean> { s ->
+        val page = stack.lastOrNull()
+        // Something on top, or a web page: its keys are its own.
+        if (compose.request != null || viewerState.isOpen || drawer.isOpen || page is WebKey || (page != null && isSettingsKey(page) && s.group == "Posts")) return@rememberUpdatedState false
+        // The post under the ring, else the one whose page is open.
+        fun onPost(act: (com.grabsterstudios.materialx.model.Post) -> Unit): Boolean {
+            val p = KeyCursor.post() ?: (page as? PostKey)?.let { com.grabsterstudios.materialx.ui.post.PostCache[it.id] } ?: return false
+            act(p); return true
+        }
+        fun go(t: Tab, key: NavKey) { if (t in tabs) selectTab(t) else navigator.open(key) }
+        when (s) {
+            Shortcut.Next -> { scope.launch { KeyCursor.move(down = true) }; true }
+            Shortcut.Previous -> { scope.launch { KeyCursor.move(down = false) }; true }
+            Shortcut.Open -> KeyCursor.post()?.let { navigator.open(PostKey(it.id, inList = twoColumns.value)); true } ?: false
+            Shortcut.Like -> onPost { container.interactions.toggleLike(it) }
+            Shortcut.Bookmark -> onPost { container.interactions.toggleBookmark(it) }
+            Shortcut.Reply -> onPost { compose.open(com.grabsterstudios.materialx.ui.compose.ComposeRequest(replyTo = it)) }
+            Shortcut.Repost -> onPost { repostAsk = it }
+            Shortcut.NewPost -> { onCompose(); true }
+            Shortcut.Search -> { navigator.open(SearchKey("", edit = true)); true }
+            Shortcut.Home -> { go(Tab.Home, HomeKey); true }
+            Shortcut.Explore -> { go(Tab.Search, SearchKey()); true }
+            Shortcut.Notifications -> { go(Tab.Notifications, NotificationsKey); true }
+            Shortcut.Profile -> { container.viewer.value?.let { navigator.open(ProfileKey(it.handle)) }; true }
+            Shortcut.Help -> { shortcutHelp = true; true }
+            Shortcut.Back -> false
+        }
+    }
+    DisposableEffect(Unit) {
+        val handler: (Shortcut) -> Boolean = { onShortcut.value(it) }
+        KeyCursor.onShortcut = handler
+        onDispose { if (KeyCursor.onShortcut === handler) KeyCursor.onShortcut = null; KeyCursor.postId = null }
+    }
+    if (shortcutHelp) ShortcutHelp { shortcutHelp = false }
+    repostAsk?.let { p ->
+        RepostChoice(
+            reposted = container.interactions.stateOf(p).reposted,
+            onRepost = { repostAsk = null; container.interactions.toggleRepost(p) },
+            onQuote = { repostAsk = null; compose.open(com.grabsterstudios.materialx.ui.compose.ComposeRequest(quote = p)) },
+            onDismiss = { repostAsk = null },
+        )
     }
 
     val chromeHost = remember { ChromeHost() }

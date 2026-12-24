@@ -158,23 +158,34 @@ private fun captureSession(): XSession? {
 }
 
 /** Puts [session]'s cookies in the WebView jar so the Grok/Chat/web screens act as that account. */
-fun syncWebCookies(session: XSession) {
+fun syncWebCookies(session: XSession, done: () -> Unit = {}) {
     val cm = CookieManager.getInstance()
     cm.removeAllCookies { _ ->
         session.cookies.split(';').map { it.trim() }.filter { '=' in it }.forEach { kv ->
             cm.setCookie("https://x.com", "$kv; Domain=.x.com; Path=/; Secure")
         }
         cm.flush()
+        done()
     }
 }
 
 /**
- * Signs the web pages back in when the WebView lost its login: "Add account" empties the jar, and
- * only its Cancel button filled it again, so closing the app there left them signed out.
+ * Makes sure the WebView is signed in as the app's active account before a web page opens, and at
+ * startup: its cookies are missing (closed during "Add account") or another account's (seen on
+ * 2026-12-24 after switching), and then X's pages would act as the wrong person.
  */
-fun restoreWebCookies(session: XSession) {
-    val jar = CookieManager.getInstance().getCookie("https://x.com")
-    if (jar == null || XSession(jar).authToken.isNullOrEmpty()) syncWebCookies(session)
+suspend fun matchWebCookies(session: XSession) {
+    if (!isWebSessionOf(CookieManager.getInstance().getCookie("https://x.com"), session)) suspendCancellableCoroutine { c ->
+        syncWebCookies(session) { c.resume(Unit) { _, _, _ -> } }
+    }
+}
+
+/** Whether the cookies in [jar] sign in as [session]'s account. X may renew that account's tokens there, so its id decides when known. */
+internal fun isWebSessionOf(jar: String?, session: XSession): Boolean {
+    val web = XSession(jar ?: return false)
+    if (!web.isValid) return false
+    val webId = web.cookie("twid")?.let { URLDecoder.decode(it, "UTF-8") }?.substringAfter("u=")?.trim('"')
+    return if (webId != null && session.userId != null) webId == session.userId else web.authToken == session.authToken
 }
 
 /** Logging out clears the WebView's cookies too, so the next login starts clean. */

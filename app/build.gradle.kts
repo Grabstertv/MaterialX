@@ -25,7 +25,7 @@ android {
         targetSdk = 37
         // CI passes the tag: -PversionName=0.1.0 -PversionCode=<run number>.
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
-        versionName = (project.findProperty("versionName") as String?) ?: "0.12.0"
+        versionName = (project.findProperty("versionName") as String?) ?: "0.13.0"
         // Phones only (D67): ML Kit's translator brings ~16 MB of native code per CPU type, and
         // x86 is only emulators and Chromebooks.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
@@ -76,6 +76,13 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+    // The translator's native code, stored twice (one per CPU type), was 28 of the APK's 39 MB.
+    // Compressed in the APK, unpacked at install (D78).
+    packaging { jniLibs { useLegacyPackaging = true } }
+    lint {
+        // local.properties is per PC and never committed; how it writes its path isn't ours to judge.
+        disable += "PropertyEscape"
     }
     buildFeatures {
         compose = true

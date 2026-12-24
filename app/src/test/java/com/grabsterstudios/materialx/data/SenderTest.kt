@@ -40,14 +40,16 @@ class SenderTest {
         val cardOf = mutableMapOf<String, String?>()
         val scheduled = mutableListOf<Triple<String, List<String>, Long>>()
         val replaced = mutableListOf<String?>()
+        val edits = mutableListOf<Pair<String, List<String>>>()
         override suspend fun upload(media: DraftMedia, onProgress: (Float?) -> Unit): String {
             onProgress(0.5f); uploads += media.path; return "m${uploads.size}"
         }
         override suspend fun pollCard(poll: DraftPoll): String { cards += poll.filled; return "card://${cards.size}" }
         override suspend fun create(
             text: String, styles: List<TextStyleSpan>, replyTo: String?, quoteUrl: String?, mediaIds: List<String>,
-            cardUri: String?, replyControl: ReplyControl,
+            cardUri: String?, replyControl: ReplyControl, editOf: String?,
         ): Post? {
+            if (editOf != null) edits += editOf to mediaIds
             if (text in failOn) throw IllegalStateException("No network")
             if (text in silentOn) return null
             created += Triple(text, replyTo, quoteUrl)
@@ -83,6 +85,19 @@ class SenderTest {
         assertNull(store["d"])
         advanceTimeBy(10_000); runCurrent()
         assertTrue(s.outgoing.value.isEmpty())
+    }
+
+    @Test fun anEditReplacesThePostAndKeepsItsPhotos() = runTest {
+        val store = DraftStore(tmp.newFolder())
+        val poster = FakePoster()
+        val s = sender(store, poster, undo = 0)
+        s.enqueue(draft("fixed").copy(editOf = "9", keepMedia = listOf("m-old")))
+        advanceTimeBy(10); runCurrent()
+        // Text removed, photo left: still sent.
+        s.enqueue(draft("").copy(id = "e2", editOf = "10", keepMedia = listOf("m2")))
+        advanceTimeBy(10); runCurrent()
+        assertEquals(listOf("9" to listOf("m-old"), "10" to listOf("m2")), poster.edits)
+        assertNull(store["d"])
     }
 
     @Test fun sendNowSkipsTheWait() = runTest {

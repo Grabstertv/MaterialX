@@ -41,6 +41,7 @@ import androidx.compose.ui.draganddrop.mimeTypes
 import androidx.compose.ui.draganddrop.toAndroidDragEvent
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Poll
+import androidx.compose.material3.Button
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
@@ -196,6 +197,9 @@ internal fun ComposeContent(
     val state = remember(request) { ComposerState(request, container.drafts, context.contentResolver) }
     val segments = state.segments
     val editingOnX = state.editingOnX
+    val editing = state.editOf != null
+    // Both change one post that is already on X: no thread, poll, template or drafts beside it.
+    val single = editingOnX != null || editing
     var keptIds by state::keptIds
     var replyControl by state::replyControl
     var scheduleAt by state::scheduleAt
@@ -220,7 +224,7 @@ internal fun ComposeContent(
     fun buildDraft(parts: List<ComposerState.Part>) = state.buildDraft(parts)
     suspend fun saveDraft(parts: List<ComposerState.Part>) {
         // A post scheduled on X lives on X: changes to it aren't kept as a draft.
-        if (editingOnX != null) return
+        if (editingOnX != null || request.edit != null) return
         val saved = kotlinx.coroutines.withContext(Dispatchers.IO) {
             if (handedOff.get()) return@withContext false
             val d = buildDraft(parts)
@@ -274,6 +278,10 @@ internal fun ComposeContent(
             val changed = segments.firstOrNull()?.text != editingOnX.text || segments.size > 1 || segments.any { it.media.isNotEmpty() } ||
                 keptIds != editingOnX.mediaIds || scheduleAt != editingOnX.executeAt
             if (changed) { onKeepOpen(); confirmDiscard = true } else close()
+            return
+        }
+        if (request.edit != null) {
+            if (state.editChanged()) { onKeepOpen(); confirmDiscard = true } else close()
             return
         }
         if (segments.any { !it.isEmpty }) { onKeepOpen(); confirmDiscard = true } else {
@@ -459,6 +467,7 @@ internal fun ComposeContent(
                 Text(
                     when {
                         editingOnX != null -> "Scheduled post"
+                        editing -> "Edit post"
                         segments.size > 1 -> "New thread"; replying -> "Reply"; request.quote != null -> "Quote"; else -> "New post"
                     },
                     style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1,
@@ -466,14 +475,17 @@ internal fun ComposeContent(
                     modifier = Modifier.weight(1f).padding(start = 4.dp),
                 )
                 // Drafts, scheduled posts and templates, one tap away (this one is kept on the way out).
-                if (editingOnX == null) {
+                if (!single) {
                     TextButton(
                         onClick = { focusManager.clearFocus(); keyboard?.hide(); showDrafts = true },
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) { Text("Unsent") }
                     Spacer(Modifier.width(4.dp))
                 }
-                PostSplitButton(
+                if (editing) Button(
+                    onClick = { send() }, enabled = canPost && (request.edit == null || state.editChanged()),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text("Update") } else PostSplitButton(
                     label = when {
                         scheduleAt != null -> "Schedule"
                         segments.size > 1 -> "Post all"; replying -> "Reply"; else -> "Post"
@@ -557,7 +569,7 @@ internal fun ComposeContent(
                             onMedia = { receive(it) },
                             kept = if (i == 0) keptIds.size else 0,
                             onRemoveKept = { keptIds = emptyList() },
-                            keptUrls = editingOnX?.mediaUrls.orEmpty(),
+                            keptUrls = state.keptUrls,
                         )
                     }
                     // Gone from the screen: now it leaves the thread.
@@ -569,14 +581,14 @@ internal fun ComposeContent(
                     if (i == 0) request.quote?.let { QuoteCard(it, Modifier.padding(start = 72.dp, end = 16.dp, top = 4.dp)) }
                 }
                 // Who can reply, for the whole post or thread (replies follow their conversation's).
-                if (!replying && editingOnX == null) item("reply-control") {
+                if (!replying && !single) item("reply-control") {
                     ReplyControlRow(
                         replyControl, enabled = true,
                         onClick = { focusManager.clearFocus(); keyboard?.hide(); replySheet = true },
                         modifier = Modifier.padding(start = 56.dp, top = 4.dp),
                     )
                 }
-                if (editingOnX == null) item("add") {
+                if (!single) item("add") {
                     // Threads: another post continues from the last one, whether or not it has text yet.
                     FilledTonalButton(
                         onClick = {
@@ -674,7 +686,7 @@ internal fun ComposeContent(
                 Spacer(Modifier.width(8.dp))
                 FilledTonalIconButton(
                     onClick = { seg.poll = DraftPoll() },
-                    enabled = seg.poll == null && seg.media.isEmpty() && editingOnX == null,
+                    enabled = seg.poll == null && seg.media.isEmpty() && !single,
                     shapes = IconButtonDefaults.shapes(),
                     modifier = Modifier.size(48.dp),
                 ) { Icon(Icons.Outlined.Poll, "Add a poll") }
@@ -727,7 +739,7 @@ internal fun ComposeContent(
                         compose.replace(ComposeRequest(scheduled = st))
                     }
                 },
-                onSaveTemplate = if (segments.any { !it.isEmpty } && editingOnX == null) ({ templateName = "" }) else null,
+                onSaveTemplate = if (segments.any { !it.isEmpty } && !single) ({ templateName = "" }) else null,
             )
         }
     }
@@ -739,7 +751,7 @@ internal fun ComposeContent(
             title = {
                 Text(
                     when {
-                        editingOnX != null -> "Discard your changes?"
+                        editingOnX != null || request.edit != null -> "Discard your changes?"
                         held -> "Keep it scheduled?"
                         segments.size > 1 -> "Save this thread?"
                         else -> "Save this post?"
@@ -750,6 +762,7 @@ internal fun ComposeContent(
                 Text(
                     when {
                         editingOnX != null -> "The post stays scheduled on X as it was."
+                        request.edit != null -> "The post stays as it is on X."
                         held -> "It goes out ${scheduleLabel(scheduleAt!!)} with your changes, or you can delete it."
                         else -> "Keep it in Drafts on this phone to finish later, or discard it."
                     },
@@ -757,7 +770,7 @@ internal fun ComposeContent(
             },
             confirmButton = {
                 Row {
-                    if (editingOnX != null) {
+                    if (editingOnX != null || request.edit != null) {
                         TextButton(onClick = { confirmDiscard = false; discard() }) { Text("Discard") }
                     } else {
                         TextButton(onClick = { confirmDiscard = false; discard() }) { Text(if (held) "Delete" else "Discard") }

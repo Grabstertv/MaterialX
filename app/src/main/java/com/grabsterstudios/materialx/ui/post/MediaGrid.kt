@@ -58,7 +58,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import com.grabsterstudios.materialx.data.PhotoSizes
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -304,6 +306,9 @@ private fun MediaCell(
     val viewer = LocalMediaViewer.current
     if (registerBounds) DisposableEffect(m.url) { onDispose { viewer.thumbBounds.remove(m.url) } }
     val origin = remember { floatArrayOf(0f, 0f) }
+    // At the size of this cell, or small on mobile data (D78).
+    val context = LocalContext.current
+    val picture = remember(m.previewUrl) { PhotoSizes.request(context, m).build() }
     Box(
         modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .then(
@@ -332,8 +337,8 @@ private fun MediaCell(
             )
         }
         AsyncImage(
-            model = m.previewUrl,
-            contentDescription = m.altText,
+            model = picture,
+            contentDescription = mediaLabel(media, index),
             contentScale = if (fit) ContentScale.Fit else ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )

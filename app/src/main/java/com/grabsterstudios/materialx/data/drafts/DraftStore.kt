@@ -86,10 +86,15 @@ data class Draft(
     val schedule: DraftSchedule? = null,
     /** A template's name (templates only; empty = its first line). */
     val name: String = "",
+    /** The post this changes (an edit), and the ids of its photos and videos that stay on it. */
+    val editOf: String? = null,
+    val keepMedia: List<String> = emptyList(),
 ) {
     /** The parts still to post: all of them, or those after a thread's posted ones. */
-    val remaining: List<DraftSegment> get() = segments.filter { !it.isEmpty }.drop(failure?.posted ?: 0)
-    val isEmpty: Boolean get() = segments.all { it.isEmpty }
+    val remaining: List<DraftSegment> get() =
+        if (keepMedia.isNotEmpty()) segments.take(1) // an edit left with only its photos
+        else segments.filter { !it.isEmpty }.drop(failure?.posted ?: 0)
+    val isEmpty: Boolean get() = segments.all { it.isEmpty } && keepMedia.isEmpty()
     val isThread: Boolean get() = segments.count { !it.isEmpty } > 1
 }
 

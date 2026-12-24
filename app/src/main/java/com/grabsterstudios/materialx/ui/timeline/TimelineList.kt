@@ -111,6 +111,8 @@ import com.grabsterstudios.materialx.data.send.SendState
 import com.grabsterstudios.materialx.designsystem.LocalBrandInk
 import com.grabsterstudios.materialx.ui.communities.CommunityRow
 import com.grabsterstudios.materialx.ui.nav.LocalListViewport
+import com.grabsterstudios.materialx.ui.nav.KeyCursor
+import com.grabsterstudios.materialx.ui.nav.KeyList
 import com.grabsterstudios.materialx.ui.nav.LocalSelectedPostId
 import com.grabsterstudios.materialx.ui.post.PostCache
 import kotlinx.coroutines.withTimeoutOrNull
@@ -152,9 +154,11 @@ fun TimelineList(
     LaunchedEffect(listState, vm) {
         snapshotFlow {
             val info = listState.layoutInfo
-            ((info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 6) to info.totalItemsCount
+            ((info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 8) to info.totalItemsCount
         }.distinctUntilChanged().collect { (nearEnd, _) -> if (nearEnd) vm.loadMore() }
     }
+
+    PreloadPictures(listState, s.items, s.collapsed.keys)
 
     // A refresh replaces the list: land on the newest post instead of wherever the old offset falls.
     // Only for a refresh that happened since this list last showed: coming back to the list (from
@@ -179,7 +183,7 @@ fun TimelineList(
     }
     // Only a finger on the list cancels the anchor (our own scrollToItem also counts as scrolling).
     LaunchedEffect(listState) {
-        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) anchor[0] = null }
+        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) { anchor[0] = null; KeyCursor.postId = null } }
     }
     val keepAnchor = Modifier.onSizeChanged {
         val (key, offset) = anchor[0] ?: return@onSizeChanged
@@ -191,6 +195,14 @@ fun TimelineList(
     // Where this list shows on screen: a post morphing out of or back into one of its cards is
     // clipped to it, so it never passes over the header above the list (see sharedPost).
     val viewport = remember { mutableStateOf(Rect.Zero) }
+    // J and K on a keyboard walk this list while it's on screen (D80).
+    val keyItems = androidx.compose.runtime.rememberUpdatedState(s.items)
+    val inDetail = com.grabsterstudios.materialx.ui.nav.LocalPaneRole.current == com.grabsterstudios.materialx.ui.nav.PaneRole.Detail
+    androidx.compose.runtime.DisposableEffect(listState, inDetail) {
+        val l = KeyList(listState, inDetail, { viewport.value }, { keyItems.value })
+        KeyCursor.add(l)
+        onDispose { KeyCursor.remove(l) }
+    }
     val sender = LocalAppContainer.current.sender
     val outgoing by sender.outgoing.collectAsStateWithLifecycle()
     val sentPosts by sender.sent.collectAsStateWithLifecycle()
@@ -369,7 +381,7 @@ fun FollowButton(user: User, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun TrendRow(t: TimelineItem.Trend) {
+internal fun TrendRow(t: TimelineItem.Trend) {
     val nav = LocalNavigator.current
     val scheme = MaterialTheme.colorScheme
     Surface(

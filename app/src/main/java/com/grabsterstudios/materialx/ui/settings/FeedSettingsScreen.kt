@@ -33,7 +33,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.data.Translator
-import java.util.Locale
+import com.grabsterstudios.materialx.model.PhotoQuality
+import androidx.compose.material.icons.outlined.HighQuality
+import androidx.compose.material.icons.outlined.ViewSidebar
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.GTranslate
 import androidx.compose.material.icons.outlined.Language
@@ -103,6 +105,10 @@ fun FeedSettingsScreen(onBack: () -> Unit) {
     val engine by translator.engine.collectAsStateWithLifecycle()
     val translateTo by translator.target.collectAsStateWithLifecycle()
     var enginePicker by remember { mutableStateOf(false) }
+    val photoQuality by container.photoQuality.collectAsStateWithLifecycle()
+    val sideColumn by container.sideColumn.collectAsStateWithLifecycle()
+    var qualityPicker by remember { mutableStateOf(false) }
+    val phoneLanguage = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language
     var languagePicker by remember { mutableStateOf(false) }
     val nav = com.grabsterstudios.materialx.ui.nav.LocalNavigator.current
     // Offline posts (D70): how many, how much room, and a way to free it.
@@ -123,9 +129,16 @@ fun FeedSettingsScreen(onBack: () -> Unit) {
         item {
             SwitchRow(
                 Icons.Outlined.ArrowUpward, "New posts button", null,
-                scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Last,
+                scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Middle,
                 checked = newPosts,
             ) { v -> scope.launch { container.settings.setNewPostsButton(v) } }
+        }
+        item {
+            SwitchRow(
+                Icons.Outlined.ViewSidebar, "Trends beside Home", "On the unfolded screen, until you open a post",
+                scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Last,
+                checked = sideColumn,
+            ) { v -> scope.launch { container.settings.setSideColumn(v) } }
         }
         item { GroupLabel("Translation") }
         item {
@@ -145,7 +158,7 @@ fun FeedSettingsScreen(onBack: () -> Unit) {
         item {
             SettingsRow(
                 Icons.Outlined.Language, "Translate to",
-                translateTo.takeIf { it.isNotBlank() }?.let { Translator.languageName(it) } ?: "Phone language (${Translator.languageName(Locale.getDefault().language)})",
+                translateTo.takeIf { it.isNotBlank() }?.let { Translator.languageName(it) } ?: "Phone language (${Translator.languageName(phoneLanguage)})",
                 scheme.tertiaryContainer, scheme.onTertiaryContainer, CircleShape,
                 if (engine == Translator.ENGINE_DEVICE) CardPosition.Middle else CardPosition.Last,
             ) { languagePicker = true }
@@ -183,6 +196,12 @@ fun FeedSettingsScreen(onBack: () -> Unit) {
                 scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Middle,
                 checked = actual,
             ) { v -> scope.launch { container.settings.setMediaActual(v) } }
+        }
+        item {
+            SettingsRow(
+                Icons.Outlined.HighQuality, "Photo quality", photoQualityLabel(photoQuality),
+                scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Middle,
+            ) { qualityPicker = true }
         }
         item {
             SwitchRow(
@@ -228,6 +247,13 @@ fun FeedSettingsScreen(onBack: () -> Unit) {
         note = "On this phone uses Google's ML Kit: each language downloads once (about 30 MB), then translating is private and works offline.",
         onDismiss = { enginePicker = false },
     ) { scope.launch { container.settings.setTranslator(it) } }
+    if (qualityPicker) ChoiceDialog(
+        "Photo quality",
+        PhotoQuality.entries.map { it.name to photoQualityLabel(it) },
+        photoQuality.name,
+        note = "How photos load while you scroll. Opening one always loads the full picture.",
+        onDismiss = { qualityPicker = false },
+    ) { scope.launch { container.settings.setPhotoQuality(PhotoQuality.valueOf(it)) } }
     if (languagePicker) ChoiceDialog(
         "Translate to",
         listOf("" to "Phone language") + TRANSLATE_TARGETS.map { it to (Translator.languageName(it) ?: it) },
@@ -236,15 +262,21 @@ fun FeedSettingsScreen(onBack: () -> Unit) {
     ) { scope.launch { container.settings.setTranslateTo(it) } }
 }
 
+private fun photoQualityLabel(q: PhotoQuality) = when (q) {
+    PhotoQuality.Auto -> "Sharp on Wi-Fi, smaller on mobile data"
+    PhotoQuality.Sharp -> "Always sharp"
+    PhotoQuality.Saver -> "Data saver"
+}
+
 /** Languages offered as a translation target (both translators know them). */
-private val TRANSLATE_TARGETS = listOf(
+internal val TRANSLATE_TARGETS = listOf(
     "en", "es", "pt", "fr", "de", "it", "nl", "pl", "tr", "ru", "uk", "ar", "hi", "bn", "ur", "id", "ms", "th", "vi",
     "ja", "ko", "zh", "fa", "he", "el", "sv", "da", "no", "fi", "cs", "ro", "hu",
 )
 
 /** Pick one of [options] (key to label); saves at once. */
 @Composable
-private fun ChoiceDialog(
+internal fun ChoiceDialog(
     title: String, options: List<Pair<String, String>>, current: String, note: String? = null,
     onDismiss: () -> Unit, onPick: (String) -> Unit,
 ) {

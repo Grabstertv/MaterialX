@@ -179,6 +179,10 @@ val LocalSlopSheet = staticCompositionLocalOf { SlopSheetState() }
 /** Posts the person chose to see anyway (this session). */
 private val revealed = mutableStateListOf<String>()
 
+/** Why [post] is covered right now, or null when it can be read. */
+internal fun coveredBy(post: Post, info: SlopInfo?): String? = info?.veil?.takeIf { post.id !in revealed }?.reason
+internal fun reveal(post: Post) { if (post.id !in revealed) revealed += post.id }
+
 /**
  * A post's body under Zero Slop's blur or hide: blurred with a "Show" pill, or folded into a
  * one-line note. Shows the body as is when the post isn't flagged or was revealed.

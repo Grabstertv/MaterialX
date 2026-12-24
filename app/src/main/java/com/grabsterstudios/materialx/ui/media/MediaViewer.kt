@@ -492,7 +492,7 @@ private fun ZoomableImage(m: Media, onZoom: (Boolean) -> Unit, onTap: () -> Unit
         onZoomNow(scale > 1f)
     }
     AsyncImage(
-        model = coil3.request.ImageRequest.Builder(LocalContext.current).data(m.url).placeholderMemoryCacheKey(m.previewUrl).build(),
+        model = coil3.request.ImageRequest.Builder(LocalContext.current).data(m.url).placeholderMemoryCacheKey(com.grabsterstudios.materialx.data.PhotoSizes.loaded(m.previewUrl)).build(),
         contentDescription = m.altText,
         contentScale = ContentScale.Fit,
         modifier = Modifier.fillMaxSize()
@@ -649,7 +649,7 @@ private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) 
     Box(Modifier.fillMaxSize()) {
         if (!firstFrame) {
             coil3.compose.AsyncImage(
-                model = m.previewUrl, contentDescription = null,
+                model = LocalContext.current.let { c -> remember(m.previewUrl) { com.grabsterstudios.materialx.data.PhotoSizes.request(c, m).build() } }, contentDescription = null,
                 contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(),
             )
         }

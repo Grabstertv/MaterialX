@@ -33,7 +33,7 @@ import com.grabsterstudios.materialx.ui.shell.AppShell
 import com.grabsterstudios.materialx.ui.media.MediaWindow
 import androidx.compose.runtime.CompositionLocalProvider
 import com.grabsterstudios.materialx.ui.login.LoginScreen
-import com.grabsterstudios.materialx.ui.login.restoreWebCookies
+import com.grabsterstudios.materialx.ui.login.matchWebCookies
 import com.grabsterstudios.materialx.ui.login.syncWebCookies
 import androidx.compose.runtime.key
 import kotlinx.coroutines.launch
@@ -49,6 +49,9 @@ import com.grabsterstudios.materialx.model.XLinks
 import com.grabsterstudios.materialx.ui.nav.CommunityKey
 import com.grabsterstudios.materialx.ui.nav.ListKey
 import com.grabsterstudios.materialx.ui.nav.HomeKey
+import com.grabsterstudios.materialx.ui.nav.KeyCursor
+import com.grabsterstudios.materialx.ui.nav.Shortcut
+import com.grabsterstudios.materialx.ui.nav.ShortcutKeys
 import com.grabsterstudios.materialx.ui.nav.NotificationsKey
 import com.grabsterstudios.materialx.ui.nav.PostKey
 import com.grabsterstudios.materialx.ui.nav.ProfileKey
@@ -57,6 +60,45 @@ import com.grabsterstudios.materialx.ui.nav.WebKey
 import com.grabsterstudios.materialx.ui.web.WebViewCache
 
 class MainActivity : ComponentActivity() {
+    private val shortcutKeys = ShortcutKeys(android.os.SystemClock::uptimeMillis)
+
+    /**
+     * Enter on the post J or K is on. Compose would take the key first, to move its own focus into
+     * the page. Tab and the arrows hand over to that focus, so Enter then presses what it is on.
+     */
+    @android.annotation.SuppressLint("RestrictedApi") // Activity's own public method; only androidx's copy is marked
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        when (event.keyCode) {
+            android.view.KeyEvent.KEYCODE_TAB, android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN,
+            android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> KeyCursor.postId = null
+            android.view.KeyEvent.KEYCODE_ENTER -> if (KeyCursor.postId != null && currentFocus?.onCheckIsTextEditor() != true) {
+                if (event.action != android.view.KeyEvent.ACTION_DOWN || event.repeatCount > 0) return true
+                if (KeyCursor.onShortcut?.invoke(Shortcut.Open) == true) return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    /** Hardware keyboard (D80): only what no text field, page or button used gets here. */
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        val s = shortcutKeys.press(keyCode, event.isShiftPressed, event.isCtrlPressed || event.isAltPressed || event.isMetaPressed)
+        // Held down, only moving repeats: a like shouldn't flicker.
+        val repeats = s == Shortcut.Next || s == Shortcut.Previous
+        if (s != null && (event.repeatCount == 0 || repeats)) {
+            if (s == Shortcut.Back) { onBackPressedDispatcher.onBackPressed(); return true }
+            if (KeyCursor.onShortcut?.invoke(s) == true) return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    /** Android's own shortcut list (Meta + /). */
+    override fun onProvideKeyboardShortcuts(data: MutableList<android.view.KeyboardShortcutGroup>, menu: android.view.Menu?, deviceId: Int) {
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        Shortcut.entries.groupBy { it.group }.forEach { (group, all) ->
+            data += android.view.KeyboardShortcutGroup(group, all.filter { it.keys.length == 1 }.map { android.view.KeyboardShortcutInfo(it.label, it.keys[0].lowercaseChar(), 0) })
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleDeepLink(intent)
@@ -162,7 +204,7 @@ private fun AppRoot(container: AppContainer) {
 
     LaunchedEffect(Unit) {
         val session = container.api.session()?.takeIf { it.isValid }
-        if (session != null && root != Root.AddAccount) restoreWebCookies(session)
+        if (session != null && root != Root.AddAccount) matchWebCookies(session)
         if (root == Root.Loading) root = if (session != null) Root.Main else Root.Login
     }
 
