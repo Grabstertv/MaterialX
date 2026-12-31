@@ -27,19 +27,12 @@ class XRepository(internal val api: XApiClient) {
     enum class SearchTab(val wire: String) { Top("Top"), Latest("Latest"), People("People"), Media("Media"), Lists("Lists") }
     enum class NotificationTab(val wire: String) { All("All"), Priority("Verified"), Mentions("Mentions") }
 
-    suspend fun home(feed: HomeFeed, cursor: String? = null, seen: List<String> = emptyList()): TimelinePage {
-        val op = if (feed == HomeFeed.ForYou) "HomeTimeline" else "HomeLatestTimeline"
-        val vars = buildJsonObject {
-            put("count", 20)
-            cursor?.let { put("cursor", it) }
-            put("includePromotedContent", true)
-            put("latestControlAvailable", true)
-            put("requestContext", if (cursor == null) "launch" else "ptr")
-            put("withCommunity", true)
-            if (seen.isNotEmpty()) put("seenTweetIds", kotlinx.serialization.json.JsonArray(seen.map { JsonPrimitive(it) }))
-        }
-        return TimelineParser.parse(api.postQuery(op, vars))
-    }
+    /** What a Home request is for. x.com says so for the first two, and nothing when scrolling down. */
+    enum class HomeAsk(val wire: String?) { Open("launch"), Refresh("ptr"), Older(null) }
+
+    /** A page of [feed]. [seen]: posts you've had on screen since X was last told, so it ranks others (D86). */
+    suspend fun home(feed: HomeFeed, cursor: String?, ask: HomeAsk, seen: List<String> = emptyList()): TimelinePage =
+        TimelineParser.parse(api.postQuery(if (feed == HomeFeed.ForYou) "HomeTimeline" else "HomeLatestTimeline", homeVars(cursor, ask, seen)))
 
     /** One post on its own (no thread): a small request, used to keep a post's numbers current. */
     suspend fun post(id: String): Post? {
@@ -304,11 +297,17 @@ class XRepository(internal val api: XApiClient) {
 
     // --- actions (mutations) ---------------------------------------------
     suspend fun setLiked(post: Post, liked: Boolean) {
-        api.mutate(if (liked) "FavoriteTweet" else "UnfavoriteTweet", buildJsonObject { put("tweet_id", post.id) })
+        val vars = buildJsonObject { put("tweet_id", post.id) }
+        if (liked) unlessDone(ALREADY_LIKED) { api.mutate("FavoriteTweet", vars) } else api.mutate("UnfavoriteTweet", vars)
+    }
+
+    /** X refuses with [already] when it's done already (liked on another device): as good as done, as on x.com. */
+    private suspend fun unlessDone(already: Int, write: suspend () -> Unit) {
+        try { write() } catch (e: XRefusedException) { if (e.xCode != already) throw e }
     }
 
     suspend fun setReposted(post: Post, reposted: Boolean) {
-        if (reposted) api.mutate("CreateRetweet", buildJsonObject { put("tweet_id", post.id); put("dark_request", false) })
+        if (reposted) unlessDone(ALREADY_REPOSTED) { api.mutate("CreateRetweet", buildJsonObject { put("tweet_id", post.id); put("dark_request", false) }) }
         else api.mutate("DeleteRetweet", buildJsonObject { put("source_tweet_id", post.id); put("dark_request", false) })
     }
 
@@ -418,6 +417,21 @@ class XRepository(internal val api: XApiClient) {
     }
 
     companion object {
+        // X's error numbers for "you did that already".
+        private const val ALREADY_LIKED = 139
+        private const val ALREADY_REPOSTED = 327
+
+        /** A Home request's variables, as x.com sends them: what you've seen goes with every one. */
+        fun homeVars(cursor: String?, ask: HomeAsk, seen: List<String>): JsonObject = buildJsonObject {
+            put("count", if (ask == HomeAsk.Refresh) 40 else 20)
+            cursor?.let { put("cursor", it) }
+            put("includePromotedContent", true)
+            put("latestControlAvailable", true)
+            ask.wire?.let { put("requestContext", it) }
+            put("withCommunity", true)
+            if (seen.isNotEmpty()) putJsonArray("seenTweetIds") { seen.forEach { add(it) } }
+        }
+
         /** A text poll's card, as x.com's composer builds it (`poll<N>choice_text_only`). */
         fun pollCardData(choices: List<String>, minutes: Int): JsonObject = buildJsonObject {
             put("twitter:card", "poll${choices.size}choice_text_only")

@@ -65,7 +65,79 @@ class SenderTest {
     }
 
     private fun TestScope.sender(store: DraftStore, poster: Poster, undo: Long = 5_000) =
-        Sender(store, poster, backgroundScope, { undo }, { testScheduler.currentTime })
+        Sender(store, backgroundScope, { undo }, { testScheduler.currentTime }, activeAccount = { "me" }, posterFor = { poster })
+
+    /** Two signed-in accounts, "me" and "other"; [active] can change on the way. */
+    private inner class Accounts(scope: TestScope, val store: DraftStore = DraftStore(tmp.newFolder()), undo: Long = 5_000) {
+        var active = "me"
+        val posters = mutableMapOf("me" to FakePoster(), "other" to FakePoster())
+        val me get() = posters.getValue("me")
+        val other get() = posters.getValue("other")
+        val sender = Sender(
+            store, scope.backgroundScope, { undo }, { scope.testScheduler.currentTime }, { active },
+            posterFor = { posters[it] ?: throw IllegalStateException("The account it was for is signed out") },
+        )
+    }
+
+    @Test fun switchingAccountsWhileItWaitsDoesNotChangeWhoPosts() = runTest {
+        val a = Accounts(this)
+        a.sender.enqueue(draft("mine")); runCurrent()
+        assertEquals("me", a.store["d"]!!.accountId)
+        a.active = "other"
+        advanceTimeBy(6_000); runCurrent()
+        assertEquals(listOf("mine"), a.me.created.map { it.first })
+        assertTrue(a.other.created.isEmpty())
+        // The account now on screen didn't write it.
+        assertTrue(a.sender.sent.value.isEmpty())
+    }
+
+    @Test fun aPickedAccountPostsTheWholeThreadWithItsMedia() = runTest {
+        val a = Accounts(this, undo = 0)
+        a.sender.enqueue(Draft(id = "d", accountId = "other", segments = listOf(
+            DraftSegment("one", media = listOf(DraftMedia("/a.jpg", "image/jpeg"))), DraftSegment("two"),
+        )))
+        runCurrent()
+        assertEquals(listOf("one", "two"), a.other.created.map { it.first })
+        assertEquals(listOf("/a.jpg"), a.other.uploads)
+        assertTrue(a.me.created.isEmpty() && a.me.uploads.isEmpty())
+        assertTrue(a.sender.sent.value.isEmpty())
+    }
+
+    @Test fun tryingAgainKeepsTheAccountEvenAfterSwitching() = runTest {
+        val a = Accounts(this, undo = 0)
+        a.me.failOn = setOf("two")
+        a.sender.enqueue(draft("one", "two")); runCurrent()
+        advanceTimeBy(5_000); runCurrent()
+        a.active = "other"; a.me.failOn = emptySet()
+        a.sender.enqueue(a.store["d"]!!); runCurrent()
+        assertEquals(listOf(Triple("one", null, null), Triple("two", "p1", null)), a.me.created)
+        assertTrue(a.other.created.isEmpty())
+    }
+
+    @Test fun xSchedulesFromThePickedAccount() = runTest {
+        val a = Accounts(this)
+        a.sender.scheduleOnX(draft("later").copy(accountId = "other"), 9_000_000); runCurrent()
+        assertEquals("later", a.other.scheduled.single().first)
+        assertTrue(a.me.scheduled.isEmpty())
+    }
+
+    @Test fun aSignedOutAccountKeepsTheDraftAndSendsNothing() = runTest {
+        val a = Accounts(this)
+        a.sender.enqueue(draft("bye").copy(accountId = "other")); runCurrent()
+        a.posters.remove("other")
+        advanceTimeBy(5_100); runCurrent()
+        assertTrue(a.me.created.isEmpty())
+        assertEquals("The account it was for is signed out", a.store["d"]!!.failure!!.message)
+        assertEquals(false, a.store["d"]!!.sending)
+    }
+
+    @Test fun ownPostsShowOnHomeUntilTheAccountChanges() = runTest {
+        val a = Accounts(this, undo = 0)
+        a.sender.enqueue(draft("hi")); runCurrent()
+        assertEquals(1, a.sender.sent.value.size)
+        a.sender.forgetSent()
+        assertTrue(a.sender.sent.value.isEmpty())
+    }
 
     private fun draft(vararg texts: String, replyTo: String? = null, quote: String? = null) =
         Draft(id = "d", replyToId = replyTo, quoteUrl = quote, segments = texts.map { DraftSegment(it) })
@@ -205,10 +277,8 @@ class SenderTest {
     }
 
     @Test fun aHeldThreadGoesOutOnceFromItsAccount() = runTest {
-        val store = DraftStore(tmp.newFolder())
-        val mine = FakePoster()
-        val theirs = FakePoster()
-        val s = Sender(store, mine, backgroundScope, { 5_000 }, { testScheduler.currentTime }, posterFor = { id -> if (id == "other") theirs else null })
+        val a = Accounts(this)
+        val store = a.store; val mine = a.me; val theirs = a.other; val s = a.sender
         store.save(Draft(id = "d", schedule = DraftSchedule(1_000, "other"), segments = listOf(DraftSegment("one"), DraftSegment("two"))))
         val first = async { s.sendScheduled("d") }
         val second = async { s.sendScheduled("d") }

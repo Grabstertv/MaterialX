@@ -64,10 +64,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.grabsterstudios.materialx.AppContainer
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.model.TimelinePage
 import com.grabsterstudios.materialx.model.XList
-import com.grabsterstudios.materialx.network.XRepository
+import com.grabsterstudios.materialx.network.XRepository.HomeAsk
 import com.grabsterstudios.materialx.network.XRepository.HomeFeed
 import com.grabsterstudios.materialx.network.listPosts
 import com.grabsterstudios.materialx.ui.nav.ListKey
@@ -83,7 +84,6 @@ import com.grabsterstudios.materialx.ui.timeline.TimelineList
 import com.grabsterstudios.materialx.ui.timeline.fastScrollToTop
 import com.grabsterstudios.materialx.ui.timeline.rememberTimeline
 import com.grabsterstudios.materialx.ui.timeline.showPendingAndJump
-import com.grabsterstudios.materialx.ui.timeline.topPostIds
 import kotlinx.coroutines.launch
 import com.grabsterstudios.materialx.designsystem.fadingEdges
 
@@ -95,18 +95,22 @@ private sealed interface HomeTab {
     /** Also the feed's ViewModel key ("home-ForYou" as before, so feeds keep their place). */
     val key: String
     val label: String
-    suspend fun load(repo: XRepository, cursor: String?, seen: List<String> = emptyList()): TimelinePage
+    suspend fun load(container: AppContainer, cursor: String?): TimelinePage
+    /** What's above [cursor], the newest position the tab has. */
+    suspend fun newer(container: AppContainer, cursor: String): TimelinePage = load(container, cursor)
 
     data class Feed(val feed: HomeFeed) : HomeTab {
         override val key get() = feed.name
         override val label get() = if (feed == HomeFeed.ForYou) "For you" else "Following"
-        override suspend fun load(repo: XRepository, cursor: String?, seen: List<String>) = repo.home(feed, cursor, seen)
+        override suspend fun load(container: AppContainer, cursor: String?) =
+            container.homePage(feed, cursor, if (cursor == null) HomeAsk.Open else HomeAsk.Older)
+        override suspend fun newer(container: AppContainer, cursor: String) = container.homePage(feed, cursor, HomeAsk.Refresh)
     }
 
     data class Pinned(val list: XList) : HomeTab {
         override val key get() = "list-${list.id}"
         override val label get() = list.name
-        override suspend fun load(repo: XRepository, cursor: String?, seen: List<String>) = repo.listPosts(list.id, cursor)
+        override suspend fun load(container: AppContainer, cursor: String?) = container.repo.listPosts(list.id, cursor)
     }
 }
 
@@ -131,7 +135,16 @@ fun HomeScreen() {
     val wideShell = LocalWideShell.current
     val haptics = LocalHapticFeedback.current
 
-    val vms = tabs.map { t -> key(t.key) { rememberTimeline("home-${t.key}", root = true) { cursor -> t.load(container.repo, cursor) } } }
+    val vms = tabs.map { t ->
+        key(t.key) {
+            rememberTimeline(
+                "home-${t.key}", root = true,
+                newer = { cursor -> t.newer(container, cursor) },
+                // For you is ranked, not by time: what X adds goes on top, as on x.com (D86).
+                refreshAdds = t == HomeTab.Feed(HomeFeed.ForYou),
+            ) { cursor -> t.load(container, cursor) }
+        }
+    }
     val lists = tabs.map { t -> key(t.key) { rememberLazyListState() } }
 
     LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { p -> tabs.getOrNull(p)?.let { selectedKey = it.key } } }
@@ -152,9 +165,7 @@ fun HomeScreen() {
         val page = pager.currentPage
         val vm = vms.getOrNull(page) ?: return@LaunchedEffect
         if (SystemClock.elapsedRealtime() - vm.lastNewerCheck < NEW_POSTS_AWAY_MS) return@LaunchedEffect
-        val tab = tabs[page]
-        val seen = vm.state.value.topPostIds()
-        vm.checkNewer { cursor -> tab.load(container.repo, cursor, seen) }
+        vm.checkNewer()
     }
 
     // Tapping Home again: scroll to top, and refresh if already there.
@@ -207,6 +218,7 @@ fun HomeScreen() {
             // Pins can change under the pager (and a restored page can outlive them): never index past them.
             HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { tabs.getOrNull(it)?.key ?: "gone-$it" }) { page ->
                 val tab = tabs.getOrNull(page) ?: return@HorizontalPager
+                if (tab is HomeTab.Feed) TrackSeen(vms[page], lists[page], showing = pager.settledPage == page)
                 TimelineList(
                     vms[page], lists[page],
                     contentPadding = PaddingValues(bottom = LocalBottomInset.current),

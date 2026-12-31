@@ -47,11 +47,13 @@ object TimelineParser {
         // Notifications: X says which entries are unread (sort index above a mark).
         var unreadAbove: BigInteger? = null
         val sortIndex = HashMap<String, String>()
+        var startsOver = false
         for (ins in instructions.objects()) {
             val entries = when (ins.s("type") ?: ins.s("__typename")) {
                 "TimelineAddEntries" -> ins.arr("entries").objects()
                 "TimelinePinEntry", "TimelineReplaceEntry" -> listOfNotNull(ins.obj("entry"))
                 "TimelineAddToModule" -> ins.arr("moduleItems").objects()
+                "TimelineClearCache" -> { startsOver = true; emptyList() }
                 "TimelineMarkEntriesUnreadGreaterThanSortIndex" -> { unreadAbove = ins.s("sort_index")?.toBigIntegerOrNull(); emptyList() }
                 else -> emptyList()
             }
@@ -84,7 +86,7 @@ object TimelineParser {
                 if (idx > mark) items[i] = n.copy(xUnread = true)
             }
         }
-        return TimelinePage(items, top, bottom)
+        return TimelinePage(items, top, bottom, startsOver = startsOver)
     }
 
     private fun parseModule(entryId: String, module: JsonObject): List<TimelineItem> {
@@ -210,6 +212,10 @@ object TimelineParser {
         }
     }
 
+    /** X lists "Reply" among the limited actions only when the account asking may not reply. */
+    internal fun canReply(wrapper: JsonObject): Boolean =
+        wrapper.obj("limitedActionResults")?.arr("limited_actions").objects().none { it.s("action") == "Reply" }
+
     fun parsePost(resultIn: JsonObject?): Post? {
         var result = resultIn ?: return null
         if (result.s("__typename") == "TweetWithVisibilityResults") result = result.obj("tweet") ?: return null
@@ -254,6 +260,7 @@ object TimelineParser {
             inReplyToHandle = legacy.s("in_reply_to_screen_name"),
             inReplyToId = legacy.s("in_reply_to_status_id_str"),
             replyLimit = replyLimit(resultIn, legacy, author.handle),
+            canReply = canReply(resultIn),
             replyControl = com.grabsterstudios.materialx.model.ReplyControl.fromWire(legacy.obj("conversation_control")?.s("policy")),
             conversationId = legacy.s("conversation_id_str"),
             styles = styles,

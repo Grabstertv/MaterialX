@@ -53,7 +53,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
-import com.grabsterstudios.materialx.ui.post.Avatar
 import com.grabsterstudios.materialx.ui.post.url
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.ime
@@ -74,6 +73,10 @@ internal fun SegmentEditor(
     placeholder: String, onFocused: () -> Unit, onRemove: () -> Unit, onAlt: (Int) -> Unit,
     onMedia: (List<Pair<Uri, String>>) -> Unit, modifier: Modifier = Modifier,
     kept: Int = 0, onRemoveKept: () -> Unit = {}, keptUrls: List<String> = emptyList(),
+    /** The accounts it can go out from; null = no choice here. */
+    accounts: com.grabsterstudios.materialx.data.AccountsState? = null, onAccount: (String) -> Unit = {},
+    /** The account may use bold and italic; without Premium X posts plain text, so that's what shows. */
+    formatted: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     val line = scheme.outlineVariant
@@ -103,7 +106,7 @@ internal fun SegmentEditor(
             }
             .padding(start = 16.dp, end = 12.dp, top = 12.dp),
     ) {
-        viewer?.let { Avatar(it, 40.dp, clickable = false) } ?: Box(Modifier.size(40.dp))
+        PostAsAvatar(viewer, accounts, badge = index == 0, onPick = onAccount)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Box(Modifier.fillMaxWidth().heightIn(min = 72.dp)) {
@@ -114,7 +117,7 @@ internal fun SegmentEditor(
                     state = seg.state,
                     inputTransformation = seg.input,
                     // Bold / italic and the highlighted mentions, hashtags and links, drawn over the text.
-                    outputTransformation = remember(seg, scheme.primary) { Formatting.output({ seg.styles }, scheme.primary) },
+                    outputTransformation = remember(seg, scheme.primary, formatted) { Formatting.output({ if (formatted) seg.styles else emptyList() }, scheme.primary) },
                     textStyle = MaterialTheme.typography.headlineSmall.merge(TextStyle(color = scheme.onSurface)),
                     cursorBrush = SolidColor(scheme.primary),
                     modifier = Modifier.fillMaxWidth().focusRequester(seg.focus).onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused() }

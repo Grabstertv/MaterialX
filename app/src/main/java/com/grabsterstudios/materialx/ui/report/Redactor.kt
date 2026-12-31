@@ -34,6 +34,9 @@ class Redactor(
         return t
     }
 
+    /** Why a call failed, in X's words: readable, but the ids X puts in them (accounts, posts) go. */
+    fun error(s: String): String = scrub(s).let { if (keepText) it else it.replace(LONG_NUMBER, "<id>") }
+
     /** JSON with every value reduced to its shape (or scrubbed, with [keepText]). */
     fun json(e: JsonElement, key: String? = null, depth: Int = 0): JsonElement = when {
         depth > 48 -> JsonPrimitive("…")
@@ -54,6 +57,7 @@ class Redactor(
 
     companion object {
         private const val MAX_ITEMS = 3
+        private val LONG_NUMBER = Regex("\\d{6,}")
 
         /** Values that describe structure, not content. */
         val STRUCTURAL = setOf(

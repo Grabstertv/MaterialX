@@ -47,10 +47,35 @@ class ContrastTest {
     @Test fun `the open post's card`() = check(buildList {
         for (seed in ThemeSettings.presets) for (style in listOf(PaletteStyle.TonalSpot, PaletteStyle.Monochrome)) for (dark in listOf(false, true)) {
             val s = dynamicColorScheme(seedColor = Color(seed), isDark = dark, isAmoled = false, style = style)
-            listOf("text" to s.onSurface, "grey text" to s.onSurfaceVariant, "links" to s.primary).forEach { (what, c) ->
+            listOf("text" to s.onSurface, "grey text" to s.onSurfaceVariant, "links" to s.primary, "reposted by" to s.tertiary).forEach { (what, c) ->
                 val r = ratio(c, s.secondaryContainer)
                 if (r < 4.5f) add("${seed.toString(16)} $style dark=$dark: $what is ${"%.2f".format(r)}")
             }
+        }
+    })
+
+    /** Its buttons (D89): numbers readable, icons visible, and each button apart from the card. */
+    @Test fun `buttons on the open post's card`() = check(buildList {
+        val schemes = buildList {
+            for (seed in ThemeSettings.presets) for (style in listOf(PaletteStyle.TonalSpot, PaletteStyle.Monochrome)) for (dark in listOf(false, true)) for (amoled in listOf(false, true))
+                add("${seed.toString(16)} $style dark=$dark amoled=$amoled" to dynamicColorScheme(seedColor = Color(seed), isDark = dark, isAmoled = amoled, style = style))
+        }
+        val brands = listOf(false, true).flatMap { dark ->
+            listOf("X dark=$dark" to BrandSchemes.x(dark)) + listOf(false, true).flatMap { amoled ->
+                listOf("Twitter dark=$dark amoled=$amoled" to BrandSchemes.twitter(dark, amoled), "Classic dark=$dark amoled=$amoled" to BrandSchemes.classicTwitter(dark, amoled))
+            }
+        }
+        for ((name, s) in schemes + brands) {
+            val a = s.actionColorsOnSelected()
+            fun min(what: String, x: Color, y: Color, need: Float) = ratio(x, y).let { if (it < need) add("$name: $what is ${"%.2f".format(it)}") }
+            min("resting text", a.onRest, a.rest, 4.5f)
+            min("reposted text", a.onRepostOn, a.repostOn, 4.5f)
+            min("liked text", a.onLikeOn, a.likeOn, 4.5f)
+            min("reposted on the card", a.repostOn, s.secondaryContainer, 3f)
+            min("liked on the card", a.likeOn, s.secondaryContainer, 3f)
+            // The brand looks keep their own button blue, a little under 3:1 on any light card.
+            min("bookmarked on the card", s.primary, s.secondaryContainer, if (brands.any { it.first == name }) 2.4f else 3f)
+            min("resting button on the card", a.rest, s.secondaryContainer, 1.1f)
         }
     })
 

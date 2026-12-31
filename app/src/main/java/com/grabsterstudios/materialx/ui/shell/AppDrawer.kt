@@ -70,6 +70,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.navigation3.runtime.NavKey
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.ui.common.compactCount
+import com.grabsterstudios.materialx.ui.compose.asUser
 import com.grabsterstudios.materialx.ui.nav.BookmarksKey
 import com.grabsterstudios.materialx.ui.nav.ProfileKey
 import com.grabsterstudios.materialx.ui.nav.WebKey
@@ -85,9 +86,7 @@ fun AppDrawer(onOpen: (NavKey) -> Unit, onLogout: () -> Unit, onAddAccount: () -
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     // Until X answers (offline), the account as last seen, from the switcher's cache.
-    val shown = viewer ?: accounts.active?.takeIf { it.handle != null }?.let {
-        com.grabsterstudios.materialx.model.User(it.id, it.handle!!, it.name ?: it.handle, avatarUrl = it.avatarUrl)
-    }
+    val shown = viewer ?: accounts.active?.asUser()
     val handle = shown?.handle
     // Sign out asks first (D71): the active account from "Log out", others by holding their avatar.
     var confirmActive by remember { mutableStateOf(false) }

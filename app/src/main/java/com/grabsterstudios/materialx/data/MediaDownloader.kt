@@ -19,9 +19,12 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import android.util.Log
 import com.grabsterstudios.materialx.R
+import com.grabsterstudios.materialx.data.gif.VideoToGif
 import com.grabsterstudios.materialx.model.Media
 import com.grabsterstudios.materialx.model.MediaType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -59,7 +62,7 @@ import java.util.concurrent.ConcurrentHashMap
  * (D50). Videos take X's largest MP4, streamed to a temp file with real progress and resumed
  * with a Range request if the connection drops. Videos X only offers as HLS are copied into an
  * MP4 by media3 Transformer without re-encoding. Long downloads also show a progress
- * notification.
+ * notification. GIFs, which X keeps as silent videos, are turned back into real ones (D91).
  */
 class MediaDownloader(
     private val context: Context,
@@ -120,17 +123,33 @@ class MediaDownloader(
     private suspend fun save(m: Media, progress: (Float?) -> Unit): Saved {
         require(canSave(m)) { "This video can't be saved" }
         val video = m.type != MediaType.Photo
+        val gif = m.type == MediaType.Gif
         val mp4 = m.videoUrl?.takeUnless { it.contains(".m3u8") }
         val ext = if (video) "mp4" else photoExt(m.url)
         val mime = if (video) "video/mp4" else "image/" + (if (ext == "jpg") "jpeg" else ext)
         val temp = File(context.cacheDir, "download-${System.nanoTime()}.$ext")
-        val notice = ProgressNotice(context, if (video) "Saving video" else "Saving photo")
+        val asGif = File(temp.path + ".gif")
+        val notice = ProgressNotice(context, if (gif) "Saving GIF" else if (video) "Saving video" else "Saving photo")
         try {
-            val report: (Float?) -> Unit = { f -> progress(f); notice.update(f) }
+            val show: (Float?) -> Unit = { f -> progress(f); notice.update(f) }
+            // A GIF is downloaded, then converted, which takes longer: one ring for both.
+            val report: (Float?) -> Unit = if (gif) ({ f -> show(f?.times(GIF_FETCH)) }) else show
             when {
                 !video -> fetch(originalPhotoUrl(m.url), temp, report)
-                mp4 != null -> fetch(mp4, temp, report)
+                mp4 != null -> fetchWhole(mp4, temp, report)
                 else -> transmux(m.hlsUrl!!, temp, report)
+            }
+            // X keeps GIFs as silent videos; the gallery gets a real one (D91).
+            if (gif) {
+                try {
+                    VideoToGif.convert(temp, asGif) { f -> show(GIF_FETCH + f * (1 - GIF_FETCH)) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    Log.w("MediaDownloader", "GIF conversion failed", e)
+                    throw IOException("This phone couldn't convert the GIF")
+                }
+                return publish(asGif, video = false, "gif", "image/gif").also { notice.finish(it) }
             }
             return publish(temp, video, ext, mime).also { notice.finish(it) }
         } catch (e: Throwable) {
@@ -138,7 +157,26 @@ class MediaDownloader(
             throw e
         } finally {
             temp.delete()
+            asGif.delete()
         }
+    }
+
+    /**
+     * Downloads a video, repairs X's header mistake ([Mp4Repair]) and makes sure the phone can open
+     * it; one it can't is fetched once more, never saved.
+     */
+    private suspend fun fetchWhole(url: String, out: File, progress: (Float?) -> Unit) {
+        repeat(2) { attempt ->
+            fetch(url, out, progress)
+            val opens = withContext(Dispatchers.IO) {
+                runCatching { Mp4Repair.fix(out) }.onFailure { Log.w("MediaDownloader", "repair failed", it) }
+                VideoToGif.isWhole(out)
+            }
+            if (opens) return
+            Log.w("MediaDownloader", "broken file (try ${attempt + 1}): ${out.length()} bytes")
+            out.delete()
+        }
+        throw IOException("This phone can't open the file X sent")
     }
 
     /** Streams [url] into [out], resuming with a Range request after a dropped connection. */
@@ -290,6 +328,8 @@ class MediaDownloader(
 
     companion object {
         private const val RETRIES = 3
+        /** The part of a GIF's progress ring that is the download; the rest is converting it. */
+        private const val GIF_FETCH = 0.25f
         private const val NOTICE_AFTER_MS = 5_000L
         private const val NOTICE_ID = 7_301
         private const val CHANNEL = "downloads"

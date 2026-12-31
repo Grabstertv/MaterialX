@@ -31,6 +31,10 @@ suspend fun XRepository.userReposts(userId: String, cursor: String? = null): Tim
 suspend fun XRepository.userHighlights(userId: String, cursor: String? = null): TimelinePage =
     TimelineParser.parse(api.query("UserHighlightsTweets", ProfileWire.timeline(userId, cursor) { put("sortByMostLiked", false) }))
 
+/** Posts you liked, newest first. X shows them only for the signed-in account. */
+suspend fun XRepository.likedPosts(userId: String, cursor: String? = null): TimelinePage =
+    TimelineParser.parse(api.query("Likes", ProfileWire.likes(userId, cursor)))
+
 /** A few of the people you follow who follow someone, and how many there are. */
 data class KnownFollowers(val users: List<User>, val total: Int)
 
@@ -43,6 +47,16 @@ suspend fun XRepository.knownFollowers(userId: String): KnownFollowers =
     )
 
 internal object ProfileWire {
+    fun likes(userId: String, cursor: String?) = buildJsonObject {
+        put("userId", userId)
+        put("count", 20)
+        cursor?.let { put("cursor", it) }
+        put("includePromotedContent", false)
+        put("withClientEventToken", false)
+        put("withBirdwatchNotes", false)
+        put("withVoice", true)
+    }
+
     fun timeline(userId: String, cursor: String?, extra: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = {}) = buildJsonObject {
         put("userId", userId)
         put("count", 20)

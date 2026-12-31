@@ -224,12 +224,13 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
                     // An edit comes back as a new post: the old version goes from every list.
                     e.draft.editOf?.let { container.deletedPosts.value += it }
                     navigator.showMessage(
-                    when { e.draft.editOf != null -> "Post updated"; e.draft.isThread -> "Thread posted"; e.draft.replyToId != null -> "Reply posted"; e.draft.quoteUrl != null -> "Quote posted"; else -> "Posted" },
+                    when { e.draft.editOf != null -> "Post updated"; e.draft.isThread -> "Thread posted"; e.draft.replyToId != null -> "Reply posted"; e.draft.quoteUrl != null -> "Quote posted"; else -> "Posted" } +
+                        container.fromOther(e.draft.accountId),
                     action = e.first?.let { p -> "View" to { navigator.open(PostKey(p.id)) } },
                     )
                 }
                 is SendEvent.Scheduled -> navigator.showMessage(
-                    "Scheduled for ${scheduleLabel(e.at)}. X will post it then.",
+                    "Scheduled for ${scheduleLabel(e.at)}${container.fromOther(e.draft.accountId)}. X will post it then.",
                 )
                 is SendEvent.Failed -> navigator.showMessage(
                     (if (e.draft.failure?.scheduledFor != null) "Couldn't schedule: " else "Couldn't post: ") + "${e.message}. Saved to Drafts.",

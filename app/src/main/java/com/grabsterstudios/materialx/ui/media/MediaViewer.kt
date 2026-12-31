@@ -677,7 +677,8 @@ private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) 
         Box(
             Modifier.fillMaxSize().pointerInput(gif) {
                 detectTapGestures(
-                    onTap = { if (!gif) chrome.value = !chrome.value },
+                    // GIFs too: without it, buttons a video before it had hidden never came back.
+                    onTap = { chrome.value = !chrome.value },
                     onDoubleTap = { o ->
                         if (gif) return@detectTapGestures
                         val forward = o.x > size.width / 2

@@ -2,6 +2,28 @@
 
 User-facing changes only. Newest first.
 
+## 0.14.0 (2026-12-31)
+
+### What's new
+- **Your likes.** Your own profile now has a Likes tab with every post you've liked. Only you can see it.
+- **Post from another account.** While writing, tap your picture to pick another account, or swipe it up or down. It applies to that post only, and the account shows under the title when it isn't the one you're using.
+- **Reply button on open posts.** The Post button becomes Reply while a post is open. On the unfolded screen, the open post has its own Reply button.
+
+### What's changed
+- **GIFs save as real GIFs** in Pictures/MaterialX. They used to be saved as videos.
+- **Everything to share a post is under its Share button:** copy the link, copy the embed link, or send either one to another app.
+- **Refreshing For you adds new posts on top** and keeps the ones you had below, instead of swapping the whole feed.
+
+### What's fixed
+- A post always goes out from the account you wrote it with. If you switched accounts right after tapping Post, it could go out from the other one.
+- Newer GIFs saved as files the gallery couldn't open. X packs them with a small mistake, which MaterialX now repairs when it saves GIFs and videos.
+- The download button could disappear when you swiped from a video to a GIF. Tap the GIF to show it again.
+- On the unfolded screen, the buttons of the highlighted post are easier to see.
+- A post you like stays liked. The count could go up and then drop back by one, and liking a post you had already liked somewhere else was undone. Reposts and bookmarks got the same fix.
+- For you kept showing the same posts after a refresh. MaterialX now tells X which posts you have already seen, the way x.com does.
+- Your feed keeps its place when you open posts and go back. It could jump to the top after a refresh.
+- Opening the same post again from one of its replies now starts at the post, and the earlier page keeps its place.
+
 ## 0.13.1 (2026-12-24)
 
 ### What's fixed

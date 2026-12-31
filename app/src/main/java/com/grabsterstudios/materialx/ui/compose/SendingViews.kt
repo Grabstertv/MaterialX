@@ -131,13 +131,18 @@ fun SendingPill(modifier: Modifier = Modifier) {
                 .semantics { liveRegion = LiveRegionMode.Polite; contentDescription = if (shown.state is SendState.Waiting) "Sending soon" else "Sending your post" },
         ) {
             Row(Modifier.padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                viewer?.let { Avatar(it, 36.dp, clickable = false) }
+                // Of the account it goes out from (D88).
+                (container.knownUser(shown.draft.accountId) ?: viewer)?.let { Avatar(it, 36.dp, clickable = false) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         label(shown.state, now) + if (active.size > 1) " · ${active.size - 1} more" else "",
                         style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
+                    // On its own line: beside the countdown the name was cut off.
+                    container.fromOther(shown.draft.accountId).trim().takeIf { it.isNotEmpty() }?.let {
+                        Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                     Spacer(Modifier.size(6.dp))
                     SendProgress(shown.state, now)
                 }

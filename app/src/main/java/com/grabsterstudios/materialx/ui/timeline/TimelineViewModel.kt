@@ -45,6 +45,10 @@ class TimelineViewModel(
     private val now: () -> Long = System::currentTimeMillis,
     private val clock: () -> Long = SystemClock::elapsedRealtime,
     private val filterOn: CoroutineDispatcher = Dispatchers.Default,
+    /** Asks for what's above a cursor, when that's another request than [loader]'s (Home). */
+    private val newer: (suspend (cursor: String) -> TimelinePage)? = null,
+    /** A refresh puts what's new on top of the list instead of replacing it (For you). */
+    private val refreshAdds: Boolean = false,
 ) : ViewModel() {
 
     data class State(
@@ -84,6 +88,26 @@ class TimelineViewModel(
     /** When [checkNewer] last ran (elapsed ms), so polling resumes on schedule after a pause. */
     var lastNewerCheck: Long = clock()
         private set
+
+    // Kept here, not in the list's saved state: that could come back older than it was after a trip
+    // into a post, and the feed went to the top a second time for the same refresh (D84).
+    private var shownGeneration = 0
+    private var shownOwn: String? = null
+
+    /** True once for each refresh that replaced the list: the list goes to its top for it. */
+    fun takeRefresh(): Boolean {
+        val g = _state.value.generation
+        if (g <= shownGeneration) return false
+        shownGeneration = g
+        return true
+    }
+
+    /** True once for each post of yours that shows on top of this list. */
+    fun takeOwn(id: String): Boolean {
+        if (id == shownOwn) return false
+        shownOwn = id
+        return true
+    }
 
     init {
         load(refresh = true)
@@ -134,7 +158,7 @@ class TimelineViewModel(
      * Asks for entries newer than the list (the timeline's top cursor) without touching what's
      * shown: they wait in [State.pending] for the reader to pull them in.
      */
-    fun checkNewer(newer: (suspend (cursor: String) -> TimelinePage)? = null) {
+    fun checkNewer() {
         val s = _state.value
         val cursor = topCursor ?: return
         if (s.initialLoading || s.refreshing || newerJob?.isActive == true) return
@@ -143,7 +167,7 @@ class TimelineViewModel(
             val page = runCatching { (newer ?: loader)(cursor) }.getOrNull() ?: return@launch
             page.topCursor?.let { topCursor = it }
             val known = (raw + rawPending).mapTo(HashSet()) { it.key }
-            val fresh = page.items.filter { (it is TimelineItem.PostItem || it is TimelineItem.Thread) && known.add(it.key) }
+            val fresh = page.items.filter { it.isPosts() && known.add(it.key) }
             if (fresh.isEmpty()) return@launch
             rawPending = fresh + rawPending
             while (true) {
@@ -181,7 +205,7 @@ class TimelineViewModel(
         job?.cancel()
         job = viewModelScope.launch {
             try {
-                loadPages(refresh)
+                if (!refresh || !refreshAdds || !addNewer()) loadPages(refresh)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -191,6 +215,45 @@ class TimelineViewModel(
             }
         }
     }
+
+    /**
+     * A refresh that keeps the list: what's above it goes on top (X's own way for For you, which
+     * has no "newest first" to start over from). False when there's nothing to add to, or X had
+     * nothing new: then the list is loaded afresh. Posts already in the list that X sends again
+     * move up with the new ones: it knows what you've seen, so these are ones you haven't.
+     */
+    private suspend fun addNewer(): Boolean {
+        val cursor = topCursor ?: return false
+        if (raw.isEmpty()) return false
+        val page = (newer ?: loader)(cursor)
+        while (true) {
+            val base = raw
+            val waiting = rawPending
+            val v = filterVersion
+            val sent = HashSet<Any>()
+            val fresh = page.items.filter { (page.startsOver || it.isPosts()) && sent.add(it.key) }
+            val newRaw = if (page.startsOver) fresh else fresh + (waiting + base).filter { it.key !in sent }
+            val out = filtered(newRaw)
+            if (base !== raw || waiting !== rawPending || v != filterVersion) continue
+            if (out.items.size <= if (page.startsOver) 0 else _state.value.items.size) return false
+
+            onBlocked(out.hits)
+            raw = newRaw
+            newerJob?.cancel(); rawPending = emptyList(); lastNewerCheck = clock()
+            topCursor = page.topCursor ?: cursor
+            if (page.startsOver) { bottomCursor = page.bottomCursor; rawEnded = bottomCursor == null }
+            _state.update { s ->
+                s.copy(
+                    items = out.items, pending = emptyList(), collapsed = out.collapsed,
+                    initialLoading = false, refreshing = false, appending = false, error = null, unreachable = false,
+                    endReached = if (page.startsOver) rawEnded else s.endReached, generation = s.generation + 1,
+                )
+            }
+            return true
+        }
+    }
+
+    private fun TimelineItem.isPosts() = this is TimelineItem.PostItem || this is TimelineItem.Thread
 
     /** Loads a page, and the next ones too (a few at most) when the user's rules hide all of it. */
     private suspend fun loadPages(refresh: Boolean) {
@@ -253,12 +316,3 @@ fun Throwable.userMessage(): String = when (this) {
     is IOException -> "Can't reach X. Check your connection."
     else -> message?.take(160) ?: "Something went wrong."
 }
-
-/** Ids of the first posts in [TimelineViewModel.State.items] (what X calls seenTweetIds). */
-fun TimelineViewModel.State.topPostIds(n: Int = 10): List<String> = items.asSequence().mapNotNull {
-    when (it) {
-        is TimelineItem.PostItem -> it.post.id
-        is TimelineItem.Thread -> it.posts.lastOrNull()?.id
-        else -> null
-    }
-}.take(n).toList()

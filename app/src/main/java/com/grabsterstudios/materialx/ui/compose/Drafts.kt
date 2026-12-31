@@ -86,8 +86,10 @@ fun openDraft(container: AppContainer, compose: ComposeController, draft: Draft)
         val d = if (f != null && f.posted > 0) draft.copy(
             segments = draft.remaining,
             replyToId = f.lastPostedId ?: draft.replyToId,
-            replyToHandle = if (f.lastPostedId != null) container.viewer.value?.handle ?: draft.replyToHandle else draft.replyToHandle,
+            replyToHandle = if (f.lastPostedId != null) (container.knownUser(draft.accountId) ?: container.viewer.value)?.handle ?: draft.replyToHandle else draft.replyToHandle,
             quoteId = null, quoteUrl = null, failure = null,
+            // Only from the account that began it, unless that one signed out.
+            continues = draft.accountId != null && container.accounts.state.value.accounts.any { it.id == draft.accountId },
         ).also { withContext(Dispatchers.IO) { container.drafts.save(it) } } else draft
         suspend fun load(id: String?) = id?.let { PostCache[it] ?: runCatching { container.repo.post(it) }.getOrNull() }
         val request = ComposeRequest(replyTo = load(d.replyToId), quote = load(d.quoteId), draft = d)
@@ -427,6 +429,7 @@ private fun DraftRow(
                 Text(
                     listOfNotNull(
                         if (scheduledAt != null) "This phone sends it" else null,
+                        LocalAppContainer.current.fromOther(d.accountId).trim().replaceFirstChar { it.uppercase() }.ifEmpty { null },
                         if (d.replyControl != com.grabsterstudios.materialx.model.ReplyControl.Everyone) d.replyControl.rowLabel else null,
                         d.replyToHandle?.let { "Reply to @$it" } ?: if (d.quoteUrl != null) "Quote" else null,
                         if (parts.size > 1) "${parts.size} posts" else null,

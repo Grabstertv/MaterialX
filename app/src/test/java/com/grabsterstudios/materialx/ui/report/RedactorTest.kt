@@ -33,6 +33,12 @@ class RedactorTest {
         assertTrue(out, out.contains("hi https://example.com"))
     }
 
+    @Test fun aRefusalKeepsItsReasonButNoIds() {
+        val why = "Refused: User (uid: 44196397) has already favorited tweet (tid: 2130767647054909751) (139)"
+        assertEquals("Refused: User (uid: <me>) has already favorited tweet (tid: <id>) (139)", Redactor(false, null, "44196397").error(why))
+        assertTrue(Redactor(true, null, "44196397").error(why).contains("2130767647054909751"))
+    }
+
     @Test fun placeholders() {
         assertEquals("<id>", Redactor.placeholder("1234567890"))
         assertEquals("<text 5>", Redactor.placeholder("hello"))

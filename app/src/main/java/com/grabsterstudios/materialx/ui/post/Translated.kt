@@ -95,11 +95,14 @@ fun TranslationBadge(post: Post, compact: Boolean = false, modifier: Modifier = 
         val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
         val from = r?.let { it.sourceName ?: Translator.languageName(it.sourceLanguage ?: post.lang) }
         val original = ui.showOriginal
+        // On the highlighted card the usual tones are the card's own (D89).
+        val scheme = MaterialTheme.colorScheme
+        val card = com.grabsterstudios.materialx.designsystem.LocalActionColors.current?.takeIf { it.selected }
         Surface(
             onClick = { ui.showOriginal = !ui.showOriginal },
             shape = CircleShape,
-            color = if (original) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = if (original) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSecondaryContainer,
+            color = if (original) card?.rest ?: scheme.surfaceContainerHighest else card?.repostOn ?: scheme.secondaryContainer,
+            contentColor = if (original) card?.onRest ?: scheme.onSurfaceVariant else card?.onRepostOn ?: scheme.onSecondaryContainer,
             modifier = Modifier.semantics {
                 contentDescription = if (original) "Showing the original. Show the translation" else "Translated" + (from?.let { " from $it" } ?: "") + ". Show the original"
             },

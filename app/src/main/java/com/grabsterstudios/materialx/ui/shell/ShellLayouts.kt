@@ -60,7 +60,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.ModalWideNavigationRail
 import androidx.compose.material3.WideNavigationRailDefaults
 import androidx.compose.material3.WideNavigationRailItemDefaults
@@ -170,14 +169,13 @@ internal fun CompactLayout(
                 enter = scaleIn(motion.defaultSpatialSpec(), initialScale = 0.4f) + fadeIn(motion.defaultEffectsSpec()),
                 exit = scaleOut(motion.fastSpatialSpec(), targetScale = 0.4f) + fadeOut(motion.fastEffectsSpec()),
             ) {
-                val compose = LocalCompose.current
-                FloatingActionButton(
-                    onClick = onCompose,
-                    modifier = Modifier.padding(end = 16.dp, bottom = 16.dp)
-                        .onGloballyPositioned { compose.fabBounds = it.boundsInWindow() },
-                    containerColor = LocalBrandInk.current?.fab ?: MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = LocalBrandInk.current?.onFab ?: MaterialTheme.colorScheme.onPrimaryContainer,
-                ) { Icon(Icons.Filled.Edit, "Post") }
+                // On a post's page it answers that post (D90), unless X says this account can't.
+                val open = (top as? com.grabsterstudios.materialx.ui.nav.PostKey)?.id
+                val replyTo = open?.let { LocalCompose.current.openPosts[it] ?: com.grabsterstudios.materialx.ui.post.PostCache[it] }?.takeIf { it.canReply }
+                com.grabsterstudios.materialx.ui.post.PostOrReplyButton(
+                    replyTo, expanded = true, onPost = onCompose, main = true,
+                    modifier = Modifier.padding(end = 16.dp, bottom = 16.dp),
+                )
             }
             AnimatedVisibility(
                 visible = !chromeless,

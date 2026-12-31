@@ -98,7 +98,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -115,6 +114,7 @@ import com.grabsterstudios.materialx.ui.nav.KeyCursor
 import com.grabsterstudios.materialx.ui.nav.KeyList
 import com.grabsterstudios.materialx.ui.nav.LocalSelectedPostId
 import com.grabsterstudios.materialx.ui.post.PostCache
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -163,11 +163,8 @@ fun TimelineList(
     // A refresh replaces the list: land on the newest post instead of wherever the old offset falls.
     // Only for a refresh that happened since this list last showed: coming back to the list (from
     // a post, another tab) must keep the reader's place.
-    var shownGeneration by rememberSaveable(vm) { mutableIntStateOf(state.generation) }
     LaunchedEffect(listState, vm) {
-        snapshotFlow { vm.state.value.generation }.distinctUntilChanged().collect { g ->
-            if (g > shownGeneration) { shownGeneration = g; listState.scrollToItem(0) }
-        }
+        vm.state.map { it.generation }.distinctUntilChanged().collect { if (vm.takeRefresh()) listState.scrollToItem(0) }
     }
 
     // Two-pane: the post just opened on the right stays exactly where it was while this column
@@ -204,13 +201,16 @@ fun TimelineList(
         onDispose { KeyCursor.remove(l) }
     }
     val sender = LocalAppContainer.current.sender
-    val outgoing by sender.outgoing.collectAsStateWithLifecycle()
+    // Another account's post on its way shows in the pill, not among this one's (D88).
+    val active = LocalAppContainer.current.accounts.state.collectAsStateWithLifecycle().value.active?.id
+    val outgoing = sender.outgoing.collectAsStateWithLifecycle().value.filter { it.draft.accountId == active }
     val sentPosts by sender.sent.collectAsStateWithLifecycle()
     // A post of yours going out (or just out) while you're at the top: shown, not slipped in above.
     val newestOwn = if (!ownPosts) null else outgoing.firstOrNull { it.draft.replyToId == null && it.state !is SendState.Failed }?.draft?.id
         ?: sentPosts.firstOrNull()?.id
     LaunchedEffect(newestOwn) {
-        if (newestOwn != null && listState.firstVisibleItemIndex <= 2) listState.animateScrollToItem(0)
+        // Once per post: coming back to the list must not scroll it up again.
+        if (newestOwn != null && vm.takeOwn(newestOwn) && listState.firstVisibleItemIndex <= 2) listState.animateScrollToItem(0)
     }
     val present = remember(s.items, ownPosts) {
         if (!ownPosts) emptySet() else s.items.flatMap { item ->

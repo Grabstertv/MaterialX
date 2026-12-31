@@ -40,11 +40,13 @@ import com.grabsterstudios.materialx.data.send.Poster
 import com.grabsterstudios.materialx.data.send.Sender
 import com.grabsterstudios.materialx.data.send.XPoster
 import com.grabsterstudios.materialx.model.User
-import com.grabsterstudios.materialx.model.Verification
 import com.grabsterstudios.materialx.network.EmbedLinks
 import com.grabsterstudios.materialx.network.LinkCleaner
 import com.grabsterstudios.materialx.network.LivePipeline
+import com.grabsterstudios.materialx.network.SessionStore
+import com.grabsterstudios.materialx.network.XSession
 import com.grabsterstudios.materialx.ui.common.BackgroundAccessReason
+import com.grabsterstudios.materialx.ui.compose.asUser
 import com.grabsterstudios.materialx.ui.login.clearWebCookies
 import com.grabsterstudios.materialx.ui.login.syncWebCookies
 import com.grabsterstudios.materialx.ui.report.CurrentScreen
@@ -85,7 +87,7 @@ class AppContainer(private val app: Application) {
 
     /** Lives as long as the process: optimistic writes must finish even if the screen closes. */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    val interactions = PostInteractions(repo, appScope)
+    val interactions = PostInteractions(com.grabsterstudios.materialx.data.RepoWrites(repo), appScope)
 
     /** Bookmarks kept on the phone, per account (D70); opened for whichever account is active. */
     val offline = com.grabsterstudios.materialx.data.offline.OfflineStore(app, http, appScope) {
@@ -117,25 +119,42 @@ class AppContainer(private val app: Application) {
     val sender: Sender by lazy {
         Sender(
             drafts,
-            XPoster(app, repo) {
-                viewer.value?.verification?.let { it != Verification.None } == true
-            },
             appScope,
             undoMs = { undoSendSeconds.value * 1000L },
+            activeAccount = { accounts.state.value.active?.id },
             posterFor = { id -> posterFor(app, id) },
         )
     }
 
     /**
-     * A poster for the signed-in account [id] when it isn't the active one (a held post going out
-     * from the account that wrote it); null for the active account. Formatting is left out: its
-     * Premium status isn't known without loading it.
+     * A poster that writes as the signed-in account [id] and stays with it, also when another
+     * account becomes active before it's done (D88).
      */
-    private suspend fun posterFor(app: Application, id: String): Poster? {
+    private suspend fun posterFor(app: Application, id: String): Poster {
         accounts.load() // makes sure the accounts are read in (a worker may run before anything else)
-        if (accounts.state.value.activeId == id) return null
-        if (accounts.state.value.accounts.none { it.id == id }) throw IllegalStateException("That account is no longer signed in")
-        return XPoster(app, XRepository(clientFor(id))) { false }
+        if (accounts.state.value.accounts.none { it.id == id }) throw IllegalStateException("The account it was for is signed out")
+        return XPoster(app, repoFor(id)) { accountUser(id)?.isPremium == true }
+    }
+
+    /** X as the signed-in account [id], whichever one is active. */
+    fun repoFor(id: String) = XRepository(clientFor(id))
+
+    private val accountUsers = java.util.concurrent.ConcurrentHashMap<String, User>()
+
+    /** Signed-in account [id]'s own profile (its Premium status, mostly), asked for once; null if X can't say. */
+    suspend fun accountUser(id: String): User? =
+        viewer.value?.takeIf { it.id == id } ?: accountUsers[id]
+            ?: runCatching { repoFor(id).viewer() }.getOrNull()?.also { accountUsers[id] = it }
+
+    /** Signed-in account [id] as far as it's known right now, without asking X. */
+    fun knownUser(id: String?): User? =
+        viewer.value?.takeIf { it.id == id } ?: id?.let { accountUsers[it] }
+            ?: accounts.state.value.accounts.firstOrNull { it.id == id }?.asUser()
+
+    /** " from @name" when [accountId] isn't the account on screen, so a post never goes out from another one unnoticed. */
+    fun fromOther(accountId: String?): String {
+        if (accountId == null || accountId == accounts.state.value.active?.id) return ""
+        return accounts.state.value.accounts.firstOrNull { it.id == accountId }?.handle?.let { " from @$it" }.orEmpty()
     }
 
     /** Privacy switches, kept hot so link handling can read them synchronously. */
@@ -227,6 +246,21 @@ class AppContainer(private val app: Application) {
         settings, appScope, accounts.state.map { it.active?.id }.distinctUntilChanged(), { accounts.state.value.active?.id },
     )
 
+    /** Posts you've seen in Home that X hasn't been told about yet (D86). */
+    private val seenPosts = com.grabsterstudios.materialx.data.SeenPosts(File(app.noBackupFilesDir, "seen"), appScope)
+
+    fun sawInHome(ids: List<String>) { accounts.state.value.active?.id?.let { seenPosts.saw(it, ids) } }
+
+    /** A page of Home's For you or Following, telling X what you've seen since the last one, as x.com does. */
+    suspend fun homePage(feed: XRepository.HomeFeed, cursor: String?, ask: XRepository.HomeAsk): com.grabsterstudios.materialx.model.TimelinePage {
+        val account = accounts.state.value.active?.id ?: return repo.home(feed, cursor, ask)
+        val seen = seenPosts.waiting(account, feed)
+        val page = repo.home(feed, cursor, ask, seen)
+        seenPosts.told(account, feed, seen)
+        api.note("home $feed $ask: told X about ${seen.size} seen posts, got ${page.items.size}${if (page.startsOver) ", starts over" else ""}")
+        return page
+    }
+
     /** Lists pinned to Home, and list edits (D66). */
     val lists = com.grabsterstudios.materialx.data.ListsState(repo, appScope, viewer)
 
@@ -245,6 +279,7 @@ class AppContainer(private val app: Application) {
     /** Makes [id] the active account: API session, WebView cookies, and per-account state. */
     suspend fun switchAccount(id: String) {
         val target = accounts.state.value.accounts.firstOrNull { it.id == id } ?: return
+        sender.forgetSent()
         spaces.stop()
         interactions.reset()
         liveCounts.reset()
@@ -270,6 +305,7 @@ class AppContainer(private val app: Application) {
                 if (active) repo.logout() else XRepository(clientFor(id)).logout()
             }
         }.onFailure { if (BuildConfig.DEBUG) Log.d("XApi", "logout on X failed: ${it.message}") }
+        accountUsers.remove(id)
         val handle = accounts.state.value.accounts.firstOrNull { it.id == id }?.handle
         drafts.drafts.value.filter { it.schedule?.accountId == id }.forEach { d ->
             phoneScheduler.cancel(d.id)
@@ -277,7 +313,7 @@ class AppContainer(private val app: Application) {
                 "Held for @${handle ?: "an account"}, which signed out", scheduledFor = d.schedule?.at,
             )))
         }
-        if (!expired) { offline.deleteAccount(id); recentSearches.deleteAccount(id) }
+        if (!expired) { offline.deleteAccount(id); recentSearches.deleteAccount(id); seenPosts.deleteAccount(id) }
         if (!active) { accounts.remove(id); return accounts.state.value.accounts.isNotEmpty() }
         settings.resetNotificationState()
         com.grabsterstudios.materialx.data.XNotifications.clearShown(app)
@@ -285,13 +321,23 @@ class AppContainer(private val app: Application) {
         return signOutActive()
     }
 
-    /** An API client for signed-in account [id] (not necessarily the active one). */
-    private fun clientFor(id: String) = XApiClient(
-        http = http,
-        discovery = WebConfigDiscovery(http),
-        configStore = FileWebConfigStore(app),
-        sessionStore = accounts.sessionStoreFor(id),
-    )
+    /**
+     * An API client for signed-in account [id] (active or not). Made for the job at hand and not
+     * kept, so it starts from the newest cookies; ones it gets itself reach the app's own client.
+     */
+    private fun clientFor(id: String): XApiClient {
+        val own = accounts.sessionStoreFor(id)
+        return XApiClient(
+            http = http,
+            discovery = WebConfigDiscovery(http),
+            configStore = FileWebConfigStore(app),
+            sessionStore = object : SessionStore by own {
+                override suspend fun save(session: XSession?) { own.save(session); session?.let { api.followSession(it) } }
+            },
+            logger = { if (BuildConfig.DEBUG) Log.d("XApi", it) },
+            onCall = { diagnostics.record(it) },
+        )
+    }
 
     /** Drops the active account from the phone. Returns true if another account took its place. */
     private suspend fun signOutActive(): Boolean {

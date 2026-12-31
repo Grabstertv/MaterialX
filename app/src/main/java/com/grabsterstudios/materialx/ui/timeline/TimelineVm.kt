@@ -23,10 +23,15 @@ fun rememberTimeline(
     scope: FilterScope = FilterScope.Feed,
     /** The post this timeline is about: never filtered. */
     focalId: String? = null,
+    /** See [TimelineViewModel]: how to ask for newer posts, and whether a refresh adds them on top. */
+    newer: (suspend (cursor: String) -> TimelinePage)? = null,
+    refreshAdds: Boolean = false,
     loader: suspend (cursor: String?) -> TimelinePage,
 ): TimelineViewModel {
     val container = LocalAppContainer.current
     val owner = (if (root) LocalRootViewModelOwner.current else null)
         ?: checkNotNull(LocalViewModelStoreOwner.current) { "No ViewModelStoreOwner" }
-    return viewModel(viewModelStoreOwner = owner, key = key) { TimelineViewModel(loader, container.settings.filters, scope, focalId, container.filters.stats::add) }
+    return viewModel(viewModelStoreOwner = owner, key = key) {
+        TimelineViewModel(loader, container.settings.filters, scope, focalId, container.filters.stats::add, newer = newer, refreshAdds = refreshAdds)
+    }
 }

@@ -46,6 +46,93 @@ class TimelineViewModelTest {
     )
     private fun TimelineViewModel.ids() = state.value.items.map { it.key }
 
+    @Test fun aRefreshSendsTheListToTheTopOnlyOnce() = runTest(dispatcher) {
+        val vm = vm(mapOf(null to page(null, "1" to "cat", "2" to "dog")))
+        runCurrent()
+        assertFalse(vm.takeRefresh()) // the first load isn't a refresh
+        vm.refresh(); runCurrent()
+        assertTrue(vm.takeRefresh())
+        assertFalse(vm.takeRefresh()) // back from a post: keep the reader's place
+        vm.refresh(); runCurrent()
+        assertTrue(vm.takeRefresh())
+    }
+
+    /** For you: [above] is what X has above a top cursor. */
+    private fun TestScope.forYou(first: TimelinePage, above: Map<String, TimelinePage>) = TimelineViewModel(
+        { c -> asked += c; if (c == null) first else throw IOException("no page $c") }, filters, FilterScope.Feed, null, { hits += it }, { currentTime }, { currentTime }, dispatcher,
+        newer = { c -> asked += "above $c"; above[c] ?: throw IOException("nothing above $c") }, refreshAdds = true,
+    )
+
+    /** X sends posts again that were in the list but never on screen: they come up, once each. */
+    @Test fun aForYouRefreshBringsUpWhatXSendsAgain() = runTest(dispatcher) {
+        val vm = forYou(page("b", "1" to "cat", "2" to "dog", "3" to "fox", "4" to "hen"), mapOf(
+            "top" to page("x", "4" to "hen", "9" to "new", "3" to "fox").copy(topCursor = "top2"),
+        ))
+        runCurrent()
+        vm.refresh(); runCurrent()
+        assertEquals(listOf("4", "9", "3", "1", "2"), vm.ids())
+        assertTrue(vm.takeRefresh())
+    }
+
+    @Test fun aForYouRefreshAddsOnTop() = runTest(dispatcher) {
+        val vm = forYou(page("b", "1" to "cat", "2" to "dog"), mapOf(
+            "top" to page("x", "3" to "new", "1" to "cat").copy(topCursor = "top2"),
+            "top2" to page("x", "4" to "newer").copy(topCursor = "top3"),
+        ))
+        runCurrent()
+        vm.refresh(); runCurrent()
+        assertEquals(listOf("3", "1", "2"), vm.ids())
+        assertTrue(vm.takeRefresh()) // and shows them
+        vm.refresh(); runCurrent()
+        assertEquals(listOf("4", "3", "1", "2"), vm.ids())
+        assertEquals(listOf(null, "above top", "above top2"), asked)
+        assertFalse(vm.state.value.refreshing)
+        assertFalse(vm.state.value.endReached) // the bottom goes on where it was
+    }
+
+    @Test fun aForYouRefreshWithNothingNewLoadsAfresh() = runTest(dispatcher) {
+        val vm = forYou(page("b", "1" to "cat"), mapOf("top" to page("x", "1" to "cat")))
+        runCurrent()
+        vm.refresh(); runCurrent()
+        assertEquals(listOf(null, "above top", null), asked)
+        assertEquals(listOf("1"), vm.ids())
+        assertFalse(vm.state.value.refreshing)
+    }
+
+    @Test fun xCanAskForAFreshStart() = runTest(dispatcher) {
+        val vm = forYou(page("b", "1" to "cat", "2" to "dog"), mapOf("top" to page("n", "3" to "new", "1" to "cat").copy(topCursor = "top2", startsOver = true)))
+        runCurrent()
+        vm.refresh(); runCurrent()
+        assertEquals(listOf("3", "1"), vm.ids())
+        assertEquals("top2", vm.topCursor)
+    }
+
+    @Test fun waitingPostsComeInWithARefresh() = runTest(dispatcher) {
+        val vm = forYou(page("b", "1" to "cat"), mapOf("top" to page("x", "2" to "dog").copy(topCursor = "top2"), "top2" to page("x", "3" to "new").copy(topCursor = "top3")))
+        runCurrent()
+        vm.checkNewer(); runCurrent()
+        assertEquals(listOf("2"), vm.state.value.pending.map { it.key })
+        vm.refresh(); runCurrent()
+        assertEquals(listOf("3", "2", "1"), vm.ids())
+        assertTrue(vm.state.value.pending.isEmpty())
+    }
+
+    @Test fun aFailedForYouRefreshKeepsTheList() = runTest(dispatcher) {
+        val vm = forYou(page("b", "1" to "cat"), emptyMap())
+        runCurrent()
+        vm.refresh(); runCurrent()
+        assertEquals(listOf("1"), vm.ids())
+        assertTrue(vm.state.value.unreachable)
+        assertFalse(vm.state.value.refreshing)
+    }
+
+    @Test fun yourNewPostScrollsUpOnlyOnce() = runTest(dispatcher) {
+        val vm = vm(mapOf(null to page(null, "1" to "cat")))
+        assertTrue(vm.takeOwn("p1"))
+        assertFalse(vm.takeOwn("p1"))
+        assertTrue(vm.takeOwn("p2"))
+    }
+
     @Test fun aNewRuleShowsAtOnceAndGoesAwayAgain() = runTest(dispatcher) {
         val vm = vm(mapOf(null to page(null, "1" to "cat", "2" to "dog")))
         runCurrent()
@@ -129,9 +216,9 @@ class TimelineViewModelTest {
 
     @Test fun waitingPostsAreFilteredToo() = runTest(dispatcher) {
         filters.value = rules(rule("cat"))
-        val vm = vm(mapOf(null to page("b", "1" to "dog")))
+        val vm = vm(mapOf(null to page("b", "1" to "dog"), "top" to page(null, "8" to "cat", "9" to "bird", "1" to "dog")))
         runCurrent()
-        vm.checkNewer { page(null, "8" to "cat", "9" to "bird", "1" to "dog") }; runCurrent()
+        vm.checkNewer(); runCurrent()
         assertEquals(listOf("9"), vm.state.value.pending.map { it.key })
         vm.showPending(); runCurrent()
         assertEquals(listOf("9", "1"), vm.ids())

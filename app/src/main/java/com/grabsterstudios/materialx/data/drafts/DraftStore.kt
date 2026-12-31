@@ -89,6 +89,13 @@ data class Draft(
     /** The post this changes (an edit), and the ids of its photos and videos that stay on it. */
     val editOf: String? = null,
     val keepMedia: List<String> = emptyList(),
+    /**
+     * The account it goes out from: set when another one is picked in the composer, and always once
+     * it has been sent off, so trying again never changes accounts. Null = whichever is active (D88).
+     */
+    val accountId: String? = null,
+    /** The rest of a thread that partly went out: it can only go on from the account that began it. */
+    val continues: Boolean = false,
 ) {
     /** The parts still to post: all of them, or those after a thread's posted ones. */
     val remaining: List<DraftSegment> get() =

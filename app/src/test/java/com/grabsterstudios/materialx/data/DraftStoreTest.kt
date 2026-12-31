@@ -55,6 +55,15 @@ class DraftStoreTest {
         assertTrue(store.drafts.value.none { it.id == "b" })
     }
 
+    @Test fun draftsFromBeforeAccountsStillOpen() {
+        val dir = tmp.newFolder("drafts")
+        java.io.File(dir, "old.json").writeText("""{"id":"old","created":1,"updated":2,"segments":[{"text":"hi"}]}""")
+        val d = DraftStore(dir)["old"]!!
+        assertEquals("hi", d.segments.single().text)
+        assertEquals(null, d.accountId)
+        assertFalse(d.continues)
+    }
+
     @Test fun interruptedSendsBecomeFailed() {
         val dir = tmp.newFolder("drafts")
         DraftStore(dir).save(Draft(id = "a", segments = listOf(DraftSegment("hi")), sending = true))

@@ -77,7 +77,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalDensity
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.model.Post
-import com.grabsterstudios.materialx.model.Verification
 import com.grabsterstudios.materialx.ui.nav.LocalNavigator
 import com.grabsterstudios.materialx.ui.post.QuoteCard
 import com.grabsterstudios.materialx.ui.post.url
@@ -220,7 +219,17 @@ internal fun ComposeContent(
     var draftNotice by remember { mutableStateOf(false) }
     val noticeShown by container.settings.draftsNoticeShown.collectAsStateWithLifecycle(true)
     fun parts() = state.parts()
-    val accountId = container.accounts.state.collectAsStateWithLifecycle().value.activeId.orEmpty()
+    // Who it goes out from (D88): the active account, or another one picked for this post only.
+    val accounts by container.accounts.state.collectAsStateWithLifecycle()
+    val accountId = PostAs.account(state.accountId, accounts)
+    val other = accountId != accounts.active?.id
+    // Its Premium status decides how long the post can be and whether it can have formatting.
+    val otherUser by androidx.compose.runtime.produceState(container.knownUser(accountId), accountId) {
+        value = container.knownUser(accountId)
+        if (accountId != null && other) container.accountUser(accountId)?.let { value = it }
+    }
+    val author = if (other) otherUser else viewer
+    val repo = remember(accountId, other) { if (other && accountId != null) container.repoFor(accountId) else container.repo }
     fun buildDraft(parts: List<ComposerState.Part>) = state.buildDraft(parts)
     suspend fun saveDraft(parts: List<ComposerState.Part>) {
         // A post scheduled on X lives on X: changes to it aren't kept as a draft.
@@ -239,7 +248,7 @@ internal fun ComposeContent(
     }
     @OptIn(FlowPreview::class)
     LaunchedEffect(request) {
-        snapshotFlow { parts().map { listOf(it.text, it.styles, it.media, it.poll) } to (replyControl to scheduleAt) }
+        snapshotFlow { parts().map { listOf(it.text, it.styles, it.media, it.poll) } to Triple(replyControl, scheduleAt, state.accountId) }
             .drop(1)
             .debounce(600)
             .collect { saveDraft(parts()) }
@@ -247,8 +256,8 @@ internal fun ComposeContent(
     var altFor by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val list = rememberLazyListState()
 
-    val premium = viewer?.verification?.let { it != Verification.None } == true
-    val limit = if (premium) 25_000 else 280
+    val premium = author?.isPremium == true
+    val limit = PostAs.limit(author)
     // Empty posts of a thread are simply left out.
     val canPost = (segments.any { !it.isEmpty } || keptIds.isNotEmpty()) &&
         segments.all { it.isEmpty || weightedLength(it.text) <= limit } &&
@@ -372,7 +381,7 @@ internal fun ComposeContent(
     var suggestions by remember { mutableStateOf<Typeahead?>(null) }
     // What the app has already seen shows at once (people and hashtags from posts on screen; X
     // no longer suggests hashtags); X's own people suggestions join first once typing pauses.
-    LaunchedEffect(token?.text) {
+    LaunchedEffect(token?.text, repo) {
         val t = token ?: run { suggestions = null; return@LaunchedEffect }
         val cache = PostCache
         val local = Typeahead(
@@ -381,7 +390,7 @@ internal fun ComposeContent(
         )
         suggestions = local
         delay(220)
-        runCatching { container.repo.typeahead(t.text) }.onSuccess { remote ->
+        runCatching { repo.typeahead(t.text) }.onSuccess { remote ->
             suggestions = Typeahead(
                 (remote.users + local.users).distinctBy { it.handle.lowercase() },
                 (remote.hashtags + local.hashtags).distinctBy { it.lowercase() },
@@ -415,11 +424,13 @@ internal fun ComposeContent(
         if (askPublic && !confirmed) { onKeepOpen(); confirmPublic = true; return }
         val p = parts().filter { it.text.isNotBlank() || it.media.isNotEmpty() || it.poll != null }
         if (p.isEmpty() && keptIds.isEmpty()) return
+        // The account on screen right now, whatever happens while it's on its way.
+        val from = accountId ?: return
         handedOff.set(true)
         close()
         container.appScope.launch {
             val draft = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                buildDraft(p.ifEmpty { parts().take(1) }).copy(schedule = null)
+                buildDraft(p.ifEmpty { parts().take(1) }).copy(schedule = null, accountId = from)
             }
             when {
                 at == null -> container.sender.enqueue(draft)
@@ -428,9 +439,9 @@ internal fun ComposeContent(
                     container.sender.scheduleOnX(draft, at)
                 else -> {
                     kotlinx.coroutines.withContext(Dispatchers.IO) {
-                        container.phoneScheduler.hold(draft, at, request.draft?.schedule?.accountId ?: accountId)
+                        container.phoneScheduler.hold(draft, at, from)
                     }
-                    nav.showMessage("Scheduled for ${scheduleLabel(at)}. This phone will send it.")
+                    nav.showMessage("Scheduled for ${scheduleLabel(at)}${container.fromOther(from)}. This phone will send it.")
                     // It depends on the phone waking up for it: ask for what's missing (D63).
                     if (!BackgroundAccess.allGranted(context)) {
                         container.backgroundAccessAsk.value = BackgroundAccessReason.PhoneSchedule
@@ -446,7 +457,7 @@ internal fun ComposeContent(
             val d = buildDraft(p)
             val t = container.templates.adopt(
                 d.copy(id = UUID.randomUUID().toString(), created = System.currentTimeMillis(), updated = System.currentTimeMillis(),
-                    failure = null, schedule = null, sending = false, name = name.trim()),
+                    failure = null, schedule = null, sending = false, name = name.trim(), accountId = null, continues = false),
             )
             container.templates.save(t)
             kotlinx.coroutines.withContext(Dispatchers.Main) { nav.showMessage("Saved as a template") }
@@ -464,16 +475,24 @@ internal fun ComposeContent(
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { dismiss() }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Filled.Close, "Close") }
-                Text(
-                    when {
-                        editingOnX != null -> "Scheduled post"
-                        editing -> "Edit post"
-                        segments.size > 1 -> "New thread"; replying -> "Reply"; request.quote != null -> "Quote"; else -> "New post"
-                    },
-                    style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(start = 4.dp),
-                )
+                Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                    Text(
+                        when {
+                            editingOnX != null -> "Scheduled post"
+                            editing -> "Edit post"
+                            segments.size > 1 -> "New thread"; replying -> "Reply"; request.quote != null -> "Quote"; else -> "New post"
+                        },
+                        style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    // Not the account the app is on: always said, so it's never a surprise.
+                    AnimatedVisibility(other, enter = revealIn(), exit = revealOut()) {
+                        Text(
+                            "as @${author?.handle.orEmpty()}", style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
                 // Drafts, scheduled posts and templates, one tap away (this one is kept on the way out).
                 if (!single) {
                     TextButton(
@@ -552,7 +571,9 @@ internal fun ComposeContent(
                         // lagging placement slid posts over the reply above while the list scrolled.
                     ) {
                         SegmentEditor(
-                            seg = seg, index = i, count = segments.count { !it.removing }, viewer = viewer, limit = limit,
+                            seg = seg, index = i, count = segments.count { !it.removing }, viewer = author, limit = limit,
+                            accounts = accounts.takeIf { it.accounts.size > 1 && !state.accountFixed },
+                            onAccount = { state.accountId = it }, formatted = premium,
                             placeholder = when {
                                 i > 0 -> "Add another post"
                                 request.replyTo != null -> "Post your reply"
@@ -814,7 +835,7 @@ internal fun ComposeContent(
         AlertDialog(
             onDismissRequest = { confirmPublic = false },
             title = { Text("This will be public") },
-            text = { Text("Anyone on X can see ${if (segments.count { !it.isEmpty } > 1) "this thread" else "this post"}, and it can show up in search and on other sites.") },
+            text = { Text("Anyone on X can see ${if (segments.count { !it.isEmpty } > 1) "this thread" else "this post"}, and it can show up in search and on other sites." + if (other) " It goes out from @${author?.handle.orEmpty()}." else "") },
             confirmButton = { TextButton(onClick = { confirmPublic = false; send(confirmed = true) }) { Text("Post") } },
             dismissButton = { TextButton(onClick = { confirmPublic = false }) { Text("Cancel") } },
         )

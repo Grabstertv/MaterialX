@@ -72,7 +72,12 @@ import com.grabsterstudios.materialx.model.Post
 import com.grabsterstudios.materialx.ui.common.RichText
 import com.grabsterstudios.materialx.ui.nav.LocalNavigator
 import com.grabsterstudios.materialx.ui.nav.PostKey
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.lerp
+import com.grabsterstudios.materialx.designsystem.LocalActionColors
+import com.grabsterstudios.materialx.designsystem.actionColors
+import com.grabsterstudios.materialx.designsystem.actionColorsOnSelected
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.TextButton
@@ -130,9 +135,12 @@ fun PostCard(
     val outer by animateDpAsState(if (pressed) 18.dp else if (selected) 36.dp else OUTER, motion.fastSpatialSpec(), label = "corner")
     // The post open on the right is lifted and tinted in the feed, so the two columns read as one.
     // Not primaryContainer: greyscale wallpaper colours make that light in dark mode, under light text.
-    val color by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.secondaryContainer else containerColor, motion.defaultEffectsSpec(), label = "selected",
-    )
+    val scheme = MaterialTheme.colorScheme
+    val picked by animateFloatAsState(if (selected) 1f else 0f, motion.defaultEffectsSpec(), label = "selected")
+    val color = lerp(containerColor, scheme.secondaryContainer, picked.coerceIn(0f, 1f))
+    // Its buttons and badges change along with it, so they stay apart from the tint (D89).
+    val actions = if (picked <= 0f) LocalActionColors.current
+        else scheme.actionColors().towards(scheme.actionColorsOnSelected(), picked.coerceIn(0f, 1f))
     val lift by animateDpAsState(if (selected) 6.dp else 0.dp, motion.defaultSpatialSpec(), label = "lift")
 
     val container = LocalAppContainer.current
@@ -159,6 +167,7 @@ fun PostCard(
     ) {
         val accent = MaterialTheme.colorScheme.tertiary
         val reposted = post.repostOf != null
+        CompositionLocalProvider(LocalActionColors provides actions) {
         Column(
             Modifier
                 .sharedPostContent(shown.id)
@@ -179,6 +188,7 @@ fun PostCard(
             StatsLine(shown, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
             ActionRow(shown, Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp))
         }
+        }
     }
 }
 
@@ -189,7 +199,7 @@ private fun rememberPostSpeech(post: Post, shown: Post, context: String?, slop: 
     val nav = LocalNavigator.current
     val compose = com.grabsterstudios.materialx.ui.compose.LocalCompose.current
     val viewer = com.grabsterstudios.materialx.ui.nav.LocalMediaViewer.current
-    val activity = androidx.compose.ui.platform.LocalContext.current
+    val share = rememberPostShare()
     val inList = LocalPaneRole.current == PaneRole.List
     val interactions = container.interactions
     val state = interactions.posts.collectAsStateWithLifecycle().value[shown.id] ?: interactions.stateOf(shown)
@@ -205,11 +215,10 @@ private fun rememberPostSpeech(post: Post, shown: Post, context: String?, slop: 
         add(action(if (state.reposted) "Undo repost" else "Repost") { interactions.toggleRepost(shown) })
         add(action("Quote") { compose.open(com.grabsterstudios.materialx.ui.compose.ComposeRequest(quote = shown)) })
         add(action(if (state.bookmarked) "Remove bookmark" else "Bookmark") { interactions.toggleBookmark(shown) })
-        add(action("Share") {
-            activity.startActivity(android.content.Intent.createChooser(
-                android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, container.cleanLink(shown.url())), null,
-            ))
-        })
+        add(action("Copy link") { share.copyLink(shown) })
+        add(action("Copy embed link") { share.copyEmbed(shown) })
+        add(action("Share link") { share.shareLink(shown) })
+        add(action("Share embed link") { share.shareEmbed(shown) })
         add(action("Open profile") { nav.open(ProfileKey(shown.author.handle)) })
         // Covered or sensitive media stays behind its own warning, on the post's page.
         if (shown.media.isNotEmpty() && !shown.sensitive && covered == null) add(action("View media") { viewer.open(shown.media, 0) })
@@ -353,9 +362,10 @@ fun StatsLine(
 /** A small tonal pill above the header: "Pinned", "X liked". */
 @Composable
 private fun ContextChip(icon: ImageVector?, text: String) {
+    val card = LocalActionColors.current?.takeIf { it.selected }
     Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        color = card?.repostOn ?: MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = card?.onRepostOn ?: MaterialTheme.colorScheme.onSecondaryContainer,
         shape = RoundedCornerShape(50),
         modifier = Modifier.padding(start = 16.dp, bottom = 10.dp),
     ) {

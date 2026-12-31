@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.network
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -31,8 +32,8 @@ import kotlinx.serialization.json.JsonNull
 
 open class XApiException(val code: Int, message: String, val body: String? = null) : Exception(message)
 
-/** X answered, and refused: its GraphQL `errors` with no data. Never retried for a write. */
-class XRefusedException(message: String, body: String?) : XApiException(400, message, body)
+/** X answered, and refused: its GraphQL `errors` with no data. Never retried for a write. [xCode] is X's own error number. */
+class XRefusedException(message: String, body: String?, val xCode: Int? = null) : XApiException(400, message, body)
 class NotLoggedInException : Exception("Not logged in")
 class RateLimitedException(val resetAtEpochSec: Long?) : Exception("Rate limited")
 
@@ -70,6 +71,9 @@ class XApiClient(
         session = newSession
         sessionStore.save(newSession)
     }
+
+    /** Another client of the same account got new cookies from X: use them here too. Other accounts' are ignored. */
+    fun followSession(newer: XSession) { if (session?.userId == newer.userId) session = newer }
 
     /** Loads cached config, or discovers it. Forces a fresh discovery when [force]. */
     suspend fun ensureConfig(force: Boolean = false): WebConfig = configMutex.withLock {
@@ -141,7 +145,11 @@ class XApiClient(
         retry: Boolean,
         retried: Boolean = false,
     ): JsonObject {
-        val (cfg, info) = operation(op)
+        val (cfg, info) = try { operation(op) } catch (e: Exception) {
+            // Nothing was sent, so nothing else would show in a problem report (issue #31).
+            if (e !is CancellationException) onCall(ApiCall(if (post) "POST" else "GET", op, 0, 0, null, "Not sent: ${e.message}"))
+            throw e
+        }
         val features = buildJsonObject { info.features.forEach { put(it, cfg.featureValues[it] ?: true) } }
         val toggles = buildJsonObject {
             info.fieldToggles.forEach { put(it, fieldToggles[it] ?: false) }
@@ -173,6 +181,8 @@ class XApiClient(
         } catch (e: XApiException) {
             // Writes aren't retried, so this is the only record of why X refused one.
             if (!retry) log("$op refused: ${e.code} ${e.message}")
+            // X refuses with a plain 200: without this a report shows the call as fine.
+            if (e is XRefusedException) onCall(ApiCall(if (post) "POST" else "GET", path, 200, 0, null, "Refused: ${e.message}"))
             // Stale queryId / feature set after a web deploy → rediscover once and retry.
             if (!retried && e.code in setOf(400, 404, 422) && !(e is XRefusedException && !retry)) {
                 ensureConfig(force = true)
@@ -394,7 +404,7 @@ class XApiClient(
         val msg = errors.firstOrNull()?.jsonObject?.get("message")?.jsonPrimitive?.content ?: "GraphQL error"
         val code = errors.firstOrNull()?.jsonObject?.get("code")?.jsonPrimitive?.content
         // X often ends its message with the code already; add it only when it doesn't.
-        throw XRefusedException(msg + (code?.takeUnless { msg.contains("($it)") }?.let { " ($it)" } ?: ""), root.toString().take(500))
+        throw XRefusedException(msg + (code?.takeUnless { msg.contains("($it)") }?.let { " ($it)" } ?: ""), root.toString().take(500), code?.toIntOrNull())
     }
 
     companion object {

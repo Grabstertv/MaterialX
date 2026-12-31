@@ -75,6 +75,7 @@ import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.model.TimelineItem
 import com.grabsterstudios.materialx.model.User
 import com.grabsterstudios.materialx.network.knownFollowers
+import com.grabsterstudios.materialx.network.likedPosts
 import com.grabsterstudios.materialx.network.userHighlights
 import com.grabsterstudios.materialx.network.userReposts
 import com.grabsterstudios.materialx.ui.common.RichText
@@ -109,10 +110,12 @@ import com.grabsterstudios.materialx.ui.slop.SlopPill
 import com.grabsterstudios.materialx.ui.slop.SlopTarget
 
 private enum class ProfileTab(val label: String) { Posts("Posts"), Replies("Replies"), Media("Media"),
-    Reposts("Reposts"), Highlights("Highlights") }
+    Reposts("Reposts"), Highlights("Highlights"), Likes("Likes") }
 
-/** Highlights only shows when there are some. */
-private fun tabsFor(user: User) = ProfileTab.entries.filter { it != ProfileTab.Highlights || user.highlightsCount > 0 }
+/** Highlights only shows when there are some, Likes only on your own profile (X keeps other people's private). */
+private fun tabsFor(user: User, mine: Boolean) = ProfileTab.entries.filter {
+    when (it) { ProfileTab.Highlights -> user.highlightsCount > 0; ProfileTab.Likes -> mine; else -> true }
+}
 
 @Composable
 fun ProfileScreen(handle: String, isRoot: Boolean = false) {
@@ -152,7 +155,7 @@ private fun ProfileContent(user: User, isRoot: Boolean) {
     var tab by rememberSaveable { mutableStateOf(ProfileTab.Posts) }
     val container = LocalAppContainer.current
     val mine = container.viewer.collectAsStateWithLifecycle().value?.id == user.id
-    val tabs = tabsFor(user)
+    val tabs = tabsFor(user, mine)
     LaunchedEffect(tabs) { if (tab !in tabs) tab = ProfileTab.Posts }
     // A pin or highlight changed: your own profile loads its posts again.
     val changes = if (mine) container.ownPosts.changes.collectAsStateWithLifecycle().value else 0
@@ -165,6 +168,7 @@ private fun ProfileContent(user: User, isRoot: Boolean) {
             ProfileTab.Highlights -> repo.userHighlights(user.id, cursor).also { page ->
                 if (mine) container.ownPosts.sawHighlights(page.items.filterIsInstance<TimelineItem.PostItem>().map { it.post.id })
             }
+            ProfileTab.Likes -> repo.likedPosts(user.id, cursor)
         }
     }
     val list = rememberLazyListState()
@@ -194,6 +198,7 @@ private fun ProfileContent(user: User, isRoot: Boolean) {
             emptyText = if (user.isProtected && !user.following) "These posts are protected." else when (tab) {
                 ProfileTab.Reposts -> "No reposts yet."
                 ProfileTab.Media -> "No photos or videos yet."
+                ProfileTab.Likes -> "Posts you like show up here. Only you can see them."
                 else -> "No posts yet."
             },
             ownPosts = tab == ProfileTab.Posts && mine,

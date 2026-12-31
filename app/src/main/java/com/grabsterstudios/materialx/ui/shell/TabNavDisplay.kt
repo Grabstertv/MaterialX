@@ -30,6 +30,7 @@ import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDe
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.grabsterstudios.materialx.LocalAppContainer
@@ -225,7 +226,7 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
         transitionSpec = { push },
         popTransitionSpec = { pagePop() },
         predictivePopTransitionSpec = { edge -> predictivePop(edge) },
-        entryProvider = entryProvider {
+        entryProvider = distinctPages(stack, entryProvider {
             // On wide screens Home's second column is the deck until a post or profile takes its place.
             entry<HomeKey>(metadata = TwoPaneStrategy.list(beside = sideColumn)) { Pane(listRole) { HomeScreen() } }
             entry<SearchKey>(metadata = TwoPaneStrategy.list()) { Pane(listRole) { SearchScreen(it.query, isRoot = it.query == null, edit = it.edit) } }
@@ -308,7 +309,7 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
                 val scope = rememberCoroutineScope()
                 ThemeSettingsScreen(theme, onChange = { f -> scope.launch { container.settings.updateTheme(f) } }, onBack = nav::back)
             }
-        },
+        }),
     )
     }
 }
@@ -351,6 +352,23 @@ private fun AnimatedContentTransitionScope<*>.pagePop(): ContentTransform {
 @Composable
 private fun CenteredLoading() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
+}
+
+/**
+ * The same page can be in the stack twice (a post, a reply to it, then the post again). The library
+ * tells pages apart by what they show, so both shared one scroll position; the second and later
+ * ones get an identity of their own (D84).
+ */
+private fun distinctPages(stack: List<NavKey>, pages: (NavKey) -> NavEntry<NavKey>): (NavKey) -> NavEntry<NavKey> = { key ->
+    val entry = pages(key)
+    val n = samePagesBelow(stack, key)
+    if (n == 0) entry else NavEntry(key, contentKey = "${entry.contentKey}#$n", metadata = entry.metadata) { entry.Content() }
+}
+
+/** How many pages equal to [key] sit under this very one. */
+internal fun samePagesBelow(stack: List<NavKey>, key: NavKey): Int {
+    val i = stack.indexOfFirst { it === key }
+    return if (i <= 0) 0 else stack.subList(0, i).count { it == key }
 }
 
 /** App settings pages: shown full-screen on the cover screen. */

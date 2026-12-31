@@ -37,7 +37,7 @@ class PhoneScheduler(private val context: Context, private val store: DraftStore
 
     /** Keeps [draft] on the phone until [at], to go out from [accountId]. */
     fun hold(draft: Draft, at: Long, accountId: String) {
-        store.save(draft.copy(schedule = DraftSchedule(at, accountId), sending = false, updated = System.currentTimeMillis()))
+        store.save(draft.copy(schedule = DraftSchedule(at, accountId), accountId = accountId, sending = false, updated = System.currentTimeMillis()))
         arm(draft.id, at)
     }
 

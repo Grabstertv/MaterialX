@@ -6,7 +6,6 @@ import com.grabsterstudios.materialx.ui.nav.PartFit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material.icons.automirrored.outlined.Reply
 import com.grabsterstudios.materialx.ui.compose.rowLabel
-import android.content.Intent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -51,7 +50,6 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -64,7 +62,6 @@ import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.outlined.SentimentDissatisfied
@@ -99,8 +96,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -140,7 +135,6 @@ import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ButtonShapes
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Shape
@@ -167,7 +161,8 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.grabsterstudios.materialx.designsystem.Motion
 import com.grabsterstudios.materialx.model.TextLink
-import com.grabsterstudios.materialx.network.EmbedLinks
+import com.grabsterstudios.materialx.designsystem.LocalActionColors
+import com.grabsterstudios.materialx.designsystem.actionColors
 import com.grabsterstudios.materialx.ui.common.RichText
 import com.grabsterstudios.materialx.ui.compose.ComposeRequest
 import com.grabsterstudios.materialx.ui.compose.ComposeSource
@@ -317,9 +312,6 @@ fun PostMenu(post: Post) {
     var filterSheet by remember { mutableStateOf(false) }
     val author = (post.repostOf ?: post).author
     val mine = LocalAppContainer.current.viewer.collectAsStateWithLifecycle().value?.id == author.id
-    val clipboard = LocalClipboard.current
-    val clipScope = rememberCoroutineScope()
-    fun copy(text: String) { clipScope.launch { clipboard.setClipEntry(ClipEntry(android.content.ClipData.newPlainText("link", text))) } }
     val container = LocalAppContainer.current
     val uri = LocalUriHandler.current
     val nav = LocalNavigator.current
@@ -345,18 +337,6 @@ fun PostMenu(post: Post) {
         }
         DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.large) {
             TranslationMenuItems(post) { open = false }
-            DropdownMenuItem(
-                text = { Text("Copy link") }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
-                onClick = { copy(container.cleanLink(post.url())); nav.showMessage("Link copied"); open = false },
-            )
-            // A link that unfurls with the post's media in Discord, Telegram… (host chosen in App Settings).
-            DropdownMenuItem(
-                text = { Text("Copy embed link") }, leadingIcon = { Icon(Icons.Outlined.Link, null) },
-                onClick = {
-                    val link = EmbedLinks.link(post.author.handle, post.id, container.embedHost.value)
-                    copy(link); nav.showMessage("Embed link copied"); open = false
-                },
-            )
             DropdownMenuItem(
                 text = { Text("Open on x.com") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null) },
                 onClick = { uri.openUri(container.cleanLink(post.url())); open = false },
@@ -552,7 +532,6 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
     val overrides by interactions.posts.collectAsStateWithLifecycle()
     val s = overrides[post.id] ?: interactions.stateOf(post)
     val nav = LocalNavigator.current
-    val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     // The repost choice floats above the button in a popup: the row itself never reflows.
@@ -560,7 +539,8 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
     // Where Reply / Repost sit, so the composer can grow out of the button that opened it.
     val replyAt = remember { arrayOfNulls<Rect>(1) }
     val repostAt = remember { arrayOfNulls<Rect>(1) }
-    val pill = LocalActionPillColor.current ?: scheme.surfaceContainerHighest
+    val colors = LocalActionColors.current ?: scheme.actionColors()
+    var shareMenu by remember { mutableStateOf(false) }
     // The composer starts as an exact copy of the button: what you see of it (the pill, not its
     // taller touch area), and the button as drawn (recorded live), count and all.
     val replyShot = rememberGraphicsLayer()
@@ -594,13 +574,13 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
             collapse()
             compose.open(
                 ComposeRequest(replyTo = post),
-                source(replyAt, pill, scheme.onSurfaceVariant, Icons.Outlined.ChatBubbleOutline, replyShot),
+                source(replyAt, colors.rest, colors.onRest, Icons.Outlined.ChatBubbleOutline, replyShot),
             )
         }
         Box(Modifier.weight(1f).onGloballyPositioned { repostAt[0] = it.boundsInWindow() }.recordInto(repostShot)) {
             ActionToggle(
                 Icons.Filled.Repeat, Icons.Filled.Repeat, s.repostCount, s.reposted || repostMenu.targetState,
-                scheme.secondaryContainer, scheme.onSecondaryContainer, large, "Repost", Modifier.fillMaxWidth(),
+                colors.repostOn, colors.onRepostOn, large, "Repost", Modifier.fillMaxWidth(),
                 part = Modifier.sharedPart(post.id, "act-repost", PartFit.Remeasure), state = if (s.reposted) "Reposted" else "Not reposted",
             ) { repostMenu.targetState = !repostMenu.targetState }
             RepostPopup(
@@ -611,14 +591,14 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
                 },
                 onQuote = { collapse(); compose.open(
                         ComposeRequest(quote = post),
-                        source(repostAt, scheme.secondaryContainer, scheme.onSecondaryContainer, Icons.Outlined.FormatQuote, repostShot),
+                        source(repostAt, colors.repostOn, colors.onRepostOn, Icons.Outlined.FormatQuote, repostShot),
                     ) },
                 onDismiss = collapse,
             )
         }
         ActionToggle(
             Icons.Outlined.FavoriteBorder, Icons.Filled.Favorite, s.likeCount, s.liked,
-            scheme.tertiaryContainer, scheme.onTertiaryContainer, large, "Like", Modifier.weight(1f),
+            colors.likeOn, colors.onLikeOn, large, "Like", Modifier.weight(1f),
             part = Modifier.sharedPart(post.id, "act-like", PartFit.Remeasure), pulse = true, state = if (s.liked) "Liked" else "Not liked",
         ) { collapse(); interactions.toggleLike(post) }
         ActionToggle(
@@ -646,17 +626,13 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
         Box(Modifier.minimumInteractiveComponentSize(), contentAlignment = Alignment.Center) {
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
         FilledTonalIconButton(
-            onClick = {
-                collapse()
-                context.startActivity(
-                    Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, container.cleanLink(post.url())), null),
-                )
-            },
+            onClick = { collapse(); shareMenu = true },
             shapes = IconButtonDefaults.shapes(),
-            colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = LocalActionPillColor.current ?: scheme.surfaceContainerHighest),
+            colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = colors.rest, contentColor = colors.onRest),
             modifier = Modifier.sharedPart(post.id, "act-share", PartFit.Remeasure).size(if (large) 48.dp else 40.dp),
         ) { Icon(Icons.Outlined.Share, "Share", Modifier.size(20.dp)) }
         }
+        ShareMenu(post, shareMenu) { shareMenu = false }
         }
     }
 }
@@ -757,6 +733,7 @@ private fun ActionToggle(
     onClick: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
+    val rest = LocalActionColors.current ?: MaterialTheme.colorScheme.actionColors()
     val scope = rememberCoroutineScope()
     val pop = remember { Animatable(1f) }
     val ring = remember { Animatable(0f) }
@@ -792,8 +769,8 @@ private fun ActionToggle(
             onClick()
         },
         colors = ToggleButtonDefaults.colors(
-            containerColor = LocalActionPillColor.current ?: MaterialTheme.colorScheme.surfaceContainerHighest,
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            containerColor = rest.rest,
+            contentColor = rest.onRest,
             checkedContainerColor = checkedContainer,
             checkedContentColor = checkedContent,
         ),
@@ -979,14 +956,8 @@ fun CommunityNoteView(
     }
 }
 
-/**
- * Background of the action pills (reply, repost, like…) when the card they sit on is itself a
- * high container (the hero post on a thread page): there the default pill tone was too close.
- */
-val LocalActionPillColor = compositionLocalOf<Color?> { null }
-
 /** Draws as usual, and keeps a copy of what was drawn in [layer] (for the composer's morph). */
-private fun Modifier.recordInto(layer: GraphicsLayer): Modifier =
+internal fun Modifier.recordInto(layer: GraphicsLayer): Modifier =
     drawWithContent {
         layer.record { this@drawWithContent.drawContent() }
         drawLayer(layer)

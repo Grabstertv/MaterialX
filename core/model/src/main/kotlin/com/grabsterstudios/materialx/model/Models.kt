@@ -27,7 +27,10 @@ data class User(
     /** Premium: this account may highlight its posts. */
     val canHighlight: Boolean = false,
     val highlightsCount: Long = 0,
-)
+) {
+    /** Premium, a business or a government: long posts, formatting and edits. */
+    val isPremium: Boolean get() = verification != Verification.None
+}
 
 enum class Verification { None, Blue, Business, Government }
 
@@ -148,6 +151,8 @@ data class Post(
     val inReplyToId: String? = null,
     /** Who may reply, when the author limited it ("Only accounts @x mentions can reply"). */
     val replyLimit: String? = null,
+    /** False when X says this account can't reply to it. */
+    val canReply: Boolean = true,
     /** Who may reply, as a setting (the author's own posts offer to change it). */
     val replyControl: ReplyControl = ReplyControl.Everyone,
     val conversationId: String? = null,
@@ -326,6 +331,8 @@ data class TimelinePage(
     val bottomCursor: String?,
     /** Entries removed by the ad blocker / filters, for the stats counter. */
     val blockedCount: Int = 0,
+    /** X said to drop what the list held before this page. */
+    val startsOver: Boolean = false,
 )
 
 /** A link over [start, end) of some text that shows it under other words (a note's shortened sources). */

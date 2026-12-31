@@ -20,7 +20,7 @@ class XPoster(
     private val context: Context,
     private val repo: XRepository,
     /** Premium accounts only: X refuses formatting from others. */
-    private val premium: () -> Boolean,
+    private val premium: suspend () -> Boolean,
 ) : Poster {
     override suspend fun upload(media: DraftMedia, onProgress: (Float?) -> Unit): String {
         // Faster than 60 fps (slow motion, 90/120 fps modes): X refuses it, so convert it first.
@@ -52,7 +52,7 @@ class XPoster(
         val body = text.trim()
         return repo.createPost(
             body, replyTo, quoteUrl, mediaIds, weightedLength(body) > 280,
-            styles = if (premium()) Formatting.forBody(styles, text) else emptyList(),
+            styles = if (styles.isNotEmpty() && premium()) Formatting.forBody(styles, text) else emptyList(),
             cardUri = cardUri,
             // Replies follow the conversation's own setting; X ignores a limit on them.
             replyControl = if (replyTo == null) replyControl else ReplyControl.Everyone,

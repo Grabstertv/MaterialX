@@ -49,6 +49,12 @@ internal class ComposerState(val request: ComposeRequest, private val store: Dra
     var replyControl by mutableStateOf(request.edit?.replyControl ?: request.draft?.replyControl ?: ReplyControl.Everyone)
     var scheduleAt by mutableStateOf(request.draft?.schedule?.at ?: request.scheduled?.executeAt ?: request.draft?.failure?.scheduledFor)
 
+    /** The account picked for this post (D88); null = whichever one is active. Never outlasts the post. */
+    var accountId by mutableStateOf(request.draft?.schedule?.accountId ?: request.draft?.accountId)
+
+    /** Changing a post that's on X already, or going on with a thread that partly is: its account is settled. */
+    val accountFixed: Boolean = editOf != null || editingOnX != null || request.draft?.continues == true
+
     /**
      * A post the phone was holding, opened to change: it's paused while open, so it can't go out
      * half-edited; closing puts it back on its schedule.
@@ -98,6 +104,8 @@ internal class ComposerState(val request: ComposeRequest, private val store: Dra
         editOf = editOf,
         keepMedia = if (editOf != null) keptIds else emptyList(),
         // A held post stays held (paused while it's open, see above).
-        schedule = request.draft?.schedule?.let { held -> scheduleAt?.let { DraftSchedule(it, held.accountId) } },
+        schedule = request.draft?.schedule?.let { held -> scheduleAt?.let { DraftSchedule(it, accountId ?: held.accountId) } },
+        accountId = accountId,
+        continues = request.draft?.continues == true,
     )
 }

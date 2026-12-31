@@ -62,6 +62,8 @@ import com.grabsterstudios.materialx.adblock.FilterScope
 import com.grabsterstudios.materialx.ui.filters.Collapsible
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.designsystem.ChoiceChipsRow
+import com.grabsterstudios.materialx.designsystem.LocalActionColors
+import com.grabsterstudios.materialx.designsystem.actionColors
 import com.grabsterstudios.materialx.model.Post
 import com.grabsterstudios.materialx.model.TimelineItem
 import com.grabsterstudios.materialx.network.XRepository.ReplySort
@@ -330,8 +332,19 @@ fun PostDetailScreen(
     val phantom = leaving && !heroShown && heroVisible && focal != null && id in LocalMorph.current.closing
     val phantomAbove = list.firstVisibleItemIndex > heroIndex
 
+    // The shell's floating button replies to the post on top (cover screen); beside the rail, which
+    // keeps Post, this page has its own (D90).
+    val openPosts = com.grabsterstudios.materialx.ui.compose.LocalCompose.current.openPosts
+    if (focal != null) androidx.compose.runtime.SideEffect { if (openPosts[id] !== focal) openPosts[id] = focal }
+    androidx.compose.runtime.DisposableEffect(id) { onDispose { openPosts.remove(id) } }
+    val ownReply = com.grabsterstudios.materialx.ui.shell.LocalWideShell.current && focal?.canReply == true
+    val atTop by remember(heroIndex) { derivedStateOf { list.firstVisibleItemIndex <= heroIndex } }
+
     Scaffold(
         modifier = Modifier.morphPageFade(id).nestedScroll(scroll.nestedScrollConnection),
+        floatingActionButton = {
+            if (ownReply) PostOrReplyButton(focal, expanded = atTop, onPost = {}, modifier = Modifier.padding(bottom = LocalBottomInset.current))
+        },
         topBar = {
             TopAppBar(
                 title = {
@@ -369,7 +382,8 @@ fun PostDetailScreen(
             state = list,
             modifier = Modifier.fillMaxSize()
                 .onGloballyPositioned { viewport.value = it.boundsInWindow() },
-            contentPadding = PaddingValues(bottom = LocalBottomInset.current + 8.dp),
+            // The last reply clears the button.
+            contentPadding = PaddingValues(bottom = LocalBottomInset.current + 8.dp + if (ownReply) 80.dp else 0.dp),
         ) {
             when {
                 s.initialLoading && focal == null -> item("loading") { Box(Modifier.fillMaxWidth().padding(48.dp), Alignment.Center) { LoadingIndicator() } }
@@ -658,7 +672,8 @@ private fun HeroPost(post: Post, connected: Boolean) {
                 },
             ),
     ) {
-        CompositionLocalProvider(LocalActionPillColor provides MaterialTheme.colorScheme.surfaceBright) {
+        // The card is a high surface itself: the usual resting tone was too close to it.
+        CompositionLocalProvider(LocalActionColors provides MaterialTheme.colorScheme.actionColors(rest = MaterialTheme.colorScheme.surfaceBright)) {
         Column(Modifier.sharedPostContent(post.id).padding(top = 18.dp, bottom = 12.dp)) {
             PostHeader(post, Modifier.padding(start = 18.dp, end = 4.dp), avatar = 52.dp)
             PostBody(post, Modifier.padding(horizontal = 18.dp), large = true)

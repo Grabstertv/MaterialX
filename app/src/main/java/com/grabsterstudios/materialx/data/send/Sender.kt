@@ -76,16 +76,19 @@ sealed interface SendEvent {
  * [outgoing]. The draft is kept in [store] while it's on its way (flagged `sending`) and removed
  * once it's out; if anything fails it stays, marked failed with how far a thread got, so sending
  * it again carries on from there. Also hands single posts to X's scheduler ([scheduleOnX]) and
- * sends the ones the phone held for their time ([sendScheduled], D62). [posterFor] gives the
- * poster for another signed-in account (null = the active one).
+ * sends the ones the phone held for their time ([sendScheduled], D62).
+ *
+ * Every post belongs to one account from the moment it's handed over (its [Draft.accountId], else
+ * the active one), so switching accounts while it waits or uploads can't change who posts it (D88).
+ * [posterFor] gives the poster that writes as that account, or throws if it's signed out.
  */
 class Sender(
     private val store: DraftStore,
-    private val poster: Poster,
     private val scope: CoroutineScope,
     private val undoMs: () -> Long,
     private val now: () -> Long = System::currentTimeMillis,
-    private val posterFor: suspend (accountId: String) -> Poster? = { null },
+    private val activeAccount: () -> String?,
+    private val posterFor: suspend (accountId: String) -> Poster,
 ) {
     private val _outgoing = MutableStateFlow<List<Outgoing>>(emptyList())
     val outgoing: StateFlow<List<Outgoing>> = _outgoing.asStateFlow()
@@ -104,7 +107,7 @@ class Sender(
 
     fun enqueue(draft: Draft) {
         if (draft.remaining.isEmpty()) return
-        val d = draft.copy(sending = true, schedule = null, updated = now())
+        val d = pinned(draft)
         store.save(d)
         val wait = undoMs().coerceAtLeast(0)
         val skip = CompletableDeferred<Unit>()
@@ -112,10 +115,17 @@ class Sender(
         set(d, if (wait > 0) SendState.Waiting(now() + wait, wait) else SendState.Posting(firstPart(d), total(d)))
         val job = scope.launch {
             if (wait > 0) withTimeoutOrNull(wait) { skip.await() }
-            run(d, poster, own = true)
+            run(d)
         }
         synchronized(this) { jobs[d.id] = job }
     }
+
+    /** [draft] on its way, tied to its account from now on. */
+    private fun pinned(draft: Draft) =
+        draft.copy(sending = true, schedule = null, updated = now(), accountId = draft.accountId ?: activeAccount())
+
+    private suspend fun poster(d: Draft): Poster =
+        posterFor(d.accountId ?: throw IllegalStateException("No account is signed in"))
 
     /**
      * Hands a single post to X's scheduler for [at]: its media uploaded first, then X keeps it
@@ -125,10 +135,11 @@ class Sender(
      */
     fun scheduleOnX(draft: Draft, at: Long, keepIds: List<String> = emptyList(), replaces: String? = null) {
         val seg = draft.remaining.singleOrNull() ?: draft.segments.first().takeIf { keepIds.isNotEmpty() } ?: return
-        val d = draft.copy(sending = true, schedule = null, updated = now())
+        val d = pinned(draft)
         store.save(d)
         val job = scope.launch {
             try {
+                val poster = poster(d)
                 val ids = seg.media.mapIndexed { m, media ->
                     set(d, SendState.Uploading(1, 1, m.toFloat() / seg.media.size))
                     poster.upload(media) { f -> set(d, SendState.Uploading(1, 1, f?.let { (m + it) / seg.media.size })) }
@@ -160,18 +171,11 @@ class Sender(
             if (d.sending || d.schedule == null || jobs.containsKey(id)) return false
             d.copy(sending = true, updated = now()).also { store.save(it); jobs[id] = Job() }
         }
-        val d = held.copy(schedule = null)
-        val other = try {
-            posterFor(held.schedule!!.accountId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            // That account is gone (signed out): kept as a failed draft to send from another.
-            try { fail(d, e, posted = 0, lastPosted = null) } finally { finish(id) }
-            return false
-        }
-        return run(d, other ?: poster, own = other == null)
+        return run(held.copy(schedule = null, accountId = held.schedule!!.accountId))
     }
+
+    /** Another account is active now: posts sent from the last one don't belong on its Home. */
+    fun forgetSent() { _sent.value = emptyList() }
 
     /** Skips the rest of the undo window. */
     fun sendNow(id: String) { synchronized(this) { go[id] }?.complete(Unit) }
@@ -193,8 +197,8 @@ class Sender(
     private fun total(d: Draft) = (d.failure?.posted ?: 0) + d.remaining.size
     private fun firstPart(d: Draft) = (d.failure?.posted ?: 0) + 1
 
-    /** Posts [d]'s remaining parts through [via]. [own]: from the active account (shown on Home). */
-    private suspend fun run(d: Draft, via: Poster, own: Boolean): Boolean {
+    /** Posts [d]'s remaining parts as its account. Only the active account's posts show on Home. */
+    private suspend fun run(d: Draft): Boolean {
         val skipped = d.failure?.posted ?: 0
         val parts = d.remaining
         val total = skipped + parts.size
@@ -202,6 +206,8 @@ class Sender(
         var posted = skipped
         var first: Post? = null
         try {
+            // Fails here if that account signed out meanwhile: kept as a failed draft to send from another.
+            val via = poster(d)
             parts.forEachIndexed { i, seg ->
                 val n = skipped + i + 1
                 val ids = seg.media.mapIndexed { m, media ->
@@ -216,11 +222,11 @@ class Sender(
                     ?: throw IllegalStateException("X didn't confirm it was posted. Check your profile before trying again")
                 posted = n
                 if (first == null) first = post
-                if (own) _events.tryEmit(SendEvent.Part(post, previous))
+                _events.tryEmit(SendEvent.Part(post, previous))
                 previous = post.id
             }
             store.delete(d.id)
-            if (own && d.replyToId == null) first?.let { p -> _sent.update { l -> (listOf(p) + l.filter { it.id != d.editOf }).take(20) } }
+            if (d.accountId == activeAccount() && d.replyToId == null) first?.let { p -> _sent.update { l -> (listOf(p) + l.filter { it.id != d.editOf }).take(20) } }
             set(d, SendState.Done(first))
             _events.tryEmit(SendEvent.Sent(d, first))
             delay(DONE_LINGER_MS)

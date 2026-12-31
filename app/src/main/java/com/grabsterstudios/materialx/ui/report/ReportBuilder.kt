@@ -93,7 +93,7 @@ object ReportBuilder {
                     d.recentCalls().forEach { c ->
                         add(buildJsonObject {
                             put("at", c.at); put("method", c.method); put("op", c.op); put("code", c.code); put("ms", c.ms)
-                            c.error?.let { put("error", r.scrub(it)) }
+                            c.error?.let { put("error", r.error(it)) }
                         })
                     }
                 })

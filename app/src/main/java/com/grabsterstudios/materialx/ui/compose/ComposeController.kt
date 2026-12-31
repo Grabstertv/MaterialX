@@ -73,6 +73,9 @@ class ComposeController {
 
     fun close() { request = null }
 
+    /** The posts whose pages are open, as those pages know them: the floating button replies to the one on top. */
+    val openPosts = androidx.compose.runtime.mutableStateMapOf<String, Post>()
+
     /** Where the compose button is; the FAB and rail report it as they lay out. */
     var fabBounds: Rect? = null
 }

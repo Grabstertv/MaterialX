@@ -66,8 +66,8 @@ class LiveCounts(
     fun reset() { _counts.value = emptyMap() }
 
     private fun merge(old: LiveEvents.Engagement?, new: LiveEvents.Engagement) = if (old == null) new else new.copy(
-        likes = new.likes ?: old.likes, reposts = new.reposts ?: old.reposts, replies = new.replies ?: old.replies,
-        quotes = new.quotes ?: old.quotes, bookmarks = new.bookmarks ?: old.bookmarks, views = new.views ?: old.views,
+        likes = highest(new.likes, old.likes), reposts = highest(new.reposts, old.reposts), replies = highest(new.replies, old.replies),
+        quotes = highest(new.quotes, old.quotes), bookmarks = highest(new.bookmarks, old.bookmarks), views = highest(new.views, old.views),
     )
 
     private companion object {
@@ -76,12 +76,14 @@ class LiveCounts(
     }
 }
 
-/** [this] with the live numbers X pushed for it, if any. */
+private fun highest(a: Long?, b: Long?): Long? = if (a == null) b else if (b == null) a else maxOf(a, b)
+
+/** [this] with the live numbers X pushed for it, if any. A push can be old: it only raises a number (D87). */
 fun Post.withLive(live: LiveEvents.Engagement?): Post = if (live == null) this else copy(
-    likeCount = live.likes ?: likeCount,
-    repostCount = live.reposts ?: repostCount,
-    replyCount = live.replies ?: replyCount,
-    quoteCount = live.quotes ?: quoteCount,
-    bookmarkCount = live.bookmarks ?: bookmarkCount,
-    viewCount = live.views ?: viewCount,
+    likeCount = maxOf(likeCount, live.likes ?: 0),
+    repostCount = maxOf(repostCount, live.reposts ?: 0),
+    replyCount = maxOf(replyCount, live.replies ?: 0),
+    quoteCount = maxOf(quoteCount, live.quotes ?: 0),
+    bookmarkCount = maxOf(bookmarkCount, live.bookmarks ?: 0),
+    viewCount = highest(viewCount, live.views),
 )
