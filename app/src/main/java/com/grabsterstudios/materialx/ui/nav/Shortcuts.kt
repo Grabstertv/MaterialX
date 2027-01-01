@@ -76,6 +76,10 @@ class KeyList(
     val items: () -> List<TimelineItem>,
 )
 
+/** Of [lists], the newest one on screen; the feed ([detail] false) rather than the page beside it. */
+internal fun <T> listOnScreen(lists: List<T>, bounds: (T) -> Rect, detail: (T) -> Boolean): T? =
+    lists.filter { bounds(it).let { b -> b.width > 1f && b.left >= -1f } }.let { l -> l.lastOrNull { !detail(it) } ?: l.lastOrNull() }
+
 /** The post the keyboard is on, and the lists it can move through. */
 object KeyCursor {
     /** Drawn with a ring; null until J or K is used, and again after a touch. */
@@ -89,7 +93,7 @@ object KeyCursor {
     fun remove(l: KeyList) { lists -= l }
 
     /** The list J and K walk: the newest one on screen, the feed rather than the page beside it. */
-    private fun current(): KeyList? = lists.filter { it.bounds().let { b -> b.width > 1f && b.left >= -1f } }.let { l -> l.lastOrNull { !it.detail } ?: l.lastOrNull() }
+    private fun current(): KeyList? = listOnScreen(lists, { it.bounds() }, { it.detail })
 
     fun post(): Post? = postId?.let { id -> current()?.items?.invoke()?.firstNotNullOfOrNull { i -> i.keyPost()?.takeIf { it.id == id } } }
 

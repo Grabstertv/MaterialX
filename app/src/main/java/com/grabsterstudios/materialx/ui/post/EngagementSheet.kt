@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.post
 
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -25,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.grabsterstudios.materialx.designsystem.scrimColor
 import com.grabsterstudios.materialx.adblock.FilterScope
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.designsystem.ContentTabs
@@ -52,7 +54,7 @@ fun EngagementSheet(post: Post, initial: EngagementTab, own: Boolean, onDismiss:
     val tabs = if (own) EngagementTab.entries else listOf(EngagementTab.Quotes, EngagementTab.Reposts)
     val pager = rememberPagerState(initialPage = tabs.indexOf(initial).coerceAtLeast(0)) { tabs.size }
     val scope = rememberCoroutineScope()
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(scrimColor = scrimColor(), onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         // A sheet is its own window: nothing in it can take part in the page's shared transitions.
         androidx.compose.runtime.CompositionLocalProvider(com.grabsterstudios.materialx.ui.nav.LocalMorph provides com.grabsterstudios.materialx.ui.nav.Morph.None) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f)) {
@@ -96,6 +98,7 @@ fun HiddenRepliesScreen(postId: String) {
             TopAppBar(
                 title = { Text("Hidden replies", style = MaterialTheme.typography.titleLargeEmphasized) },
                 navigationIcon = { IconButton(onClick = nav::back, shapes = IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                contentPadding = Space.bar,
             )
         },
         contentWindowInsets = WindowInsets(0),

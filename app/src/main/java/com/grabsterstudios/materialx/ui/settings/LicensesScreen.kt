@@ -1,35 +1,26 @@
 package com.grabsterstudios.materialx.ui.settings
 
+import androidx.compose.foundation.layout.PaddingValues
+import com.grabsterstudios.materialx.ui.post.positionOf
+import androidx.compose.foundation.lazy.itemsIndexed
+import com.grabsterstudios.materialx.ui.post.cardShape
+import com.grabsterstudios.materialx.ui.post.CardPosition
+import com.grabsterstudios.materialx.designsystem.Space
 import com.grabsterstudios.materialx.designsystem.revealIn
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -61,39 +52,23 @@ private val licenses = listOf(
 /** Open-source notices: the app's own licence and the full text of bundled licences. */
 @Composable
 fun LicensesScreen(onBack: () -> Unit) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Open-source licences", style = MaterialTheme.typography.titleLargeEmphasized) },
-                navigationIcon = {
-                    IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                },
-            )
-        },
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(
-                Modifier.widthIn(max = 720.dp).fillMaxWidth().navigationBarsPadding(),
-                contentPadding = PaddingValues(16.dp),
-            ) {
-                licenses.forEach { l -> item(l.name) { LicenseCard(l) } }
-            }
-        }
+    SettingsPage("Open-source licences", null, onBack) {
+        itemsIndexed(licenses, key = { _, l -> l.name }) { i, l -> LicenseCard(l, positionOf(i, licenses.size)) }
     }
 }
 
 @Composable
-private fun LicenseCard(l: License) {
+private fun LicenseCard(l: License, position: CardPosition) {
     val context = LocalContext.current
     var open by rememberSaveable(l.name) { mutableStateOf(false) }
     val text = remember(l.asset) { l.asset?.let { a -> runCatching { context.assets.open(a).bufferedReader().use { it.readText() } }.getOrNull() } }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-        Column(Modifier.padding(20.dp)) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = cardShape(position, 28.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(Space.m)) {
             Text(l.name, style = MaterialTheme.typography.titleMediumEmphasized)
             Text(l.holder, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
             Text(l.license, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
             if (text != null) {
-                TextButton(onClick = { open = !open }, modifier = Modifier.padding(top = 4.dp)) { Text(if (open) "Hide licence" else "Show licence") }
+                TextButton(onClick = { open = !open }, contentPadding = PaddingValues(0.dp)) { Text(if (open) "Hide licence" else "Show licence") }
                 AnimatedVisibility(
                     open,
                     enter = revealIn(),

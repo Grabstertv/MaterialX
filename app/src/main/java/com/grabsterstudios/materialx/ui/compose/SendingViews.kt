@@ -1,5 +1,7 @@
 package com.grabsterstudios.materialx.ui.compose
 
+import com.grabsterstudios.materialx.ui.common.pageCard
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.grabsterstudios.materialx.designsystem.revealOut
 import com.grabsterstudios.materialx.designsystem.revealIn
@@ -126,14 +128,14 @@ fun SendingPill(modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.surfaceContainerHighest,
             shape = RoundedCornerShape(28.dp),
             shadowElevation = 6.dp,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).widthIn(max = 560.dp).fillMaxWidth()
+            modifier = Modifier.padding(horizontal = Space.page, vertical = Space.xs).widthIn(max = 560.dp).fillMaxWidth()
                 // Said once per stage, not on every tick of the countdown.
                 .semantics { liveRegion = LiveRegionMode.Polite; contentDescription = if (shown.state is SendState.Waiting) "Sending soon" else "Sending your post" },
         ) {
-            Row(Modifier.padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(start = Space.m, end = Space.s, top = Space.s, bottom = Space.s), verticalAlignment = Alignment.CenterVertically) {
                 // Of the account it goes out from (D88).
                 (container.knownUser(shown.draft.accountId) ?: viewer)?.let { Avatar(it, 36.dp, clickable = false) }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(Space.s))
                 Column(Modifier.weight(1f)) {
                     Text(
                         label(shown.state, now) + if (active.size > 1) " · ${active.size - 1} more" else "",
@@ -143,7 +145,7 @@ fun SendingPill(modifier: Modifier = Modifier) {
                     container.fromOther(shown.draft.accountId).trim().takeIf { it.isNotEmpty() }?.let {
                         Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Spacer(Modifier.size(6.dp))
+                    Spacer(Modifier.size(Space.s))
                     SendProgress(shown.state, now)
                 }
                 if (shown.state is SendState.Waiting) {
@@ -182,23 +184,23 @@ fun PendingPostCard(o: Outgoing, modifier: Modifier = Modifier) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = cardShape(CardPosition.Single, 28.dp),
-        modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        modifier = modifier.pageCard(),
     ) {
         Column(Modifier.padding(16.dp)) {
             Column(Modifier.graphicsLayer { alpha = 0.55f }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    viewer?.let { Avatar(it, 40.dp, clickable = false) }
-                    Spacer(Modifier.width(12.dp))
+                    viewer?.let { Avatar(it, 44.dp, clickable = false) }
+                    Spacer(Modifier.width(Space.s))
                     Column {
                         Text(viewer?.name.orEmpty(), style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1)
                         Text("@${viewer?.handle.orEmpty()}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
                 }
                 if (first.text.isNotBlank()) {
-                    Text(first.text.trim(), style = MaterialTheme.typography.bodyLarge, maxLines = 8, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
+                    Text(first.text.trim(), style = MaterialTheme.typography.bodyLarge, maxLines = 8, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = Space.s))
                 }
                 if (first.media.isNotEmpty()) {
-                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.padding(top = Space.s), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         first.media.forEach { m ->
                             AsyncImage(
                                 Uri.fromFile(File(m.path)), m.alt.ifBlank { null }, contentScale = ContentScale.Crop,
@@ -214,9 +216,9 @@ fun PendingPostCard(o: Outgoing, modifier: Modifier = Modifier) {
                     )
                 }
             }
-            Spacer(Modifier.size(12.dp))
+            Spacer(Modifier.size(Space.m))
             Text(label(o.state, now), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.size(6.dp))
+            Spacer(Modifier.size(Space.s))
             SendProgress(o.state, now)
             if (o.state is SendState.Waiting) {
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {

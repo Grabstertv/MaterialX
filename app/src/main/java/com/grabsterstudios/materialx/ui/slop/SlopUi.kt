@@ -1,6 +1,9 @@
 package com.grabsterstudios.materialx.ui.slop
 
+import androidx.compose.foundation.layout.PaddingValues
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.grabsterstudios.materialx.designsystem.scrimColor
 import com.grabsterstudios.materialx.designsystem.revealIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -151,11 +154,11 @@ fun SlopPill(label: String, tone: Tone, onClick: () -> Unit, modifier: Modifier 
             .clip(CircleShape)
             .background(c.copy(alpha = 0.14f))
             .clickable(role = Role.Button, onClickLabel = "About this label", onClick = onClick)
-            .padding(start = if (large) 12.dp else 8.dp, end = if (large) 8.dp else 8.dp),
+            .padding(horizontal = Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(if (large) 8.dp else 6.dp).background(c, CircleShape))
-        Spacer(Modifier.width(if (large) 6.dp else 5.dp))
+        Spacer(Modifier.width(Space.xs))
         Text(
             label, color = c, maxLines = 1,
             style = (if (large) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium).copy(fontWeight = FontWeight.SemiBold),
@@ -225,7 +228,7 @@ fun SlopVeiled(post: Post, info: SlopInfo?, content: @Composable () -> Unit) {
                     ) {
                         Text(
                             "Hidden · ${veil.reason} · Show", style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = Space.m, vertical = Space.s),
                         )
                     }
                 }
@@ -267,9 +270,9 @@ fun ProfileSlopAlert(user: User, modifier: Modifier = Modifier) {
             color = tone.color().copy(alpha = 0.12f), shape = RoundedCornerShape(24.dp),
             modifier = modifier.fillMaxWidth(),
         ) {
-            Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 4.dp, bottom = 4.dp)) {
+            Column(Modifier.padding(start = Space.m, top = Space.s, end = Space.xs, bottom = Space.xs)) {
                 Row(verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f).padding(top = 4.dp)) {
+                    Column(Modifier.weight(1f).padding(top = Space.s)) {
                         Text("Zero Slop", style = MaterialTheme.typography.labelMedium, color = tone.color())
                         Text(title, style = MaterialTheme.typography.titleSmallEmphasized)
                         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -293,11 +296,11 @@ private val dismissedAlerts = HashSet<String>()
 @Composable
 fun SlopSheetHost(state: SlopSheetState) {
     val target = state.target ?: return
-    ModalBottomSheet(onDismissRequest = { state.target = null }) {
+    ModalBottomSheet(scrimColor = scrimColor(), onDismissRequest = { state.target = null }) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
-                .padding(horizontal = 24.dp).padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = Space.l).padding(bottom = Space.l),
+            verticalArrangement = Arrangement.spacedBy(Space.m),
         ) {
             Text("Zero Slop", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             when (target) {
@@ -323,8 +326,8 @@ private fun BaitSection(span: BaitSpan) {
 @Composable
 private fun LabelHeader(title: String, tone: Tone) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).background(tone.color(), CircleShape))
-        Spacer(Modifier.width(10.dp))
+        Box(Modifier.size(8.dp).background(tone.color(), CircleShape))
+        Spacer(Modifier.width(Space.s))
         Text(title, style = MaterialTheme.typography.titleLargeEmphasized)
     }
 }
@@ -479,7 +482,7 @@ private fun AccountSection(user: User, close: () -> Unit) {
             contribute { f -> c.zeroSlop.vote(ZeroSlopRegistry.Target.Account, handle, up, f) }
         }
         if (label == AccountLabel.Factory) {
-            TextButton(onClick = { uri.openUri("$REGISTRY_URL?search=$handle") }) { Text("View network map") }
+            TextButton(onClick = { uri.openUri("$REGISTRY_URL?search=$handle") }, contentPadding = PaddingValues(0.dp)) { Text("View network map") }
         }
     } else {
         Text("No label for @${user.handle} yet.", style = MaterialTheme.typography.bodyLarge)
@@ -519,7 +522,7 @@ private fun RegistryFooter() {
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
-        TextButton(onClick = { uri.openUri(REGISTRY_URL) }) {
+        TextButton(onClick = { uri.openUri(REGISTRY_URL) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.padding(start = Space.m)) {
             Text("Registry"); Spacer(Modifier.width(4.dp)); Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(16.dp))
         }
     }
@@ -535,11 +538,11 @@ fun SlopMediaChip(previewUrl: String, modifier: Modifier = Modifier) {
     val score = c.zeroSlop.images.collectAsStateWithLifecycle().value[id]?.takeIf { SlopRules.showImage(it) } ?: return
     val tone = SlopRules.imageTone(score.percent)
     Row(
-        modifier.padding(8.dp).background(Color.Black.copy(alpha = 0.7f), CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
+        modifier.padding(8.dp).background(Color.Black.copy(alpha = 0.7f), CircleShape).padding(horizontal = Space.s, vertical = Space.xxs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(6.dp).background(tone.color(), CircleShape))
-        Spacer(Modifier.width(5.dp))
+        Spacer(Modifier.width(Space.xs))
         Text("${score.percent}% AI", color = Color.White, style = MaterialTheme.typography.labelSmall)
     }
 }

@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.shell
 
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,12 +29,12 @@ internal fun ShortcutHelp(onDismiss: () -> Unit) = AlertDialog(
     text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Shortcut.entries.groupBy { it.group }.forEach { (group, all) ->
-                Text(group, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
+                Text(group, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = Space.s).semantics { heading() })
                 all.forEach { s ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(s.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                         Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small) {
-                            Text(s.keys, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                            Text(s.keys, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = Space.s, vertical = Space.xs))
                         }
                     }
                 }

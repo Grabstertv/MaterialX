@@ -1,7 +1,8 @@
 package com.grabsterstudios.materialx.ui.lists
 
+import com.grabsterstudios.materialx.ui.common.PageLoading
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -30,7 +31,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -57,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.grabsterstudios.materialx.designsystem.scrimColor
 import com.grabsterstudios.materialx.adblock.FilterScope
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.designsystem.ContentTabs
@@ -112,6 +113,7 @@ fun ListMembersScreen(id: String, initial: ListPeople) {
                 title = { Text(list?.name ?: "List", style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { IconButton(onClick = nav::back, shapes = IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = { if (own) IconButton(onClick = { adding = true }) { Icon(Icons.Outlined.PersonAdd, "Add people") } },
+                contentPadding = Space.bar,
             )
         },
         contentWindowInsets = WindowInsets(0),
@@ -157,23 +159,23 @@ private fun AddPeopleSheet(isMember: (User) -> Boolean?, onSet: (User, Boolean) 
         results = runCatching { container.repo.typeahead(q).users }.getOrDefault(results)
         loading = false
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(scrimColor = scrimColor(), onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).imePadding()) {
-            Text("Add people", style = MaterialTheme.typography.headlineSmallEmphasized, modifier = Modifier.padding(horizontal = 24.dp))
+            Text("Add people", style = MaterialTheme.typography.headlineSmallEmphasized, modifier = Modifier.padding(horizontal = Space.l))
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
                 leadingIcon = { Icon(Icons.Outlined.Search, null) },
                 placeholder = { Text("Search for people") }, singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Space.l, vertical = Space.m),
             )
-            if (loading && results.isEmpty()) Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { LoadingIndicator() }
-            LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (loading && results.isEmpty()) PageLoading()
+            LazyColumn(contentPadding = PaddingValues(bottom = Space.l)) {
                 items(results, key = { it.id }) { u ->
                     val member = isMember(u) == true
                     PersonRow(u) {
                         ToggleButton(checked = member, onCheckedChange = { onSet(u, it) }, modifier = Modifier.heightIn(min = 40.dp)) {
                             Icon(if (member) Icons.Filled.Check else Icons.Outlined.Add, null, Modifier.size(18.dp))
-                            Spacer(Modifier.size(6.dp))
+                            Spacer(Modifier.size(Space.s))
                             Text(if (member) "Added" else "Add")
                         }
                     }
@@ -185,9 +187,9 @@ private fun AddPeopleSheet(isMember: (User) -> Boolean?, onSet: (User, Boolean) 
 
 @Composable
 private fun PersonRow(u: User, trailing: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-        Avatar(u, 44.dp, clickable = false)
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = Space.l, vertical = Space.s).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+        Avatar(u, 48.dp, clickable = false)
+        Column(Modifier.weight(1f).padding(horizontal = Space.m)) {
             Text(u.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("@${u.handle}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
@@ -215,15 +217,15 @@ fun AddToListSheet(user: User, onDismiss: () -> Unit) {
             .onFailure { lists = emptyList(); nav.showMessage(it.message ?: "Couldn't load your lists") }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
-            Text("Add @${user.handle} to a list", style = MaterialTheme.typography.headlineSmallEmphasized, modifier = Modifier.padding(horizontal = 24.dp))
+    ModalBottomSheet(scrimColor = scrimColor(), onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = Space.l)) {
+            Text("Add @${user.handle} to a list", style = MaterialTheme.typography.headlineSmallEmphasized, modifier = Modifier.padding(horizontal = Space.l))
             val all = lists
-            if (all == null) Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { LoadingIndicator() }
+            if (all == null) PageLoading()
             else {
                 if (all.isEmpty()) Text(
                     "You haven't made any lists yet.", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                    modifier = Modifier.padding(horizontal = Space.l, vertical = Space.s),
                 )
                 LazyColumn(Modifier.heightIn(max = 480.dp), contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     items(all, key = { it.id }) { l ->
@@ -239,11 +241,11 @@ fun AddToListSheet(user: User, onDismiss: () -> Unit) {
                             },
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             shape = MaterialTheme.shapes.large,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = Space.page),
                         ) {
-                            Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                                ListBanner(l, Modifier.size(44.dp), MaterialTheme.shapes.medium)
-                                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Row(Modifier.padding(horizontal = Space.m, vertical = Space.s).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                                ListBanner(l, Modifier.size(48.dp), MaterialTheme.shapes.medium)
+                                Column(Modifier.weight(1f).padding(horizontal = Space.m)) {
                                     Text(l.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(listCounts(l), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
@@ -253,7 +255,7 @@ fun AddToListSheet(user: User, onDismiss: () -> Unit) {
                     }
                 }
             }
-            TextButton(onClick = { creating = true }, modifier = Modifier.padding(horizontal = 12.dp).heightIn(min = 48.dp)) {
+            TextButton(onClick = { creating = true }, modifier = Modifier.padding(horizontal = Space.flush).heightIn(min = 48.dp)) {
                 Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); Spacer(Modifier.size(8.dp)); Text("New list")
             }
         }

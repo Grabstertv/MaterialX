@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -35,6 +36,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -84,9 +86,32 @@ private val STEP = 36.dp
  * there's nothing to pick from ([accounts] null).
  */
 @Composable
-internal fun PostAsAvatar(user: User?, accounts: AccountsState?, badge: Boolean, onPick: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun PostAsAvatar(user: User?, accounts: AccountsState?, badge: Boolean, onPick: (String) -> Unit, modifier: Modifier = Modifier) = AccountPicture(
+    user, accounts, onPick,
+    description = { "Posting as @${it.handle}" }, tapLabel = "Change account", pickLabel = { "Post as @$it" },
+    modifier = modifier, badge = badge,
+)
+
+/**
+ * An account's picture that changes account: tap for a menu, or swipe it up or down. [onPick] is
+ * told of every account passed; [onDone] when the finger lifts or one is tapped (true), or the
+ * swipe is taken away (false). [beside] shares its touch area; [menuEnd] adds rows to the menu.
+ */
+@Composable
+internal fun AccountPicture(
+    user: User?, accounts: AccountsState?, onPick: (String) -> Unit,
+    description: (User) -> String, tapLabel: String, pickLabel: (String) -> String,
+    modifier: Modifier = Modifier, badge: Boolean = false, onDone: (Boolean) -> Unit = {},
+    pictureModifier: Modifier = Modifier,
+    /** Inside the touch area: how large it is. */
+    inner: Modifier = Modifier,
+    /** The press shows on the whole row ([beside] has something), not just around the picture. */
+    row: Boolean = false,
+    menuEnd: @Composable (close: () -> Unit) -> Unit = {},
+    beside: @Composable () -> Unit = {},
+) {
     if (accounts == null || user == null) {
-        Box(modifier.size(40.dp)) { user?.let { Avatar(it, 40.dp, clickable = false) } }
+        Row(modifier.then(inner), verticalAlignment = Alignment.CenterVertically) { Box(pictureModifier.size(40.dp)) { user?.let { Avatar(it, 40.dp, clickable = false) } } }
         return
     }
     val scheme = MaterialTheme.colorScheme
@@ -100,20 +125,20 @@ internal fun PostAsAvatar(user: User?, accounts: AccountsState?, badge: Boolean,
     val current by rememberUpdatedState(user.id)
     val state by rememberUpdatedState(accounts)
     val pick by rememberUpdatedState(onPick)
+    val done by rememberUpdatedState(onDone)
     fun go(id: String, dir: Int) {
         if (id == current) return
         direction = dir
         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
         pick(id)
     }
-    Box(modifier.size(40.dp)) {
-        Box(
-            Modifier.size(40.dp)
+    Row(
+        modifier.then(if (row) Modifier.clip(CircleShape) else Modifier)
                 .pointerInput(Unit) {
                     val step = STEP.toPx()
                     var moved = 0f
                     fun release() { moved = 0f; scope.launch { drag.animateTo(0f, spring) } }
-                    detectVerticalDragGestures(onDragEnd = ::release, onDragCancel = ::release) { change, dy ->
+                    detectVerticalDragGestures(onDragEnd = { release(); done(true) }, onDragCancel = { release(); done(false) }) { change, dy ->
                         change.consume()
                         moved += dy
                         if (kotlin.math.abs(moved) >= step) {
@@ -125,17 +150,19 @@ internal fun PostAsAvatar(user: User?, accounts: AccountsState?, badge: Boolean,
                         scope.launch { drag.snapTo(moved * 0.3f) }
                     }
                 }
-                .clickable(remember { MutableInteractionSource() }, ripple(bounded = false, radius = 24.dp)) { menu = true }
+                .clickable(remember { MutableInteractionSource() }, if (row) ripple() else ripple(bounded = false, radius = 24.dp)) { menu = true }
                 .clearAndSetSemantics {
-                    contentDescription = "Posting as @${user.handle}"
+                    contentDescription = description(user)
                     role = Role.DropdownList
-                    onClick("Change account") { menu = true; true }
+                    onClick(tapLabel) { menu = true; true }
                     customActions = accounts.accounts.filter { it.id != user.id }.map { a ->
-                        CustomAccessibilityAction("Post as @${a.handle ?: a.id}") { go(a.id, 1); true }
+                        CustomAccessibilityAction(pickLabel(a.handle ?: a.id)) { go(a.id, 1); done(true); true }
                     }
-                }
-                .clipToBounds(),
-        ) {
+                }.then(inner),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(pictureModifier.size(40.dp)) {
+        Box(Modifier.size(40.dp).clipToBounds()) {
             val slide = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()
             val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
             AnimatedContent(
@@ -167,9 +194,13 @@ internal fun PostAsAvatar(user: User?, accounts: AccountsState?, badge: Boolean,
                     onClick = {
                         menu = false
                         go(a.id, if (i >= accounts.accounts.indexOfFirst { it.id == user.id }) 1 else -1)
+                        done(true)
                     },
                 )
             }
+            menuEnd { menu = false }
         }
+        }
+        beside()
     }
 }

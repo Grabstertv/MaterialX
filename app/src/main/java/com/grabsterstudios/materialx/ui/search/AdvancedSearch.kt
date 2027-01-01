@@ -1,5 +1,7 @@
 package com.grabsterstudios.materialx.ui.search
 
+import androidx.compose.foundation.layout.PaddingValues
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -46,6 +48,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.grabsterstudios.materialx.designsystem.scrimColor
 import com.grabsterstudios.materialx.data.Translator
 import com.grabsterstudios.materialx.model.SearchMedia
 import com.grabsterstudios.materialx.model.SearchQuery
@@ -73,17 +76,17 @@ internal fun AdvancedSearchSheet(text: String, onDismiss: () -> Unit, onSearch: 
     var languages by remember { mutableStateOf(false) }
     val query = q.copy(none = none.split(',').map { it.trim() }.filter { it.isNotEmpty() }).text()
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(bottom = 16.dp)) {
+    ModalBottomSheet(scrimColor = scrimColor(), onDismissRequest = onDismiss, sheetState = sheet) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(bottom = Space.l)) {
             Column(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(Space.m),
             ) {
                 Text("Advanced search", style = MaterialTheme.typography.headlineSmallEmphasized, modifier = Modifier.semantics { heading() })
                 Field("Words", q.words) { q = q.copy(words = it) }
                 Field("Exact phrase", q.phrase) { q = q.copy(phrase = it) }
                 Field("None of these words", none, "Separate them with commas") { none = it }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.m)) {
                     Field("From account", q.from, modifier = Modifier.weight(1f), prefix = "@") { q = q.copy(from = it.trimStart('@')) }
                     Field("To account", q.to, modifier = Modifier.weight(1f), prefix = "@") { q = q.copy(to = it.trimStart('@')) }
                 }
@@ -104,14 +107,14 @@ internal fun AdvancedSearchSheet(text: String, onDismiss: () -> Unit, onSearch: 
                     PickChip("Any language", q.lang?.let { Translator.languageName(it) ?: it }, Icons.Outlined.Language, { q = q.copy(lang = null) }) { languages = true }
                 }
                 Label("At least")
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.m)) {
                     NumberField("Likes", q.minLikes, Modifier.weight(1f)) { q = q.copy(minLikes = it) }
                     NumberField("Reposts", q.minReposts, Modifier.weight(1f)) { q = q.copy(minReposts = it) }
                     NumberField("Replies", q.minReplies, Modifier.weight(1f)) { q = q.copy(minReplies = it) }
                 }
             }
             Row(Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { q = SearchQuery(); none = "" }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Reset") }
+                TextButton(onClick = { q = SearchQuery(); none = "" }, contentPadding = PaddingValues(0.dp), modifier = Modifier.heightIn(min = 48.dp)) { Text("Reset") }
                 Spacer(Modifier.weight(1f))
                 Button(
                     onClick = { scope.launch { sheet.hide() }.invokeOnCompletion { onSearch(query) } },
@@ -145,7 +148,7 @@ internal fun AdvancedSearchSheet(text: String, onDismiss: () -> Unit, onSearch: 
 private val DAY = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
 
 @Composable
-private fun Label(text: String) = Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
+private fun Label(text: String) = Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = Space.s).semantics { heading() })
 
 @Composable
 private fun Field(label: String, value: String, help: String? = null, modifier: Modifier = Modifier.fillMaxWidth(), prefix: String? = null, onChange: (String) -> Unit) {

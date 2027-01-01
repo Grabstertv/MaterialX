@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.shell
 
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
@@ -102,24 +103,24 @@ fun AppDrawer(onOpen: (NavKey) -> Unit, onLogout: () -> Unit, onAddAccount: () -
         }
     }
     ModalDrawerSheet(drawerShape = RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp)) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Space.page)) {
             Surface(
                 color = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 shape = RoundedCornerShape(28.dp),
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = Space.s),
             ) {
-                Column(Modifier.padding(20.dp)) {
+                Column(Modifier.padding(Space.m)) {
                     shown?.let { u ->
                         Avatar(u, 64.dp, clickable = false)
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(Space.s))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(u.name, style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                             VerifiedBadge(u.verification)
                         }
                         Text("@${u.handle}", style = MaterialTheme.typography.labelLarge)
                         // Counts only once X has answered (the cached account has none).
-                        if (viewer != null) Spacer(Modifier.height(10.dp))
+                        if (viewer != null) Spacer(Modifier.height(Space.s))
                         if (viewer != null) Text(
                             buildAnnotatedString {
                                 withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(compactCount(u.followingCount, true)) }
@@ -133,7 +134,7 @@ fun AppDrawer(onOpen: (NavKey) -> Unit, onLogout: () -> Unit, onAddAccount: () -
 
                     // Other accounts as tap-to-switch avatars, then "add".
                     Spacer(Modifier.height(16.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
                         accounts.accounts.filter { it.id != accounts.active?.id }.forEach { a ->
                             Box {
                             Surface(
@@ -188,7 +189,7 @@ fun AppDrawer(onOpen: (NavKey) -> Unit, onLogout: () -> Unit, onAddAccount: () -
             Item("Report a problem", Icons.Outlined.BugReport, onClick = onReport)
             HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 16.dp))
             Item(if (shown != null) "Log out @${shown.handle}" else "Log out", Icons.AutoMirrored.Outlined.Logout) { confirmActive = true }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(Space.xl))
         }
     }
 }

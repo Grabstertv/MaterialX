@@ -1,5 +1,7 @@
 package com.grabsterstudios.materialx.ui.compose
 
+import com.grabsterstudios.materialx.ui.common.pageCard
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.grabsterstudios.materialx.designsystem.revealOut
 import com.grabsterstudios.materialx.designsystem.revealIn
@@ -265,7 +267,18 @@ internal fun ComposeContent(
     val countText by container.settings.composerCountText.collectAsStateWithLifecycle(true)
 
     // The keyboard waits for the composer to finish growing, so the panel always arrives first.
-    LaunchedEffect(arrived) { if (arrived) runCatching { segments[current].focus.requestFocus() } }
+    LaunchedEffect(arrived) {
+        if (!arrived) return@LaunchedEffect
+        // Under a tall post the field doesn't exist yet, so there was nothing to focus and no
+        // keyboard: go there first, with the end of that post still in view.
+        val key = segments.getOrNull(current)?.let { System.identityHashCode(it) }
+        val shown = list.layoutInfo
+        if (shown.visibleItemsInfo.isNotEmpty() && shown.visibleItemsInfo.none { it.key == key }) {
+            val first = if (request.replyTo != null || request.draft?.replyToHandle != null) 1 else 0
+            list.animateScrollToItem(first + current, -shown.viewportSize.height / 4)
+        }
+        runCatching { segments[current].focus.requestFocus() }
+    }
 
     // Closing: the keyboard all the way down first, then the panel shrinks back to where it came
     // from (shrinking while it was still sliding away left it over the feed afterwards).
@@ -473,9 +486,9 @@ internal fun ComposeContent(
         ),
     ) {
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Space.flush, vertical = Space.s), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { dismiss() }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Filled.Close, "Close") }
-                Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                Column(Modifier.weight(1f).padding(start = Space.xs)) {
                     Text(
                         when {
                             editingOnX != null -> "Scheduled post"
@@ -542,16 +555,16 @@ internal fun ComposeContent(
                     item("parent") {
                         Text(
                             "Replying to @$handle", style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 6.dp),
+                            color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = Space.l, top = Space.xs, bottom = Space.s),
                         )
                     }
                 }
                 request.replyTo?.let { parent ->
                     item("parent") {
-                        Column(Modifier.padding(horizontal = 16.dp)) {
+                        Column(Modifier.padding(horizontal = Space.page)) {
                             Text(
                                 "Replying to @${parent.author.handle}", style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
+                                color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = Space.m, top = Space.xs, bottom = Space.s),
                             )
                             // The post as it reads in the feed, all of it: the view scrolls to the reply below.
                             QuoteCard(parent, maxLines = Int.MAX_VALUE)
@@ -599,14 +612,14 @@ internal fun ComposeContent(
                         segments.remove(seg)
                         if (at in 0..current && current > 0) current--
                     }
-                    if (i == 0) request.quote?.let { QuoteCard(it, Modifier.padding(start = 72.dp, end = 16.dp, top = 4.dp)) }
+                    if (i == 0) request.quote?.let { QuoteCard(it, Modifier.padding(start = WRITING_START, end = Space.l, top = Space.s)) }
                 }
                 // Who can reply, for the whole post or thread (replies follow their conversation's).
                 if (!replying && !single) item("reply-control") {
                     ReplyControlRow(
                         replyControl, enabled = true,
                         onClick = { focusManager.clearFocus(); keyboard?.hide(); replySheet = true },
-                        modifier = Modifier.padding(start = 56.dp, top = 4.dp),
+                        modifier = Modifier.padding(start = WRITING_START - Space.s, top = Space.s),
                     )
                 }
                 if (!single) item("add") {
@@ -616,7 +629,7 @@ internal fun ComposeContent(
                             segments.add(Segment(appearing = true)); current = segments.lastIndex
                             scope.launch { delay(60); list.animateScrollToItem(list.layoutInfo.totalItemsCount - 1); runCatching { segments[current].focus.requestFocus() } }
                         },
-                        modifier = Modifier.padding(start = 68.dp, top = 4.dp, bottom = 24.dp).heightIn(min = 48.dp),
+                        modifier = Modifier.padding(start = WRITING_START, top = Space.s, bottom = Space.l).heightIn(min = 48.dp),
                     ) {
                         Icon(Icons.Filled.Add, null, Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
@@ -635,9 +648,9 @@ internal fun ComposeContent(
                 Surface(
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     shape = MaterialTheme.shapes.large,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.pageCard(),
                 ) {
-                    Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(start = Space.m, end = Space.s, top = Space.xs, bottom = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             "Drafts save as you type and stay on this phone. They don't sync to x.com.",
                             style = MaterialTheme.typography.bodyMedium,
@@ -663,10 +676,10 @@ internal fun ComposeContent(
                     onClick = { pasteClip(); clipMedia = false },
                     label = { Text("Paste copied media") },
                     leadingIcon = { Icon(Icons.Outlined.ContentPaste, null, Modifier.size(18.dp)) },
-                    modifier = Modifier.padding(start = 12.dp).heightIn(min = 48.dp),
+                    modifier = Modifier.padding(start = Space.l).heightIn(min = 48.dp),
                 )
             }
-            Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Space.m, vertical = Space.s), verticalAlignment = Alignment.CenterVertically) {
                 FilledTonalIconButton(
                     onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
                     enabled = seg.media.size + (if (seg === segments.firstOrNull()) keptIds.size else 0) < MAX_MEDIA && seg.poll == null,
@@ -820,7 +833,7 @@ internal fun ComposeContent(
             text = {
                 Column {
                     Text("Start new posts from it later, under Unsent → Templates. Its photos and videos are kept with it.")
-                    Spacer(Modifier.size(12.dp))
+                    Spacer(Modifier.size(Space.m))
                     OutlinedTextField(
                         text, { text = it.take(60) }, singleLine = true,
                         label = { Text("Name (optional)") }, shape = RoundedCornerShape(16.dp),

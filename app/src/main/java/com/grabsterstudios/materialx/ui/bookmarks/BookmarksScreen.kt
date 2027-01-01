@@ -1,5 +1,7 @@
 package com.grabsterstudios.materialx.ui.bookmarks
 
+import com.grabsterstudios.materialx.ui.common.pageCard
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -71,6 +73,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.grabsterstudios.materialx.designsystem.scrimColor
 import com.grabsterstudios.materialx.adblock.FilterScope
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.model.BookmarkFolder
@@ -96,7 +99,7 @@ val LocalBookmarkFolder = compositionLocalOf<BookmarkFolder?> { null }
  * under the bar: All bookmarks, each folder (hold for rename / delete) and New folder.
  */
 @Composable
-fun BookmarksScreen() {
+fun BookmarksScreen(isRoot: Boolean = false) {
     val nav = LocalNavigator.current
     val container = LocalAppContainer.current
     val repo = container.repo
@@ -152,7 +155,7 @@ fun BookmarksScreen() {
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = {
+                    if (searching || !isRoot) IconButton(onClick = {
                         if (searching) { searching = false; query = ""; submitted = "" } else nav.back()
                     }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },
@@ -161,6 +164,7 @@ fun BookmarksScreen() {
                         if (query.isNotEmpty()) IconButton(onClick = { query = ""; submitted = "" }) { Icon(Icons.Outlined.Close, "Clear") }
                     } else IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, "Search bookmarks") }
                 },
+                contentPadding = Space.bar,
             )
         },
         contentWindowInsets = WindowInsets(0),
@@ -171,8 +175,8 @@ fun BookmarksScreen() {
                 LazyRow(
                     state = folderRow,
                     modifier = Modifier.fadingEdges(folderRow),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = Space.text, vertical = Space.xs),
+                    horizontalArrangement = Arrangement.spacedBy(Space.s),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     item("all") { FolderChip("All bookmarks", folder == null && !showOffline, onClick = { folderId = null; offlineOn = false }) }
@@ -187,7 +191,7 @@ fun BookmarksScreen() {
                     }
                     if (foldersOn) item("new") {
                         TextButton(onClick = { creating = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); Spacer(Modifier.size(6.dp)); Text("New folder")
+                            Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); Spacer(Modifier.size(Space.s)); Text("New folder")
                         }
                     }
                 }
@@ -195,13 +199,13 @@ fun BookmarksScreen() {
             AnimatedVisibility(autoOffline && !offlineOn) {
                 Surface(
                     color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                    shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    shape = MaterialTheme.shapes.large, modifier = Modifier.pageCard(),
                 ) {
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.CloudOff, null, Modifier.size(20.dp))
+                    Row(Modifier.padding(Space.m), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.CloudOff, null, Modifier.size(24.dp))
                         Text(
                             "No connection. Showing the posts kept on this phone.",
-                            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 12.dp),
+                            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = Space.m),
                         )
                     }
                 }
@@ -257,8 +261,8 @@ private fun FolderChip(
             ),
         ) {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (selected) { Icon(Icons.Filled.Check, null, Modifier.size(18.dp)); Spacer(Modifier.size(6.dp)) }
-                else if (icon != null) { Icon(icon, null, Modifier.size(18.dp)); Spacer(Modifier.size(6.dp)) }
+                if (selected) { Icon(Icons.Filled.Check, null, Modifier.size(18.dp)); Spacer(Modifier.size(Space.s)) }
+                else if (icon != null) { Icon(icon, null, Modifier.size(18.dp)); Spacer(Modifier.size(Space.s)) }
                 Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -331,23 +335,23 @@ fun FolderPickerHost() {
                 .onFailure { nav.showMessage(it.message ?: "Couldn't add to ${f.name}") }
         }
     }
-    ModalBottomSheet(onDismissRequest = { container.bookmarkFolders.pickFor.value = null }) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
-            Text("Add to folder", style = MaterialTheme.typography.headlineSmallEmphasized, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
+    ModalBottomSheet(scrimColor = scrimColor(), onDismissRequest = { container.bookmarkFolders.pickFor.value = null }) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = Space.l)) {
+            Text("Add to folder", style = MaterialTheme.typography.headlineSmallEmphasized, modifier = Modifier.padding(horizontal = Space.l))
             LazyColumn(Modifier.heightIn(max = 420.dp), contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 items(folders, key = { it.id }) { f ->
                     Surface(
                         onClick = { add(f) }, color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.large,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Space.page),
                     ) {
                         Row(Modifier.padding(16.dp).heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.Folder, null)
-                            Text(f.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 14.dp))
+                            Text(f.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = Space.m))
                         }
                     }
                 }
             }
-            TextButton(onClick = { creating = true }, modifier = Modifier.padding(horizontal = 12.dp).heightIn(min = 48.dp)) {
+            TextButton(onClick = { creating = true }, modifier = Modifier.padding(horizontal = Space.flush).heightIn(min = 48.dp)) {
                 Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); Spacer(Modifier.size(8.dp)); Text("New folder")
             }
         }

@@ -36,7 +36,8 @@ import androidx.compose.ui.graphics.addOutline
  * top of the page. Card and page hero share bounds keyed by the post id, so the post moves and
  * grows as one piece from where it was to where it lands (back runs it in reverse, following the
  * back gesture). A reply row on a post page does the same into its own page ([side] = Row).
- * Off in the two-pane layout, where the post stays in the list and its thread opens beside it.
+ * With two columns the left one takes no part (its post stays in the list and its thread opens beside
+ * it); pages opened inside the right column do, on that column's own transition (D97).
  *
  * The container is laid out at the moving bounds; its parts ([sharedPart]) and text
  * ([morphingText]) move and grow on their own, and the rest of each side ([sharedPostContent])
@@ -130,13 +131,13 @@ fun Modifier.sharedPostContent(id: String): Modifier {
 
 @Composable
 internal fun morphs(id: String): Boolean =
-    !com.grabsterstudios.materialx.designsystem.LocalReducedMotion.current && LocalPaneRole.current == PaneRole.Single &&
+    !com.grabsterstudios.materialx.designsystem.LocalReducedMotion.current && LocalPaneRole.current != PaneRole.List &&
         // Only the posts being opened or closed morph; the same post elsewhere (Home and a profile) stays put.
         id in LocalMorph.current.ids
 
 @Composable
 internal fun moves(id: String): Boolean =
-    !com.grabsterstudios.materialx.designsystem.LocalReducedMotion.current && LocalPaneRole.current == PaneRole.Single && id in LocalMorph.current.moving
+    !com.grabsterstudios.materialx.designsystem.LocalReducedMotion.current && LocalPaneRole.current != PaneRole.List && id in LocalMorph.current.moving
 
 /** How a [sharedPart] fits the moving bounds. */
 enum class PartFit {

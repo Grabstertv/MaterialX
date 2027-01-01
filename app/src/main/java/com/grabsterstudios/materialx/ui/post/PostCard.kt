@@ -1,5 +1,7 @@
 package com.grabsterstudios.materialx.ui.post
 
+import androidx.compose.foundation.layout.FlowRow
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.draw.drawBehind
@@ -109,6 +111,13 @@ fun cardShape(position: CardPosition, outer: Dp): Shape = when (position) {
     CardPosition.Last -> RoundedCornerShape(INNER, INNER, outer, outer)
 }
 
+fun positionOf(i: Int, size: Int) = when {
+    size == 1 -> CardPosition.Single
+    i == 0 -> CardPosition.First
+    i == size - 1 -> CardPosition.Last
+    else -> CardPosition.Middle
+}
+
 /**
  * A post as an M3 Expressive card: tonal container with large rounded corners that tighten when
  * pressed, a header row (avatar, emphasized name, handle · time, menu), full-width content and a
@@ -160,7 +169,7 @@ fun PostCard(
         interactionSource = interaction,
         // Connected cards sit 2dp apart; groups and single cards get 8dp between them.
         modifier = modifier.fillMaxWidth().padding(
-            start = 12.dp, end = 12.dp,
+            start = Space.page, end = Space.page,
             top = if (position == CardPosition.Single || position == CardPosition.First) 4.dp else 1.dp,
             bottom = if (position == CardPosition.Single || position == CardPosition.Last) 4.dp else 1.dp,
         ).then(speech ?: Modifier).sharedPost(shown.id, cardShape(position, outer)),
@@ -176,17 +185,19 @@ fun PostCard(
                     val w = 4.dp.toPx()
                     drawRoundRect(accent, Offset(0f, 28.dp.toPx()), Size(w, size.height - 56.dp.toPx()), CornerRadius(w, w))
                 } else Modifier)
-                .padding(top = if (reposted) 4.dp else 14.dp, bottom = 8.dp)
+                .padding(top = if (reposted) Space.xs else Space.m, bottom = Space.xs)
                 .then(if (speech != null) Modifier.clearAndSetSemantics {} else Modifier),
         ) {
             when {
                 reposted -> RepostHeader(post.author)
                 socialContext != null -> ContextChip(if (socialContext.contains("Pinned", true)) Icons.Filled.PushPin else null, socialContext)
             }
-            PostHeader(shown, Modifier.padding(start = 16.dp, end = 4.dp))
-            SlopVeiled(shown, slop) { PostBody(shown, Modifier.padding(horizontal = 16.dp), collapsible = true) }
-            StatsLine(shown, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
-            ActionRow(shown, Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp))
+            PostHeader(shown, Modifier.padding(start = Space.m, end = Space.xs))
+            SlopVeiled(shown, slop) { PostBody(shown, Modifier.padding(horizontal = Space.m), collapsible = true) }
+            StatsLine(shown, Modifier.padding(start = Space.m, end = Space.m, top = Space.s))
+            // The buttons sit 8dp in from the sides and the bottom (they're 4dp shorter than their touch
+            // area at each end), so their round ends follow the card's corners.
+            ActionRow(shown, Modifier.padding(start = Space.s, end = Space.s, top = Space.s))
         }
         }
     }
@@ -244,7 +255,7 @@ fun PostBody(
     val motion = MaterialTheme.motionScheme
     // A steady gap under the header whatever comes first (text, media, a quote), so photos never
     // butt up against the avatar.
-    Column(modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier.padding(top = Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
         if (post.inReplyToHandle != null && !large && showReplyingTo) {
             Text(
                 "Replying to @${post.inReplyToHandle}",
@@ -293,23 +304,23 @@ private fun RepostHeader(reposter: User) {
     val nav = LocalNavigator.current
     Row(
         // 48dp to touch; the card gives up its own padding for it, so it looks the same as 28dp.
-        Modifier.padding(start = 16.dp, end = 16.dp)
+        Modifier.padding(start = Space.m, end = Space.m)
             .clip(RoundedCornerShape(50)).clickable(onClickLabel = "Open profile") { nav.open(ProfileKey(reposter.handle)) }
-            .heightIn(min = 48.dp).padding(end = 8.dp),
+            .heightIn(min = 48.dp).padding(end = Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
             color = MaterialTheme.colorScheme.tertiary, contentColor = MaterialTheme.colorScheme.onTertiary,
             shape = MaterialShapes.Clover4Leaf.toShape(), modifier = Modifier.size(28.dp),
         ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.Repeat, null, Modifier.size(16.dp)) } }
-        Avatar(reposter, 22.dp, Modifier.padding(start = 8.dp), clickable = false)
+        Avatar(reposter, 24.dp, Modifier.padding(start = Space.s), clickable = false)
         Text(
             buildAnnotatedString {
                 withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(reposter.name) }
                 append(" reposted")
             },
             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp),
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = Space.s),
         )
     }
 }
@@ -335,7 +346,7 @@ fun StatsLine(
     if (stats.isEmpty()) return
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     val style = if (large) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(if (open) 4.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
+    val items = @Composable {
         stats.forEach { (icon, n, label, tab) ->
             val tappable = tab != null && onOpen != null
             Row(
@@ -343,7 +354,7 @@ fun StatsLine(
                     .clip(CircleShape)
                     .then(if (tappable) Modifier.clickable(role = Role.Button) { onOpen!!(tab!!) } else Modifier)
                     .heightIn(min = if (tappable) 48.dp else 40.dp)
-                    .padding(horizontal = 8.dp),
+                    .padding(horizontal = Space.s),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(icon, null, Modifier.size(if (large) 16.dp else 14.dp), tint = color)
@@ -352,11 +363,14 @@ fun StatsLine(
                         withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(compactCount(n)) }
                         append(" $label")
                     },
-                    style = style, color = color, maxLines = 1, modifier = Modifier.padding(start = 4.dp),
+                    style = style, color = color, maxLines = 1, modifier = Modifier.padding(start = Space.xs),
                 )
             }
         }
     }
+    // On the open post there can be five: they wrap instead of running out of the card.
+    if (open) FlowRow(modifier, itemVerticalAlignment = Alignment.CenterVertically) { items() }
+    else Row(modifier, horizontalArrangement = Arrangement.spacedBy(Space.m), verticalAlignment = Alignment.CenterVertically) { items() }
 }
 
 /** A small tonal pill above the header: "Pinned", "X liked". */
@@ -367,12 +381,12 @@ private fun ContextChip(icon: ImageVector?, text: String) {
         color = card?.repostOn ?: MaterialTheme.colorScheme.secondaryContainer,
         contentColor = card?.onRepostOn ?: MaterialTheme.colorScheme.onSecondaryContainer,
         shape = RoundedCornerShape(50),
-        modifier = Modifier.padding(start = 16.dp, bottom = 10.dp),
+        modifier = Modifier.padding(start = Space.m, bottom = Space.s),
     ) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = Space.s, vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) {
                 Icon(icon, null, Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(Space.xs))
             }
             Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

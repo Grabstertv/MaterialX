@@ -4,31 +4,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuOpen
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.WideNavigationRailItem
-import androidx.compose.material3.WideNavigationRailValue
-import androidx.compose.material3.rememberWideNavigationRailState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,17 +27,44 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.util.lerp
+import com.grabsterstudios.materialx.designsystem.scrimColor
+import com.grabsterstudios.materialx.ui.common.GestureBackHandler
+import com.grabsterstudios.materialx.ui.common.rememberGestureProgress
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import com.grabsterstudios.materialx.LocalAppContainer
+import com.grabsterstudios.materialx.ui.common.scrollsListOnScreen
+import com.grabsterstudios.materialx.ui.nav.AppSettingsKey
+import com.grabsterstudios.materialx.ui.settings.SignOutDialog
 import com.grabsterstudios.materialx.ui.nav.LocalBottomInset
 import com.grabsterstudios.materialx.ui.nav.LocalSharedTransition
 import com.grabsterstudios.materialx.ui.nav.Tab
@@ -60,84 +74,119 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.material3.ModalWideNavigationRail
-import androidx.compose.material3.WideNavigationRailDefaults
-import androidx.compose.material3.WideNavigationRailItemDefaults
 import androidx.compose.ui.platform.LocalDensity
-import com.grabsterstudios.materialx.designsystem.LocalBrandInk
 import com.grabsterstudios.materialx.ui.compose.LocalCompose
 import com.grabsterstudios.materialx.ui.nav.LocalChromeHost
-import com.grabsterstudios.materialx.ui.post.Avatar
 
+/**
+ * A wide screen: the sidebar and the pages (D93, D96). Opened, the sidebar slides over the pages
+ * instead of resizing them (re-laying out every timeline each frame dropped frames, D26).
+ * [permanent]: very wide, so it opens beside them and stays as you left it.
+ */
 @Composable
 internal fun WideLayout(
-    tab: Tab, tabs: List<Tab>, stacks: Map<Tab, NavBackStack<NavKey>>, onSelect: (Tab) -> Unit, onCompose: () -> Unit,
-    onAvatar: () -> Unit,
+    tab: Tab, tabs: List<Tab>, pinned: Int, stacks: Map<Tab, NavBackStack<NavKey>>, onSelect: (Tab) -> Unit, onCompose: () -> Unit,
+    onOpen: (NavKey) -> Unit, permanent: Boolean, onAddAccount: () -> Unit, onLogout: () -> Unit,
 ) {
-    val rail = rememberWideNavigationRailState(WideNavigationRailValue.Collapsed)
+    val container = LocalAppContainer.current
     val scope = rememberCoroutineScope()
-    val expanded = rail.targetValue == WideNavigationRailValue.Expanded
-    val viewer by LocalAppContainer.current.viewer.collectAsStateWithLifecycle()
-    val colors = WideNavigationRailDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-    val itemColors = WideNavigationRailItemDefaults.colors(
-        selectedIndicatorColor = MaterialTheme.colorScheme.secondaryContainer,
-        selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    val spec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val keepOpen by container.settings.sidebarExpanded.collectAsStateWithLifecycle(false)
+    // Where the sidebar is (0 collapsed, 1 open): one value for its edge, its labels and the dimming.
+    val open = rememberGestureProgress()
+    var opened by rememberSaveable { mutableStateOf(false) }
+    val expanded = if (permanent) keepOpen else opened
+    LaunchedEffect(expanded) { open.animateTo(if (expanded) 1f else 0f, spec) }
+    LaunchedEffect(permanent) { if (permanent) opened = false }
+    /** Goes the rest of the way from wherever a finger left it. */
+    fun settle(to: Boolean) {
+        if (to == opened) open.animateTo(if (to) 1f else 0f, spec) else opened = to
+    }
+    fun away() { if (!permanent) opened = false }
+    val over = !permanent && opened
+    GestureBackHandler(
+        enabled = over,
+        onProgress = { open.follow(1f - it * 0.35f) },
+        onCancel = { settle(true) },
+        onBack = { settle(false) },
     )
-    Row(Modifier.fillMaxSize()) {
-        // Modal while expanded: the labelled rail slides over the content instead of resizing it
-        // (re-laying out every timeline each frame was the delay and frame drops when expanding).
-        ModalWideNavigationRail(
-            state = rail,
-            hideOnCollapse = false,
-            colors = colors,
-            header = {
-                // Every header control is 56dp wide so their centres line up with the item indicators.
-                // Collapsed: centred in the 96dp rail like the item icons. Expanded: lined up with the items' start.
-                Column(
-                    if (expanded) Modifier.padding(start = 20.dp) else Modifier.width(96.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    horizontalAlignment = if (expanded) Alignment.Start else Alignment.CenterHorizontally,
-                ) {
-                    Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
-                        IconButton(onClick = { scope.launch { rail.collapse() }; onAvatar() }, modifier = Modifier.size(48.dp)) {
-                            viewer?.let { Avatar(it, 40.dp, clickable = false) }
-                                ?: Icon(Icons.Filled.AccountCircle, "Account")
-                        }
-                    }
-                    Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
-                        IconButton(onClick = { scope.launch { rail.toggle() } }, shapes = IconButtonDefaults.shapes()) {
-                            Icon(if (expanded) Icons.AutoMirrored.Filled.MenuOpen else Icons.Filled.Menu, if (expanded) "Collapse" else "Expand")
-                        }
-                    }
-                    val compose = LocalCompose.current
-                    ExtendedFloatingActionButton(
-                        onClick = { scope.launch { rail.collapse() }; onCompose() }, expanded = expanded,
-                        modifier = Modifier.onGloballyPositioned { compose.fabBounds = it.boundsInWindow() },
-                        containerColor = LocalBrandInk.current?.fab ?: MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = LocalBrandInk.current?.onFab ?: MaterialTheme.colorScheme.onPrimaryContainer,
-                        icon = { Icon(Icons.Filled.Edit, "Post") }, text = { Text("Post") },
-                    )
-                    Spacer(Modifier.size(8.dp))
-                }
-            },
-        ) {
-            tabs.forEach { t ->
-                WideNavigationRailItem(
-                    selected = t == tab,
-                    onClick = { onSelect(t); scope.launch { rail.collapse() } },
-                    icon = { TabIcon(t, t == tab) },
-                    label = { TabLabel(t.label) },
-                    railExpanded = expanded,
-                    colors = itemColors,
-                )
-            }
-        }
+    val stack = stacks.getValue(tab)
+    var signingOut by remember { mutableStateOf(false) }
+    if (signingOut) SignOutDialog(container.accounts.state.collectAsStateWithLifecycle().value.active?.handle, onDismiss = { signingOut = false }) {
+        signingOut = false; onLogout()
+    }
+    val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    val edge = insets.only(WindowInsetsSides.Start).asPaddingValues().calculateStartPadding(LocalLayoutDirection.current)
+    val collapsed = SIDEBAR_COLLAPSED + edge
+    val full = sidebarWidth() + edge
+    Box(Modifier.fillMaxSize()) {
         val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        Box(Modifier.weight(1f).fillMaxHeight()) {
+        Box(
+            Modifier.fillMaxSize()
+                .layout { measurable, constraints ->
+                    val start = if (permanent) lerp(collapsed.toPx(), full.toPx(), open.value).roundToInt() else collapsed.roundToPx()
+                    val w = (constraints.maxWidth - start).coerceAtLeast(0)
+                    val p = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
+                    layout(constraints.maxWidth, p.height) { p.place(start, 0) }
+                }
+                // Out of a screen reader's reach while the sidebar is over them.
+                .then(if (over) Modifier.clearAndSetSemantics {} else Modifier),
+        ) {
             CompositionLocalProvider(LocalBottomInset provides navBar + 8.dp) { TabContent(tab, stacks) }
+        }
+        val showing by remember { derivedStateOf { open.value > 0.001f } }
+        if (!permanent && (over || showing)) {
+            val scrim = scrimColor()
+            Box(
+                Modifier.fillMaxSize()
+                    .then(
+                        if (!over) Modifier else Modifier.pointerInput(Unit) { detectTapGestures { away() } }
+                            .semantics { contentDescription = "Close"; onClick { away(); true } },
+                    )
+                    .drawBehind { drawRect(scrim, alpha = scrim.alpha * open.value.coerceIn(0f, 1f)) },
+            )
+        }
+        val span = with(LocalDensity.current) { (full - collapsed).toPx() }
+        Box(
+            Modifier.fillMaxHeight()
+                // A drag up or down on the collapsed sidebar scrolls the timeline (D94); sideways, it opens and closes it.
+                .then(if (over) Modifier else Modifier.scrollsListOnScreen())
+                .draggable(
+                    rememberDraggableState { dx -> open.follow((open.value + dx / span).coerceIn(0f, 1f)) },
+                    Orientation.Horizontal, enabled = !permanent,
+                    onDragStopped = { v -> settle(if (abs(v) > FLING) v > 0 else open.value > 0.5f) },
+                )
+                // Outside the full-width content: these follow the edge.
+                .clipToBounds()
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .layout { measurable, constraints ->
+                    val p = measurable.measure(constraints.copy(minWidth = full.roundToPx(), maxWidth = full.roundToPx()))
+                    layout(lerp(collapsed.toPx(), full.toPx(), open.value).roundToInt(), p.height) { p.place(0, 0) }
+                }
+                .semantics { isTraversalGroup = true }
+                // Its own taps: never through to the page under it.
+                .pointerInput(Unit) { detectTapGestures { } }
+                .windowInsetsPadding(insets.only(WindowInsetsSides.Start)),
+        ) {
+            SidebarContent(
+                { open.value }, expanded, tabs, pinned, tab, settingsOpen = stack.lastOrNull()?.let(::isSettingsKey) == true,
+                onToggle = { if (permanent) scope.launch { container.settings.setSidebarExpanded(!expanded) } else settle(!opened) },
+                onSelect = { onSelect(it); away() },
+                // Already in there: back to its first page.
+                onSettings = {
+                    away()
+                    onOpen(AppSettingsKey)
+                },
+                onCompose = { away(); onCompose() },
+                onAddAccount = { away(); onAddAccount() },
+                onSignOut = { away(); signingOut = true },
+            )
         }
     }
 }
+
+/** A sideways flick faster than this (px/s) decides for itself which way the sidebar goes. */
+private const val FLING = 600f
 
 @Composable
 internal fun CompactLayout(

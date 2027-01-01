@@ -1,5 +1,10 @@
 package com.grabsterstudios.materialx.ui.communities
 
+import com.grabsterstudios.materialx.ui.common.BannerHeader
+import com.grabsterstudios.materialx.ui.common.SectionHeading
+import com.grabsterstudios.materialx.ui.common.PageMessage
+import com.grabsterstudios.materialx.ui.common.PageLoading
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -11,7 +16,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -23,7 +27,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -36,11 +39,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -63,8 +64,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.grabsterstudios.materialx.designsystem.scrimColor
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.model.Community
 import com.grabsterstudios.materialx.model.TimelineItem
@@ -115,6 +116,7 @@ fun CommunitiesScreen(isRoot: Boolean) {
                 title = { Text("Communities", style = MaterialTheme.typography.titleLargeEmphasized) },
                 navigationIcon = { if (!isRoot) IconButton(onClick = nav::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                contentPadding = Space.bar,
             )
         },
         contentWindowInsets = WindowInsets(0),
@@ -134,17 +136,11 @@ fun CommunitiesScreen(isRoot: Boolean) {
                         val list = mine
                         if (!list.isNullOrEmpty()) item("mine") {
                             Column {
-                                Text(
-                                    "Your communities", style = MaterialTheme.typography.titleMediumEmphasized,
-                                    modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 8.dp),
-                                )
-                                LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SectionHeading("Your communities")
+                                LazyRow(contentPadding = PaddingValues(horizontal = Space.page), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                                     items(list, key = { it.id }) { CommunityTile(it) }
                                 }
-                                Text(
-                                    "Latest posts", style = MaterialTheme.typography.titleMediumEmphasized,
-                                    modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 4.dp),
-                                )
+                                SectionHeading("Latest posts")
                             }
                         }
                     },
@@ -186,17 +182,10 @@ fun CommunityScreen(id: String) {
                 item("header") {
                     Box {
                     when (val r = result) {
-                        null -> Box(Modifier.fillMaxWidth().statusBarsPadding().padding(48.dp), Alignment.Center) { LoadingIndicator() }
+                        null -> PageLoading(Modifier.statusBarsPadding())
                         else -> r.getOrNull()?.let { c -> CommunityHeader(c, onAbout = { about = true }) }
-                            ?: Column(Modifier.fillMaxWidth().statusBarsPadding().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    r.exceptionOrNull()?.message ?: "This community isn't available.",
-                                    textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                OutlinedButton(
-                                    onClick = { nav.open(WebKey("https://x.com/i/communities/$id", "Community")) },
-                                    modifier = Modifier.padding(top = 12.dp),
-                                ) { Text("Open on X") }
+                            ?: PageMessage(r.exceptionOrNull()?.message ?: "This community isn't available.", Modifier.statusBarsPadding(), "Open on X") {
+                                nav.open(WebKey("https://x.com/i/communities/$id", "Community"))
                             }
                     }
                     FloatingBack(nav::back)
@@ -212,7 +201,7 @@ fun CommunityScreen(id: String) {
 
     val c = result?.getOrNull()
     if (about && c != null) {
-        ModalBottomSheet(onDismissRequest = { about = false }) { AboutSheet(c) }
+        ModalBottomSheet(scrimColor = scrimColor(), onDismissRequest = { about = false }) { AboutSheet(c) }
     }
 }
 
@@ -228,56 +217,49 @@ private fun CommunityHeader(initial: Community, onAbout: () -> Unit) {
     val count = initial.memberCount + (if (member && !initial.isMember) 1 else if (!member && initial.isMember) -1 else 0)
     val c = initial.copy(memberCount = count)
 
-    Column(Modifier.fillMaxWidth()) {
-        CommunityBanner(
-            c, Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).aspectRatio(2.6f),
-            RoundedCornerShape(32.dp),
-        )
-        Column(Modifier.padding(horizontal = 20.dp).padding(top = 8.dp)) {
-            Text(c.name, style = MaterialTheme.typography.headlineMediumEmphasized)
-            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Facepile(c.facepile, Modifier.padding(end = 8.dp))
-                Text(memberLine(c), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (!c.isOpen) Icon(Icons.Outlined.Lock, "Joining needs approval", Modifier.padding(start = 6.dp).size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            c.description?.let {
-                Text(it, style = MaterialTheme.typography.bodyLarge, maxLines = 3, modifier = Modifier.padding(top = 10.dp))
-            }
-            Row(Modifier.padding(top = 14.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                when {
-                    // Mods and admins manage membership on X; restricted communities need a request.
-                    c.isModerator -> Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = CircleShape) {
-                        Text(if (c.role == "Admin") "Admin" else "Moderator", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
-                    }
-                    !c.isOpen && !member -> FilledTonalButton(
-                        onClick = { nav.open(WebKey("https://x.com/i/communities/${c.id}", c.name)) },
-                        shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp),
-                    ) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.size(8.dp)); Text("Ask to join") }
-                    else -> ToggleButton(
-                        checked = member,
-                        onCheckedChange = { join ->
-                            if (busy) return@ToggleButton
-                            busy = true
-                            member = join
-                            haptics.performHapticFeedback(if (join) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
-                            scope.launch {
-                                runCatching { repo.setCommunityMember(c.id, join) }.onFailure {
-                                    member = !join
-                                    Toast.makeText(context, it.message ?: "Couldn't ${if (join) "join" else "leave"}", Toast.LENGTH_SHORT).show()
-                                }
-                                busy = false
+    BannerHeader(c.name, { m, shape -> CommunityBanner(c, m, shape) }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Facepile(c.facepile, Modifier.padding(end = Space.s))
+            Text(memberLine(c), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!c.isOpen) Icon(Icons.Outlined.Lock, "Joining needs approval", Modifier.padding(start = Space.s).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        c.description?.let {
+            Text(it, style = MaterialTheme.typography.bodyLarge, maxLines = 3)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            when {
+                // Mods and admins manage membership on X; restricted communities need a request.
+                c.isModerator -> Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = CircleShape) {
+                    Text(if (c.role == "Admin") "Admin" else "Moderator", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = Space.m, vertical = Space.s))
+                }
+                !c.isOpen && !member -> FilledTonalButton(
+                    onClick = { nav.open(WebKey("https://x.com/i/communities/${c.id}", c.name)) },
+                    shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp),
+                ) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.size(8.dp)); Text("Ask to join") }
+                else -> ToggleButton(
+                    checked = member,
+                    onCheckedChange = { join ->
+                        if (busy) return@ToggleButton
+                        busy = true
+                        member = join
+                        haptics.performHapticFeedback(if (join) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+                        scope.launch {
+                            runCatching { repo.setCommunityMember(c.id, join) }.onFailure {
+                                member = !join
+                                Toast.makeText(context, it.message ?: "Couldn't ${if (join) "join" else "leave"}", Toast.LENGTH_SHORT).show()
                             }
-                        },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Icon(if (member) Icons.Filled.Check else Icons.Outlined.Add, null, Modifier.size(18.dp))
-                        Spacer(Modifier.size(8.dp))
-                        Text(if (member) "Joined" else "Join")
-                    }
+                            busy = false
+                        }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Icon(if (member) Icons.Filled.Check else Icons.Outlined.Add, null, Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text(if (member) "Joined" else "Join")
                 }
-                TextButton(onClick = onAbout, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Icon(Icons.Outlined.Info, null, Modifier.size(18.dp)); Spacer(Modifier.size(8.dp)); Text("About & rules")
-                }
+            }
+            TextButton(onClick = onAbout, modifier = Modifier.heightIn(min = 48.dp)) {
+                Icon(Icons.Outlined.Info, null, Modifier.size(18.dp)); Spacer(Modifier.size(8.dp)); Text("About & rules")
             }
         }
     }
@@ -287,7 +269,7 @@ private fun CommunityHeader(initial: Community, onAbout: () -> Unit) {
 private fun AboutSheet(c: Community) {
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(Space.m),
     ) {
         Text(c.name, style = MaterialTheme.typography.headlineSmallEmphasized)
         c.description?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
@@ -304,7 +286,7 @@ private fun AboutSheet(c: Community) {
                         Modifier.size(36.dp).clip(MaterialShapes.Cookie6Sided.toShape()).background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center,
                     ) { Text("${i + 1}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer) }
-                    Column(Modifier.padding(start = 14.dp).weight(1f)) {
+                    Column(Modifier.padding(start = Space.m).weight(1f)) {
                         Text(rule.name, style = MaterialTheme.typography.titleSmall)
                         rule.description?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
@@ -317,6 +299,6 @@ private fun AboutSheet(c: Community) {
 @Composable
 private fun Pill(text: String) {
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = CircleShape) {
-        Text(text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = Space.m, vertical = Space.s))
     }
 }

@@ -1,8 +1,15 @@
 package com.grabsterstudios.materialx.ui.settings
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.outlined.BlurOn
+import androidx.compose.material.icons.outlined.Animation
+import androidx.compose.material.icons.outlined.DarkMode
+import com.grabsterstudios.materialx.ui.post.CardPosition
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.grabsterstudios.materialx.designsystem.ValueSlider
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,30 +20,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFlexibleTopAppBar
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,7 +50,6 @@ import androidx.compose.ui.semantics.setProgress
 import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import com.materialkolor.PaletteStyle
 import com.grabsterstudios.materialx.designsystem.ColorSource
@@ -67,7 +59,6 @@ import com.grabsterstudios.materialx.designsystem.ThemeSettings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.CompositionLocalProvider
@@ -96,26 +87,15 @@ fun ThemeSettingsScreen(
     onChange: ((ThemeSettings) -> ThemeSettings) -> Unit,
     onBack: () -> Unit,
 ) {
-    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    Scaffold(
-        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text("Appearance") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                },
-                scrollBehavior = scroll,
-            )
-        },
-    ) { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Section("Palette") {
-                val materialX = settings.source == ColorSource.Dynamic || settings.source == ColorSource.Seed
-                val twitter = settings.source == ColorSource.Twitter || settings.source == ColorSource.ClassicTwitter
+    val scheme = MaterialTheme.colorScheme
+    val container = LocalAppContainer.current
+    val scope = rememberCoroutineScope()
+    val materialX = settings.source == ColorSource.Dynamic || settings.source == ColorSource.Seed
+    val twitter = settings.source == ColorSource.Twitter || settings.source == ColorSource.ClassicTwitter
+    SettingsPage("Appearance", "Colors, text and motion", onBack) {
+        item { GroupLabel("Palette") }
+        item {
+            SettingsCard(CardPosition.Single) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PaletteCard(
                         "MaterialX", listOf(Color(0xFF6750A4), Color(0xFFE8DEF8), Color(0xFF7D5260)),
@@ -132,7 +112,6 @@ fun ThemeSettingsScreen(
                 }
                 if (twitter) {
                     // The last Twitter look before the rebrand, or the classic one before that.
-                    Spacer(Modifier.height(16.dp))
                     ConnectedChoiceGroup(
                         options = listOf(ColorSource.Twitter, ColorSource.ClassicTwitter),
                         selected = settings.source,
@@ -141,7 +120,6 @@ fun ThemeSettingsScreen(
                     )
                 }
                 if (materialX) {
-                    Spacer(Modifier.height(16.dp))
                     ConnectedChoiceGroup(
                         options = listOf(ColorSource.Dynamic, ColorSource.Seed),
                         selected = settings.source,
@@ -150,20 +128,16 @@ fun ThemeSettingsScreen(
                     )
                 }
                 if (settings.source == ColorSource.Seed) {
-                    Spacer(Modifier.height(16.dp))
                     FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(Space.s),
+                        verticalArrangement = Arrangement.spacedBy(Space.s),
                     ) {
                         ThemeSettings.presets.forEach { seed ->
                             SeedSwatch(Color(seed), selected = seed == settings.seed) { onChange { it.copy(seed = seed) } }
                         }
                     }
-                    Spacer(Modifier.height(16.dp))
                     HueSlider(settings.seed) { seed -> onChange { it.copy(seed = seed) } }
-                    Spacer(Modifier.height(16.dp))
                     Text("Palette style", style = MaterialTheme.typography.labelLarge)
-                    Spacer(Modifier.height(8.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(PaletteStyle.TonalSpot, PaletteStyle.Vibrant, PaletteStyle.Expressive, PaletteStyle.Fidelity, PaletteStyle.Neutral, PaletteStyle.Monochrome)
                             .forEach { style ->
@@ -176,24 +150,16 @@ fun ThemeSettingsScreen(
                     }
                 }
             }
-            Section("Theme") {
+        }
+        item { GroupLabel("Theme") }
+        item {
+            SettingsCard(if (settings.source == ColorSource.X) CardPosition.Single else CardPosition.First) {
                 ConnectedChoiceGroup(
                     options = DarkMode.entries,
                     selected = settings.darkMode,
                     onSelect = { m -> onChange { it.copy(darkMode = m) } },
                     label = { it.name },
                 )
-                // X's dark is always Lights out (x.com dropped Dim), so it has no switch.
-                if (settings.source != ColorSource.X) ListItem(
-                    supportingContent = {
-                        Text(
-                            if (settings.source == ColorSource.Dynamic || settings.source == ColorSource.Seed) "True black surfaces in dark theme (AMOLED)"
-                            else "Black in dark theme. Off uses Dim (navy).",
-                        )
-                    },
-                    trailingContent = { Switch(settings.amoled, { v -> onChange { it.copy(amoled = v) } }) },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                ) { Text(if (settings.source == ColorSource.Dynamic || settings.source == ColorSource.Seed) "Pure black" else "Lights out") }
                 if (settings.source == ColorSource.Seed) {
                     Text("Contrast", style = MaterialTheme.typography.labelLarge)
                     ValueSlider(
@@ -204,19 +170,27 @@ fun ThemeSettingsScreen(
                     )
                 }
             }
-            Section("Font") {
+        }
+        // X's dark is always Lights out (x.com dropped Dim), so it has no switch.
+        if (settings.source != ColorSource.X) item {
+            SwitchRow(
+                Icons.Outlined.DarkMode, if (materialX) "Pure black" else "Lights out",
+                if (materialX) "True black surfaces in dark theme (AMOLED)" else "Black in dark theme. Off uses Dim (navy).",
+                scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Last,
+                checked = settings.amoled,
+            ) { v -> onChange { it.copy(amoled = v) } }
+        }
+        item { GroupLabel("Font") }
+        item {
+            SettingsCard(CardPosition.Single) {
                 // A live sample in the chosen cut: Allo's roundness axis (D33).
-                Text(
-                    "Hello from MaterialX",
-                    style = MaterialTheme.typography.headlineMediumEmphasized,
-                    modifier = Modifier.padding(bottom = 4.dp),
-                )
-                Text(
-                    "Allo by Josh Puckett. Round is soft and friendly; Sharp is crisp and squared off.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 12.dp),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    Text("Hello from MaterialX", style = MaterialTheme.typography.headlineMediumEmphasized)
+                    Text(
+                        "Allo by Josh Puckett. Round is soft and friendly; Sharp is crisp and squared off.",
+                        style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
+                    )
+                }
                 ConnectedChoiceGroup(
                     options = FontShape.entries,
                     selected = settings.fontShape,
@@ -224,7 +198,10 @@ fun ThemeSettingsScreen(
                     label = { it.name },
                 )
             }
-            Section("Text size") {
+        }
+        item { GroupLabel("Text size") }
+        item {
+            SettingsCard(CardPosition.Single) {
                 // The sample follows the slider live; the app takes the size when the slider is let go.
                 var scale by remember(settings.textScale) { mutableFloatStateOf(settings.textScale) }
                 val density = LocalDensity.current
@@ -233,7 +210,7 @@ fun ThemeSettingsScreen(
                         density.density, density.fontScale / settings.textScale * scale,
                     ),
                 ) {
-                    Column(Modifier.padding(bottom = 8.dp)) {
+                    Column {
                         Text("MaterialX", style = MaterialTheme.typography.titleMediumEmphasized)
                         Text(
                             "Posts, names and buttons all follow this size, on top of your phone's own font size.",
@@ -249,7 +226,7 @@ fun ThemeSettingsScreen(
                         onValueChangeFinished = { onChange { t -> t.copy(textScale = scale) } },
                         valueRange = 0.8f..1.2f,
                         steps = 7,
-                        modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                        modifier = Modifier.weight(1f).padding(horizontal = Space.m),
                     )
                     Text("A", style = MaterialTheme.typography.titleLarge)
                 }
@@ -264,38 +241,21 @@ fun ThemeSettingsScreen(
                     ) { Text("Reset") }
                 }
             }
-            Section("Motion") {
-                ListItem(
-                    supportingContent = { Text("Bouncy spring physics. Turn off for calmer, standard motion.") },
-                    trailingContent = { Switch(settings.expressiveMotion, { v -> onChange { it.copy(expressiveMotion = v) } }) },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                ) { Text("Expressive motion") }
-                // Stored apart from the theme (it only affects scrolling lists), so it reads the container.
-                val container = LocalAppContainer.current
-                val blur by container.motionBlur.collectAsStateWithLifecycle()
-                val scope = rememberCoroutineScope()
-                ListItem(
-                    supportingContent = { Text("Adds motion blur when you fast scroll. May cost small amounts of performance") },
-                    trailingContent = { Switch(blur, { v -> scope.launch { container.settings.setMotionBlur(v) } }) },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                ) { Text("Motion blur") }
-            }
-            Spacer(Modifier.height(32.dp))
         }
-    }
-}
-
-@Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        shape = MaterialTheme.shapes.extraLarge,
-        modifier = Modifier.fillMaxWidth().animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
-    ) {
-        Column(Modifier.padding(20.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(12.dp))
-            content()
+        item { GroupLabel("Motion") }
+        item {
+            SwitchRow(
+                Icons.Outlined.Animation, "Expressive motion", "Bouncy spring physics. Turn off for calmer, standard motion.",
+                scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.First, checked = settings.expressiveMotion,
+            ) { v -> onChange { it.copy(expressiveMotion = v) } }
+        }
+        item {
+            // Stored apart from the theme (it only affects scrolling lists), so it reads the container.
+            val blur by container.motionBlur.collectAsStateWithLifecycle()
+            SwitchRow(
+                Icons.Outlined.BlurOn, "Motion blur", "Adds motion blur when you fast scroll. May cost small amounts of performance",
+                scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Last, checked = blur,
+            ) { v -> scope.launch { container.settings.setMotionBlur(v) } }
         }
     }
 }
@@ -310,17 +270,21 @@ private fun PaletteCard(name: String, swatches: List<Color>, selected: Boolean, 
         shape = RoundedCornerShape(corner),
         color = if (selected) scheme.secondaryContainer else scheme.surfaceContainerHighest,
         contentColor = if (selected) scheme.onSecondaryContainer else scheme.onSurface,
-        modifier = modifier.height(96.dp),
+        modifier = modifier.heightIn(min = 96.dp),
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Row(horizontalArrangement = Arrangement.spacedBy((-10).dp)) {
+        Column(Modifier.padding(Space.m), verticalArrangement = Arrangement.spacedBy(Space.m)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(-Space.s)) {
                 swatches.forEach { c ->
                     Box(Modifier.size(28.dp).clip(CircleShape).background(c).border(2.dp, if (selected) scheme.secondaryContainer else scheme.surfaceContainerHighest, CircleShape))
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (selected) Icon(Icons.Filled.Check, null, Modifier.size(18.dp).padding(end = 4.dp))
-                Text(name, style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1)
+                // Narrow columns shrink the name rather than cutting it.
+                Text(
+                    name, style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = MaterialTheme.typography.titleSmallEmphasized.fontSize),
+                )
             }
         }
     }
@@ -371,7 +335,7 @@ private fun HueSlider(seed: Long, onSeed: (Long) -> Unit) {
     val ring = MaterialTheme.colorScheme.surfaceContainerHighest
     val haptics = LocalHapticFeedback.current
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Hue", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 12.dp))
+        Text("Hue", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = Space.s))
         val thumbRadius = 16.dp
         Canvas(
             Modifier.weight(1f).height(48.dp)

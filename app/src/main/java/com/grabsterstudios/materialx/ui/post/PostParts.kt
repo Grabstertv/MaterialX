@@ -1,5 +1,7 @@
 package com.grabsterstudios.materialx.ui.post
 
+import com.grabsterstudios.materialx.designsystem.Space
+import kotlin.math.roundToInt
 import com.grabsterstudios.materialx.ui.nav.sharedPart
 import com.grabsterstudios.materialx.ui.nav.PartFit
 
@@ -241,7 +243,7 @@ fun VerifiedBadge(v: Verification, size: Dp = 18.dp) {
 fun PostHeader(post: Post, modifier: Modifier = Modifier, avatar: Dp = 44.dp, showMenu: Boolean = true) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Avatar(post.author, avatar, Modifier.sharedPart(post.id, "avatar"))
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(Space.s))
         Column(Modifier.weight(1f).sharedPart(post.id, "name", PartFit.Move)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -262,7 +264,7 @@ fun PostHeader(post: Post, modifier: Modifier = Modifier, avatar: Dp = 44.dp, sh
                     style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, softWrap = false,
                 )
-                SlopLabel(post, Modifier.padding(start = 6.dp))
+                SlopLabel(post, Modifier.padding(start = Space.s))
             }
         }
         // Translated (D67): a small badge, tap to flip to the original. Takes no extra height.
@@ -523,9 +525,10 @@ private enum class Confirm { Delete, Block }
 /**
  * Reply · Repost · Like · Bookmark as M3E toggle buttons (tonal pill at rest; colored, squarer
  * container when on), then Share. Repost splits in place into Repost | Quote instead of a menu.
+ * [lead] and [trail] move the row's ends in to line up with the text above, when its numbers fit there.
  */
 @Composable
-fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false) {
+fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false, lead: Dp = 0.dp, trail: Dp = 0.dp) {
     val container = LocalAppContainer.current
     val compose = LocalCompose.current
     val interactions = container.interactions
@@ -564,11 +567,11 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
     LaunchedEffect(repostMenu.targetState) { if (repostMenu.targetState) { kotlinx.coroutines.delay(4000); repostMenu.targetState = false } }
     val collapse: () -> Unit = { repostMenu.targetState = false }
 
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+    ButtonRow(listOf(post.replyCount, s.repostCount, s.likeCount), if (large) 48.dp else 40.dp, lead, trail, modifier.fillMaxWidth()) {
         ActionToggle(
             Icons.Outlined.ChatBubbleOutline, Icons.Outlined.ChatBubbleOutline, post.replyCount, false,
             scheme.primaryContainer, scheme.onPrimaryContainer, large, "Reply",
-            Modifier.weight(1f).onGloballyPositioned { replyAt[0] = it.boundsInWindow() }.recordInto(replyShot),
+            Modifier.onGloballyPositioned { replyAt[0] = it.boundsInWindow() }.recordInto(replyShot),
             part = Modifier.sharedPart(post.id, "act-reply", PartFit.Remeasure),
         ) {
             collapse()
@@ -577,7 +580,7 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
                 source(replyAt, colors.rest, colors.onRest, Icons.Outlined.ChatBubbleOutline, replyShot),
             )
         }
-        Box(Modifier.weight(1f).onGloballyPositioned { repostAt[0] = it.boundsInWindow() }.recordInto(repostShot)) {
+        Box(Modifier.onGloballyPositioned { repostAt[0] = it.boundsInWindow() }.recordInto(repostShot)) {
             ActionToggle(
                 Icons.Filled.Repeat, Icons.Filled.Repeat, s.repostCount, s.reposted || repostMenu.targetState,
                 colors.repostOn, colors.onRepostOn, large, "Repost", Modifier.fillMaxWidth(),
@@ -598,13 +601,13 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
         }
         ActionToggle(
             Icons.Outlined.FavoriteBorder, Icons.Filled.Favorite, s.likeCount, s.liked,
-            colors.likeOn, colors.onLikeOn, large, "Like", Modifier.weight(1f),
+            colors.likeOn, colors.onLikeOn, large, "Like",
             part = Modifier.sharedPart(post.id, "act-like", PartFit.Remeasure), pulse = true, state = if (s.liked) "Liked" else "Not liked",
         ) { collapse(); interactions.toggleLike(post) }
         ActionToggle(
-            Icons.Outlined.BookmarkBorder, Icons.Filled.Bookmark, if (large) s.bookmarkCount else -1, s.bookmarked,
-            scheme.primary, scheme.onPrimary, large, "Bookmark", if (large) Modifier.weight(1f) else Modifier,
-            part = Modifier.sharedPart(post.id, "act-bookmark", PartFit.Remeasure), fill = large, state = if (s.bookmarked) "Bookmarked" else "Not bookmarked",
+            Icons.Outlined.BookmarkBorder, Icons.Filled.Bookmark, -1, s.bookmarked,
+            scheme.primary, scheme.onPrimary, large, "Bookmark",
+            part = Modifier.sharedPart(post.id, "act-bookmark", PartFit.Remeasure), state = if (s.bookmarked) "Bookmarked" else "Not bookmarked",
         ) {
             collapse()
             val adding = !s.bookmarked
@@ -629,7 +632,7 @@ fun ActionRow(post: Post, modifier: Modifier = Modifier, large: Boolean = false)
             onClick = { collapse(); shareMenu = true },
             shapes = IconButtonDefaults.shapes(),
             colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = colors.rest, contentColor = colors.onRest),
-            modifier = Modifier.sharedPart(post.id, "act-share", PartFit.Remeasure).size(if (large) 48.dp else 40.dp),
+            modifier = Modifier.sharedPart(post.id, "act-share", PartFit.Remeasure).fillMaxWidth().height(if (large) 48.dp else 40.dp),
         ) { Icon(Icons.Outlined.Share, "Share", Modifier.size(20.dp)) }
         }
         ShareMenu(post, shareMenu) { shareMenu = false }
@@ -684,14 +687,14 @@ private fun RepostPopup(
                 tonalElevation = 3.dp,
                 shadowElevation = 6.dp,
             ) {
-                Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+                Row(Modifier.padding(Space.s), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
                     Button(
                         onClick = onRepost,
                         shapes = ButtonGroupDefaults.connectedLeadingButtonShapes().let {
                             ButtonShapes(it.shape, it.pressedShape)
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = scheme.secondaryContainer, contentColor = scheme.onSecondaryContainer),
-                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        contentPadding = PaddingValues(horizontal = Space.m),
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Icon(Icons.Filled.Repeat, null, Modifier.size(20.dp))
@@ -703,7 +706,7 @@ private fun RepostPopup(
                             ButtonShapes(it.shape, it.pressedShape)
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = scheme.tertiaryContainer, contentColor = scheme.onTertiaryContainer),
-                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        contentPadding = PaddingValues(horizontal = Space.m),
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Icon(Icons.Outlined.FormatQuote, null, Modifier.size(20.dp))
@@ -726,8 +729,6 @@ private fun ActionToggle(
     modifier: Modifier = Modifier, pulse: Boolean = false, showCount: Boolean = true,
     /** On the visible button only (the post morph's shared part), inside the touch area. */
     part: Modifier = Modifier,
-    /** Fill the width [modifier] gives (weighted buttons); otherwise wrap the content. */
-    fill: Boolean = true,
     /** What a screen reader says for its state ("Liked"); empty for a plain button. */
     state: String = "",
     onClick: () -> Unit,
@@ -775,8 +776,8 @@ private fun ActionToggle(
             checkedContentColor = checkedContent,
         ),
         // Narrow only matters when the count needs the room: the content is centred.
-        contentPadding = PaddingValues(horizontal = if (fill) 4.dp else 8.dp),
-        modifier = part.semantics { stateDescription = state }.then(if (fill) Modifier.fillMaxWidth() else Modifier).heightIn(min = if (large) 48.dp else 40.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp),
+        modifier = part.semantics { stateDescription = state }.fillMaxWidth().heightIn(min = if (large) 48.dp else 40.dp),
     ) {
         Icon(
             if (checked) checkedIcon else icon, label,
@@ -799,6 +800,51 @@ private fun ActionToggle(
     }
     }
 }
+
+/**
+ * A post's buttons over the whole width with equal gaps, so the row ends as far from the card's
+ * sides on the left as on the right (D99). The first ones, used most, share the width equally;
+ * [counts] are their numbers (0: none), for the room each needs. The rest (bookmark, share) are
+ * used less and stay [square]. The row starts [lead] and ends [trail] further in, unless the numbers
+ * would get too small to read there (D102): then it takes the whole width.
+ */
+@Composable
+private fun ButtonRow(counts: List<Long>, square: Dp, lead: Dp, trail: Dp, modifier: Modifier, content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    val style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium)
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    // What each would like, and the least it can do with: 4dp at the sides of the icon and a slightly smaller number.
+    val (needs, least) = remember(counts, density, style) {
+        with(density) {
+            val numbers = counts.map { c -> if (c <= 0) 0 else measurer.measure(compactCount(c), style, maxLines = 1).size.width }
+            numbers.map { if (it == 0) 40.dp.toPx() else it + 41.dp.toPx() } to
+                numbers.map { if (it == 0) 32.dp.toPx() else it * SMALLEST_COUNT + 33.dp.toPx() }
+        }
+    }
+    // Decided once per width, so a number growing by one (your own like) never moves the row.
+    val inset = remember(density, lead, trail) { HashMap<Int, Boolean>() }
+    androidx.compose.ui.layout.Layout(content, modifier) { measurables, constraints ->
+        val gap = 4.dp.toPx()
+        val squares = List(measurables.size - needs.size) { square.toPx() }
+        val beside = squares.sumOf { (it + gap).toDouble() }.toFloat()
+        val narrow = constraints.maxWidth - lead.toPx() - trail.toPx() - beside
+        val aligned = inset.getOrPut(constraints.maxWidth) { actionsFit(narrow, gap, least) }
+        val widths = actionWidths(if (aligned) narrow else constraints.maxWidth - beside, gap, needs, least) + squares
+        // Edges are rounded, not widths, so nothing is left over at the end.
+        var x = if (aligned) lead.toPx() else 0f
+        val placed = measurables.mapIndexed { i, m ->
+            val from = x.roundToInt()
+            val to = (x + widths[i]).roundToInt()
+            x += widths[i] + gap
+            from to m.measure(androidx.compose.ui.unit.Constraints.fixedWidth(to - from))
+        }
+        val height = placed.maxOf { it.second.height }
+        layout(constraints.maxWidth, height) { placed.forEach { (at, p) -> p.placeRelative(at, (height - p.height) / 2) } }
+    }
+}
+
+/** How far a count may shrink before its row gives up lining up with the text. */
+private const val SMALLEST_COUNT = 0.8f
 
 @Composable
 private fun RowScope.Count(count: Long) {
@@ -841,19 +887,19 @@ fun QuoteCard(post: Post, modifier: Modifier = Modifier, maxLines: Int = 6) {
     ) {
         // A quote is part of its quoting post: its own parts never join a card ⇄ page morph.
         androidx.compose.runtime.CompositionLocalProvider(com.grabsterstudios.materialx.ui.nav.LocalMorph provides com.grabsterstudios.materialx.ui.nav.Morph.None) {
-        Column(Modifier.padding(vertical = 12.dp)) {
-            PostHeader(post, Modifier.padding(horizontal = 12.dp), avatar = 28.dp, showMenu = false)
+        Column(Modifier.padding(vertical = Space.m)) {
+            PostHeader(post, Modifier.padding(horizontal = Space.m), avatar = 28.dp, showMenu = false)
             if (post.text.isNotBlank()) {
                 // A quoted post in another language reads translated too (its badge is in its header).
                 val translation = rememberTranslation(post)
                 val showing = translation?.showing == true
                 RichText(
                     if (showing) translation!!.result!!.text else post.text, nav, style = MaterialTheme.typography.bodyMedium, maxLines = maxLines,
-                    modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp), styles = if (showing) emptyList() else post.styles, bait = true,
+                    modifier = Modifier.padding(horizontal = Space.m).padding(top = Space.s), styles = if (showing) emptyList() else post.styles, bait = true,
                 )
             }
             if (post.media.isNotEmpty()) {
-                MediaGrid(post.media, post.sensitive, Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), corner = 14.dp)
+                MediaGrid(post.media, post.sensitive, Modifier.padding(start = Space.m, end = Space.m, top = Space.s), corner = 12.dp)
             }
         }
     }
@@ -865,7 +911,7 @@ fun QuoteCard(post: Post, modifier: Modifier = Modifier, maxLines: Int = 6) {
 fun PollView(poll: Poll, modifier: Modifier = Modifier) {
     val total = poll.options.sumOf { it.votes }.coerceAtLeast(1)
     val winner = poll.options.maxByOrNull { it.votes }
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         poll.options.forEach { o ->
             val frac = o.votes.toFloat() / total
             val lead = o == winner
@@ -874,7 +920,7 @@ fun PollView(poll: Poll, modifier: Modifier = Modifier) {
                     Modifier.fillMaxWidth(frac.coerceAtLeast(0.02f)).height(44.dp).clip(RoundedCornerShape(50))
                         .background(if (lead) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer),
                 )
-                Row(Modifier.fillMaxWidth().align(Alignment.Center).padding(horizontal = 18.dp)) {
+                Row(Modifier.fillMaxWidth().align(Alignment.Center).padding(horizontal = Space.m)) {
                     Text(o.label, Modifier.weight(1f), fontWeight = if (lead) FontWeight.Bold else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("${(frac * 100).toInt()}%", fontWeight = if (lead) FontWeight.Bold else null)
                 }
@@ -898,17 +944,17 @@ fun LinkCardView(card: LinkCard, modifier: Modifier = Modifier) {
         if (card.large && card.imageUrl != null) {
             Column {
                 AsyncImage(card.imageUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(180.dp))
-                CardText(card, Modifier.padding(14.dp))
+                CardText(card, Modifier.padding(Space.m))
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (card.imageUrl != null) {
                     AsyncImage(
                         card.imageUrl, null, contentScale = ContentScale.Crop,
-                        modifier = Modifier.padding(8.dp).size(84.dp).clip(RoundedCornerShape(14.dp)),
+                        modifier = Modifier.padding(Space.s).size(80.dp).clip(RoundedCornerShape(12.dp)),
                     )
                 }
-                CardText(card, Modifier.padding(12.dp))
+                CardText(card, if (card.imageUrl != null) Modifier.padding(start = Space.s, end = Space.m, top = Space.s, bottom = Space.s) else Modifier.padding(Space.m))
             }
         }
     }
@@ -935,13 +981,13 @@ fun CommunityNoteView(
         color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
         shape = RoundedCornerShape(20.dp), modifier = modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = if (url != null) 4.dp else 14.dp)) {
+        Column(Modifier.padding(start = Space.m, end = Space.m, top = Space.m, bottom = if (url != null) Space.xs else Space.m)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Info, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Readers added context", style = MaterialTheme.typography.titleSmallEmphasized)
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(Space.s))
             RichText(
                 note, nav, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer,
                 extraLinks = links,

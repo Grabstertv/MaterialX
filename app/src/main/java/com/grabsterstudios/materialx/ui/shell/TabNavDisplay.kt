@@ -39,6 +39,10 @@ import com.grabsterstudios.materialx.designsystem.ThemeSettings
 import com.grabsterstudios.materialx.ui.bookmarks.BookmarksScreen
 import com.grabsterstudios.materialx.ui.home.HomeScreen
 import com.grabsterstudios.materialx.ui.nav.AdBlockKey
+import com.grabsterstudios.materialx.designsystem.outerMargin
+import com.grabsterstudios.materialx.ui.common.PageFrame
+import com.grabsterstudios.materialx.ui.nav.LocalSettingBeside
+import com.grabsterstudios.materialx.ui.nav.settingBeside
 import com.grabsterstudios.materialx.ui.nav.AppSettingsKey
 import com.grabsterstudios.materialx.ui.nav.LocalPaneRole
 import com.grabsterstudios.materialx.ui.nav.LocalSelectedPostId
@@ -50,8 +54,10 @@ import com.grabsterstudios.materialx.ui.communities.CommunityScreen
 import com.grabsterstudios.materialx.ui.nav.ListsKey
 import com.grabsterstudios.materialx.ui.nav.NavBarSettingsKey
 import com.grabsterstudios.materialx.ui.nav.SelfProfileKey
+import com.grabsterstudios.materialx.ui.nav.SidebarSettingsKey
 import com.grabsterstudios.materialx.ui.settings.AppSettingsScreen
 import com.grabsterstudios.materialx.ui.settings.NavBarSettingsScreen
+import com.grabsterstudios.materialx.ui.settings.SidebarSettingsScreen
 import com.grabsterstudios.materialx.ui.nav.AppearanceKey
 import com.grabsterstudios.materialx.ui.nav.BookmarksKey
 import com.grabsterstudios.materialx.ui.nav.HomeKey
@@ -134,21 +140,18 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
     val scope = rememberCoroutineScope()
     val split = remember { SplitState(saved) { f -> scope.launch { container.settings.setSplitFraction(f) } } }
     LaunchedEffect(saved) { split.fraction = saved }
-    val listDetail = remember(widthDp >= 840) { TwoPaneStrategy<NavKey>(enabled = widthDp >= 840, split = split, beside = { SideColumn() }) }
-    val twoPane = widthDp >= 840
     val sideColumn by container.sideColumn.collectAsStateWithLifecycle()
+    val listDetail = remember(widthDp >= 840, widthDp >= 1200, stack) { TwoPaneStrategy<NavKey>(enabled = widthDp >= 840, split = split, onClose = { pages -> repeat(pages) { if (stack.size > 1) stack.removeAt(stack.lastIndex) } }, besideShown = { sideColumn }, outer = outerMargin(widthDp.dp), beside = { SideColumn(onHide = { scope.launch { container.settings.setSideColumn(false) } }) }) }
+    val twoPane = widthDp >= 840
     // The post open on the right (if it came from the list) is highlighted in the list.
     val selectedPost = if (twoPane) stack.lastOrNull { it is PostKey && it.inList }?.let { (it as PostKey).id } else null
     val listRole = if (twoPane) PaneRole.List else PaneRole.Single
     val detailRole = if (twoPane) PaneRole.Detail else PaneRole.Single
+    val setting = stack.settingBeside(twoPane)
     @Composable fun Pane(role: PaneRole, content: @Composable () -> Unit) {
-        CompositionLocalProvider(LocalPaneRole provides role, LocalSelectedPostId provides selectedPost) {
-            // With nothing open on the right the list has the whole width: keep it at a readable measure.
-            if (role == PaneRole.List) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                    Box(Modifier.widthIn(max = 720.dp).fillMaxSize()) { content() }
-                }
-            } else content()
+        CompositionLocalProvider(LocalPaneRole provides role, LocalSelectedPostId provides selectedPost, LocalSettingBeside provides setting) {
+            // Two columns leave the room at the window's sides themselves.
+            PageFrame(if (role == PaneRole.Single) outerMargin(widthDp.dp) else 0.dp, content)
         }
     }
     // Opening a post on compact: the card grows into the page's hero (shared bounds, see
@@ -228,10 +231,14 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
         predictivePopTransitionSpec = { edge -> predictivePop(edge) },
         entryProvider = distinctPages(stack, entryProvider {
             // On wide screens Home's second column is the deck until a post or profile takes its place.
-            entry<HomeKey>(metadata = TwoPaneStrategy.list(beside = sideColumn)) { Pane(listRole) { HomeScreen() } }
+            entry<HomeKey>(metadata = TwoPaneStrategy.list(beside = true)) {
+                // The button that brings the column back, while it's hidden and nothing else is there.
+                val hidden = twoPane && !sideColumn && stack.lastOrNull() is HomeKey
+                Pane(listRole) { HomeScreen(onShowTrends = if (hidden) ({ scope.launch { container.settings.setSideColumn(true) } }) else null) }
+            }
             entry<SearchKey>(metadata = TwoPaneStrategy.list()) { Pane(listRole) { SearchScreen(it.query, isRoot = it.query == null, edit = it.edit) } }
             entry<NotificationsKey>(metadata = TwoPaneStrategy.list()) { Pane(listRole) { NotificationsScreen() } }
-            entry<PostKey>(metadata = TwoPaneStrategy.detail() + postTransitions) { key ->
+            entry<PostKey>(metadata = TwoPaneStrategy.detail(post = true) + postTransitions) { key ->
                 // Fixed when the page first shows: while it leaves it's no longer in the stack.
                 val (openedFrom, depth) = remember(key) {
                     val i = stack.indexOfLast { it === key }
@@ -241,7 +248,7 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
                 Pane(detailRole) {
                     PostDetailScreen(
                         key.id, heroVisible = !(twoPane && key.inList),
-                        openedFrom = if (twoPane) null else openedFrom,
+                        openedFrom = openedFrom,
                         depth = if (twoPane) 1 else depth,
                         // Back to the first post of this run of post pages, in one step.
                         onDepth = {
@@ -257,8 +264,8 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
             entry<ProfileKey>(metadata = TwoPaneStrategy.detail() + profileTransitions) {
                 Pane(detailRole) { ProfileScreen(it.handle) }
             }
-            entry<BookmarksKey>(metadata = TwoPaneStrategy.list()) { Pane(listRole) { BookmarksScreen() } }
-            entry<EditProfileKey> { EditProfileScreen() }
+            entry<BookmarksKey>(metadata = TwoPaneStrategy.list()) { Pane(listRole) { BookmarksScreen(isRoot = stack.firstOrNull() == BookmarksKey) } }
+            entry<EditProfileKey> { Pane(PaneRole.Single) { EditProfileScreen() } }
             // A list in its own right: a profile tapped from it opens beside it.
             entry<FollowListKey>(metadata = TwoPaneStrategy.list()) {
                 Pane(listRole) {
@@ -267,20 +274,22 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
                     )
                 }
             }
-            entry<WebKey> { WebScreen(it) }
-            entry<AdBlockKey> { AdBlockSettingsScreen(onBack = nav::back) }
-            entry<ReportKey> { ReportScreen(onBack = nav::back) }
-            entry<ZeroSlopKey> { ZeroSlopSettingsScreen(onBack = nav::back) }
-            entry<AppSettingsKey> { AppSettingsScreen(onOpen = nav::open, onBack = nav::back) }
-            entry<NavBarSettingsKey> { NavBarSettingsScreen(onBack = nav::back) }
-            entry<FeedSettingsKey> { FeedSettingsScreen(onBack = nav::back) }
-            entry<ComposerSettingsKey> { ComposerSettingsScreen(onBack = nav::back) }
-            entry<com.grabsterstudios.materialx.ui.nav.SpaceKey> { com.grabsterstudios.materialx.ui.spaces.SpaceScreen(it.id) }
-            entry<com.grabsterstudios.materialx.ui.nav.SpacesKey> { com.grabsterstudios.materialx.ui.spaces.SpacesScreen() }
-            entry<com.grabsterstudios.materialx.ui.nav.AccountsKey> {
-                com.grabsterstudios.materialx.ui.settings.AccountsScreen(onAddAccount = com.grabsterstudios.materialx.ui.settings.LocalAddAccount.current, onBack = nav::back)
+            entry<WebKey> { WebScreen(it, first = stack.firstOrNull() === it) }
+            // Settings and the page picked from it, side by side (D101).
+            entry<AppSettingsKey>(metadata = TwoPaneStrategy.list(together = true)) { Pane(listRole) { AppSettingsScreen(onOpen = nav::open, onBack = nav::back) } }
+            entry<AdBlockKey>(metadata = TwoPaneStrategy.detail()) { Pane(detailRole) { AdBlockSettingsScreen(onBack = nav::back) } }
+            entry<ReportKey>(metadata = TwoPaneStrategy.detail()) { Pane(detailRole) { ReportScreen(onBack = nav::back) } }
+            entry<ZeroSlopKey>(metadata = TwoPaneStrategy.detail()) { Pane(detailRole) { ZeroSlopSettingsScreen(onBack = nav::back) } }
+            entry<NavBarSettingsKey>(metadata = TwoPaneStrategy.detail()) { Pane(detailRole) { NavBarSettingsScreen(onBack = nav::back) } }
+            entry<SidebarSettingsKey>(metadata = TwoPaneStrategy.detail()) { Pane(detailRole) { SidebarSettingsScreen(onBack = nav::back) } }
+            entry<FeedSettingsKey>(metadata = TwoPaneStrategy.detail()) { Pane(detailRole) { FeedSettingsScreen(onBack = nav::back) } }
+            entry<ComposerSettingsKey>(metadata = TwoPaneStrategy.detail()) { Pane(detailRole) { ComposerSettingsScreen(onBack = nav::back) } }
+            entry<com.grabsterstudios.materialx.ui.nav.SpaceKey>(metadata = TwoPaneStrategy.detail()) { Pane(detailRole) { com.grabsterstudios.materialx.ui.spaces.SpaceScreen(it.id) } }
+            entry<com.grabsterstudios.materialx.ui.nav.SpacesKey>(metadata = TwoPaneStrategy.list()) { Pane(listRole) { com.grabsterstudios.materialx.ui.spaces.SpacesScreen(isRoot = stack.firstOrNull() == com.grabsterstudios.materialx.ui.nav.SpacesKey) } }
+            entry<com.grabsterstudios.materialx.ui.nav.AccountsKey>(metadata = TwoPaneStrategy.detail()) {
+                Pane(detailRole) { com.grabsterstudios.materialx.ui.settings.AccountsScreen(onAddAccount = com.grabsterstudios.materialx.ui.settings.LocalAddAccount.current, onBack = nav::back) }
             }
-            entry<LicensesKey> { LicensesScreen(onBack = nav::back) }
+            entry<LicensesKey>(metadata = TwoPaneStrategy.detail()) { Pane(detailRole) { LicensesScreen(onBack = nav::back) } }
             entry<SelfProfileKey>(metadata = TwoPaneStrategy.list()) {
                 val me by container.viewer.collectAsStateWithLifecycle()
                 Pane(listRole) { me?.let { ProfileScreen(it.handle, isRoot = stack.firstOrNull() == SelfProfileKey) } ?: CenteredLoading() }
@@ -304,10 +313,10 @@ private fun TabNavDisplay(stack: NavBackStack<NavKey>) {
             entry<com.grabsterstudios.materialx.ui.nav.HiddenRepliesKey>(metadata = TwoPaneStrategy.detail()) {
                 Pane(detailRole) { com.grabsterstudios.materialx.ui.post.HiddenRepliesScreen(it.postId) }
             }
-            entry<AppearanceKey> {
+            entry<AppearanceKey>(metadata = TwoPaneStrategy.detail()) {
                 val theme by container.settings.theme.collectAsStateWithLifecycle(ThemeSettings())
                 val scope = rememberCoroutineScope()
-                ThemeSettingsScreen(theme, onChange = { f -> scope.launch { container.settings.updateTheme(f) } }, onBack = nav::back)
+                Pane(detailRole) { ThemeSettingsScreen(theme, onChange = { f -> scope.launch { container.settings.updateTheme(f) } }, onBack = nav::back) }
             }
         }),
     )
@@ -372,13 +381,8 @@ internal fun samePagesBelow(stack: List<NavKey>, key: NavKey): Int {
 }
 
 /** App settings pages: shown full-screen on the cover screen. */
-internal fun isSettingsKey(k: NavKey) = k is AppSettingsKey || k is AppearanceKey || k is NavBarSettingsKey || k is AdBlockKey ||
+internal fun isSettingsKey(k: NavKey) = k is AppSettingsKey || k is AppearanceKey || k is NavBarSettingsKey || k is SidebarSettingsKey || k is AdBlockKey ||
     k is LicensesKey || k is ZeroSlopKey ||
     k is ReportKey ||
     k is FeedSettingsKey || k is ComposerSettingsKey || k is com.grabsterstudios.materialx.ui.nav.AccountsKey ||
     (k is WebKey && !k.root && k.url.startsWith(X_SETTINGS_URL))
-
-/** Keys whose screens sit in the list column of the two-pane layout. */
-internal fun isListKey(k: NavKey) = k is HomeKey || k is SearchKey || k is NotificationsKey || k is BookmarksKey || k is SelfProfileKey ||
-    k is CommunitiesKey || k is FollowListKey || k is ListsKey ||
-    k is com.grabsterstudios.materialx.ui.nav.ListKey || k is com.grabsterstudios.materialx.ui.nav.ListMembersKey

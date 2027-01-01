@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.media
 
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.grabsterstudios.materialx.designsystem.ValueSlider
 import android.content.Intent
@@ -296,7 +297,7 @@ fun MediaViewer(state: MediaViewerState) {
         if (!pip && state.isOpen) {
             DownloadButton(
                 current, chromeShown, snackbar,
-                Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 12.dp, top = 8.dp),
+                Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = Space.m, top = Space.s),
             )
         }
         current.altText?.takeIf { it.isNotBlank() && current.type == MediaType.Photo }?.let { alt ->
@@ -313,12 +314,12 @@ fun MediaViewer(state: MediaViewerState) {
                     modifier = Modifier.fillMaxWidth()
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f))))
                         .clickable(onClickLabel = "Read image description") { sheet = true }
-                        .navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 32.dp, bottom = 20.dp),
+                        .navigationBarsPadding().padding(start = Space.l, end = Space.l, top = Space.xl, bottom = Space.l),
                 )
                 if (sheet) AltTextSheet(alt) { sheet = false }
             }
         }
-        if (!pip) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp)) { com.grabsterstudios.materialx.designsystem.SwipeableSnackbar(it) { Snackbar(it) } }
+        if (!pip) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = Space.xxxl + Space.xl)) { com.grabsterstudios.materialx.designsystem.SwipeableSnackbar(it) { Snackbar(it) } }
     }
 }
 
@@ -346,15 +347,15 @@ private fun TopBar(state: MediaViewerState, page: Int) {
     Row(
         Modifier.fillMaxWidth()
             .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent)))
-            .statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+            .statusBarsPadding().padding(horizontal = Space.m, vertical = Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FilledIconButton(onClick = state::close, shapes = IconButtonDefaults.shapes(), colors = glass, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Filled.Close, "Close")
         }
         if (state.media.size > 1) {
-            Surface(color = Color.Black.copy(alpha = 0.45f), contentColor = Color.White, shape = RoundedCornerShape(50), modifier = Modifier.padding(start = 12.dp)) {
-                Text("${page + 1} / ${state.media.size}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+            Surface(color = Color.Black.copy(alpha = 0.45f), contentColor = Color.White, shape = RoundedCornerShape(50), modifier = Modifier.padding(start = Space.s)) {
+                Text("${page + 1} / ${state.media.size}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = Space.m, vertical = Space.s))
             }
         }
     }
@@ -701,7 +702,7 @@ private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) 
         }
         AnimatedVisibility(seekPill != null, enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(), initialScale = 0.8f), exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleOut(MaterialTheme.motionScheme.fastSpatialSpec(), targetScale = 0.8f), modifier = Modifier.align(Alignment.Center)) {
             Surface(color = Color.Black.copy(alpha = 0.55f), contentColor = Color.White, shape = RoundedCornerShape(50)) {
-                Text(seekPill.orEmpty(), style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
+                Text(seekPill.orEmpty(), style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.padding(horizontal = Space.m, vertical = Space.s))
             }
         }
         if (!gif) {
@@ -714,7 +715,7 @@ private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) 
                 Column(
                     Modifier.fillMaxWidth()
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f))))
-                        .navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 40.dp, bottom = 12.dp),
+                        .navigationBarsPadding().padding(start = Space.s, end = Space.s, top = Space.xxl, bottom = Space.m),
                 ) {
                     val total = max(duration, 1L).toFloat()
                     ValueSlider(
@@ -722,13 +723,13 @@ private fun VideoPage(m: Media, active: Boolean, chrome: MutableState<Boolean>) 
                         onValueChange = { scrubbing = it },
                         onValueChangeFinished = { scrubbing?.let { player.seekTo((it * total).toLong()) }; scrubbing = null },
                         colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = 0.3f)),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Space.s),
                     )
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(Space.s))
                     // Time on the left, play / pause in the centre under the progress bar (where a
                     // thumb reaches it), speed and sound on the right. Play / pause morphs between a
                     // circle (paused) and a rounded square (playing).
-                    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    Box(Modifier.fillMaxWidth().padding(horizontal = Space.m)) {
                         val shown = scrubbing?.let { (it * total).toLong() } ?: position
                         Text(
                             "${durationLabel(shown) ?: "0:00"} / ${durationLabel(duration) ?: "0:00"}",

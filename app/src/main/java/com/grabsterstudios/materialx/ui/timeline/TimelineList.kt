@@ -1,5 +1,10 @@
 package com.grabsterstudios.materialx.ui.timeline
 
+import com.grabsterstudios.materialx.ui.post.positionOf
+import com.grabsterstudios.materialx.ui.common.pageCard
+import com.grabsterstudios.materialx.ui.common.PageMessage
+import com.grabsterstudios.materialx.ui.common.PageLoading
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.SideEffect
 import com.grabsterstudios.materialx.ui.compose.ownSending
@@ -31,10 +36,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -52,10 +54,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.grabsterstudios.materialx.LocalAppContainer
+import com.grabsterstudios.materialx.data.isNewOnX
+import com.grabsterstudios.materialx.data.readKey
 import com.grabsterstudios.materialx.model.Post
 import com.grabsterstudios.materialx.adblock.FilterRule
 import com.grabsterstudios.materialx.model.TimelineItem
@@ -100,7 +103,6 @@ import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -110,6 +112,7 @@ import com.grabsterstudios.materialx.data.send.SendState
 import com.grabsterstudios.materialx.designsystem.LocalBrandInk
 import com.grabsterstudios.materialx.ui.communities.CommunityRow
 import com.grabsterstudios.materialx.ui.nav.LocalListViewport
+import com.grabsterstudios.materialx.ui.common.scrollTarget
 import com.grabsterstudios.materialx.ui.nav.KeyCursor
 import com.grabsterstudios.materialx.ui.nav.KeyList
 import com.grabsterstudios.materialx.ui.nav.LocalSelectedPostId
@@ -224,19 +227,18 @@ fun TimelineList(
     val list = @Composable {
         CompositionLocalProvider(LocalListViewport provides viewport) {
         LazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().then(keepAnchor).scrollMotionBlur(listState)
+            .scrollTarget(listState) { anchor[0] = null; KeyCursor.postId = null }
             .onGloballyPositioned { viewport.value = it.boundsInWindow() }, verticalArrangement = Arrangement.Top) {
             header?.invoke(this)
-            // With the cards' own 4dp, the first one sits 12dp down: the same as its sides.
-            item("top-gap", contentType = "top-gap") { Spacer(Modifier.height(8.dp)) }
+            // With the cards' own 4dp, the first one sits 8dp down, like the gap between two cards.
+            item("top-gap", contentType = "top-gap") { Spacer(Modifier.height(Space.xs)) }
             if (ownPosts) ownSending(outgoing, sentPosts.filter { it.id !in deleted }, present) { p ->
                 TimelineRow(TimelineItem.PostItem("sent-${p.id}", p), isAncestor = false, firstAncestor = false, isFocal = false, hasAncestors = false, focalContent = null)
             }
             when {
-                s.initialLoading -> item("loading") { CenterBox { LoadingIndicator() } }
-                s.items.isEmpty() && s.error != null -> item("error") { ErrorBox(s.error) { vm.retry() } }
-                s.items.isEmpty() -> item("empty") {
-                    CenterBox { Text(emptyText, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center) }
-                }
+                s.initialLoading -> item("loading") { PageLoading() }
+                s.items.isEmpty() && s.error != null -> item("error") { PageMessage(s.error, action = "Retry") { vm.retry() } }
+                s.items.isEmpty() -> item("empty") { PageMessage(emptyText) }
             }
             val focalIndex = focal?.let { id -> s.items.indexOfFirst { it is TimelineItem.PostItem && it.post.id == id } } ?: -1
             itemsIndexed(s.items, key = { _, it -> it.key }, contentType = { _, it -> it::class }) { i, item ->
@@ -248,9 +250,9 @@ fun TimelineList(
             }
             if (s.items.isNotEmpty()) {
                 when {
-                    s.appending -> item("append") { Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { LoadingIndicator() } }
+                    s.appending -> item("append") { PageLoading() }
                     s.error != null -> item("append-error") {
-                        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = Space.text, vertical = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.m), verticalAlignment = Alignment.CenterVertically) {
                             Text(s.error, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                             OutlinedButton(onClick = { vm.retry() }) { Text("Retry") }
                         }
@@ -289,18 +291,12 @@ private fun TimelineRow(
             item.post.id in dismissed -> NotInterestedRow(dismissed.getValue(item.post.id).confirmation) { dismissals.undo(item.post.id) }
             isFocal && focalContent != null -> focalContent(item.post, if (hasAncestors) CardPosition.Last else CardPosition.Single)
             isAncestor -> PostCard(item.post, position = if (firstAncestor) CardPosition.First else CardPosition.Middle)
-            else -> PostCard(item.post, socialContext = item.socialContext)
+            else -> PostCard(item.post, socialContext = item.socialContext ?: if (item.xUnread && showsAsNew(item)) "New" else null)
         }
         // A reply chain is one connected group of cards.
         is TimelineItem.Thread -> Column {
             item.posts.forEachIndexed { i, p ->
-                val pos = when {
-                    item.posts.size == 1 -> CardPosition.Single
-                    i == 0 -> CardPosition.First
-                    i == item.posts.lastIndex -> CardPosition.Last
-                    else -> CardPosition.Middle
-                }
-                PostCard(p, position = pos)
+                PostCard(p, position = positionOf(i, item.posts.size))
             }
         }
         is TimelineItem.UserItem -> UserRow(item.user)
@@ -318,9 +314,9 @@ private fun NotInterestedRow(confirmation: String?, onUndo: () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = MaterialTheme.shapes.extraLarge,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        modifier = Modifier.pageCard(),
     ) {
-        Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(start = Space.m, end = Space.s, top = Space.xs, bottom = Space.xs).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 confirmation?.takeIf { it.isNotBlank() } ?: "Thanks. You'll see fewer posts like this.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
@@ -338,11 +334,11 @@ fun UserRow(user: User, modifier: Modifier = Modifier) {
         onClick = { nav.open(ProfileKey(user.handle)) },
         shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        modifier = modifier.pageCard(),
     ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(user, 52.dp)
-            Spacer(Modifier.width(12.dp))
+        Row(Modifier.padding(Space.m), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(user, 48.dp)
+            Spacer(Modifier.width(Space.m))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(user.name, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -388,14 +384,14 @@ internal fun TrendRow(t: TimelineItem.Trend) {
         onClick = { nav.open(SearchKey(t.query ?: t.name)) },
         shape = MaterialTheme.shapes.extraLarge,
         color = scheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        modifier = Modifier.pageCard(),
     ) {
-        Row(Modifier.heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.heightIn(min = 72.dp).padding(Space.m), verticalAlignment = Alignment.CenterVertically) {
             // Ranked trends lead with their place in a playful shape; the top three stand out.
             t.rank?.let { rank ->
                 val top = rank.toIntOrNull()?.let { it <= 3 } == true
                 Box(
-                    Modifier.size(44.dp).clip(MaterialShapes.Cookie7Sided.toShape())
+                    Modifier.size(48.dp).clip(MaterialShapes.Cookie7Sided.toShape())
                         .background(if (top) scheme.tertiaryContainer else scheme.surfaceContainerHighest),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -404,7 +400,7 @@ internal fun TrendRow(t: TimelineItem.Trend) {
                         color = if (top) scheme.onTertiaryContainer else scheme.onSurfaceVariant,
                     )
                 }
-                Spacer(Modifier.width(16.dp))
+                Spacer(Modifier.width(Space.m))
             }
             Column(Modifier.weight(1f)) {
                 // News stories: who's posting about it (a small facepile) beside the context line.
@@ -426,14 +422,23 @@ internal fun TrendRow(t: TimelineItem.Trend) {
                 t.postCount?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant) }
             }
             t.imageUrl?.let { url ->
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(Space.m))
                 coil3.compose.AsyncImage(
                     url.replace("name=orig", "name=small"), null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(84.dp).clip(MaterialTheme.shapes.large).background(scheme.surfaceContainerHighest),
+                    modifier = Modifier.size(80.dp).clip(MaterialTheme.shapes.large).background(scheme.surfaceContainerHighest),
                 )
             }
         }
     }
+}
+
+/** New on X and not read here; one read during this visit to the page still shows as new until you leave. */
+@Composable
+private fun showsAsNew(item: TimelineItem): Boolean {
+    if (!item.isNewOnX()) return false
+    val reads = LocalAppContainer.current.notificationReads
+    val key = item.readKey()
+    return key !in reads.read.collectAsStateWithLifecycle().value || key in reads.visit.collectAsStateWithLifecycle().value
 }
 
 /** Notification cards lead with a playful shaped badge (heart cookie, repost clover, follow sun...). */
@@ -453,9 +458,8 @@ private fun NotificationRow(n: TimelineItem.Notification) {
     // Marked unread in the app (long-press): a dot and a tinted card until it's opened again.
     val container = LocalAppContainer.current
     val unread = n.unreadKey in container.localUnread.collectAsStateWithLifecycle().value
-    // New on X (unread there): a small "New" chip and a lighter tint, until you open it.
-    var opened by rememberSaveable(n.unreadKey) { mutableStateOf(false) }
-    val xNew = n.xUnread && !opened
+    // New on X (unread there): a small "New" chip and a lighter tint, until you've read it.
+    val xNew = showsAsNew(n)
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
@@ -469,11 +473,11 @@ private fun NotificationRow(n: TimelineItem.Notification) {
     Surface(
         shape = shape,
         color = when { unread -> scheme.secondaryContainer; xNew -> scheme.surfaceContainerHighest; else -> scheme.surfaceContainer },
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(shape)
+        modifier = Modifier.pageCard().clip(shape)
             .combinedClickable(
                 onClick = {
                     if (unread) setUnread(false)
-                    opened = true
+                    scope.launch { container.notificationReads.opened(n) }
                     n.post?.let { nav.open(PostKey(it.id)) } ?: n.users.firstOrNull()?.let { nav.open(ProfileKey(it.handle)) }
                 },
                 onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menu = true },
@@ -491,17 +495,17 @@ private fun NotificationRow(n: TimelineItem.Notification) {
         if (xNew && !unread) {
             Surface(
                 shape = CircleShape, color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer,
-                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
-            ) { Text("New", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)) }
+                modifier = Modifier.align(Alignment.TopEnd).padding(Space.m),
+            ) { Text("New", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = Space.s, vertical = Space.xxs)) }
         }
         if (unread) {
-            Box(Modifier.align(Alignment.TopEnd).padding(14.dp).size(10.dp).clip(CircleShape).background(scheme.primary).semantics { contentDescription = "Unread" })
+            Box(Modifier.align(Alignment.TopEnd).padding(Space.m).size(8.dp).clip(CircleShape).background(scheme.primary).semantics { contentDescription = "Unread" })
         }
-        Row(Modifier.padding(16.dp)) {
-            Box(Modifier.size(44.dp).clip(badge.shape).background(badge.bg), contentAlignment = Alignment.Center) {
-                Icon(badge.icon, null, tint = badge.fg, modifier = Modifier.size(22.dp))
+        Row(Modifier.padding(Space.m)) {
+            Box(Modifier.size(48.dp).clip(badge.shape).background(badge.bg), contentAlignment = Alignment.Center) {
+                Icon(badge.icon, null, tint = badge.fg, modifier = Modifier.size(24.dp))
             }
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(Space.m))
             Column(Modifier.weight(1f)) {
                 if (n.users.isNotEmpty()) {
                     Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
@@ -518,22 +522,6 @@ private fun NotificationRow(n: TimelineItem.Notification) {
                 }
             }
         }
-        }
-    }
-}
-
-@Composable
-private fun CenterBox(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxWidth().padding(vertical = 64.dp, horizontal = 32.dp), Alignment.Center) { content() }
-}
-
-@Composable
-private fun ErrorBox(message: String, onRetry: () -> Unit) {
-    CenterBox {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(Icons.Outlined.ErrorOutline, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.error)
-            Text(message, textAlign = TextAlign.Center)
-            Button(onClick = onRetry) { Text("Retry") }
         }
     }
 }
@@ -612,10 +600,10 @@ fun NewPostsPill(vm: TimelineViewModel, listState: LazyListState, modifier: Modi
             ) {
                 Row(
                     Modifier.heightIn(min = if (compact) 40.dp else 48.dp)
-                        .padding(start = if (compact) 10.dp else 8.dp, end = if (compact) 14.dp else 18.dp, top = 4.dp, bottom = 4.dp),
+                        .padding(start = Space.s, end = Space.m, top = Space.xs, bottom = Space.xs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Filled.ArrowUpward, null, Modifier.padding(start = 4.dp, end = 6.dp).size(20.dp))
+                    Icon(Icons.Filled.ArrowUpward, null, Modifier.padding(horizontal = Space.xs).size(20.dp))
                     AnimatedVisibility(
                         !compact,
                         enter = fadeIn(motion.defaultEffectsSpec()) + expandHorizontally(motion.defaultSpatialSpec()),

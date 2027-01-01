@@ -46,6 +46,8 @@ import com.grabsterstudios.materialx.designsystem.Motion
 import com.grabsterstudios.materialx.network.NotLoggedInException
 import com.grabsterstudios.materialx.ui.media.MediaViewer
 import com.grabsterstudios.materialx.ui.nav.HomeKey
+import com.grabsterstudios.materialx.ui.nav.leavePage
+import com.grabsterstudios.materialx.ui.nav.openPage
 import com.grabsterstudios.materialx.ui.nav.KeyCursor
 import com.grabsterstudios.materialx.ui.nav.SearchKey
 import com.grabsterstudios.materialx.ui.nav.Shortcut
@@ -91,6 +93,7 @@ import com.grabsterstudios.materialx.ui.report.LocalReport
 import com.grabsterstudios.materialx.ui.report.ReportController
 import com.grabsterstudios.materialx.ui.slop.LocalSlopSheet
 import com.grabsterstudios.materialx.ui.slop.SlopSheetHost
+import com.grabsterstudios.materialx.data.SidebarItem
 import com.grabsterstudios.materialx.ui.slop.SlopSheetState
 
 /** True when the navigation rail is showing (unfolded Fold, tablets): the account avatar lives in the rail then. */
@@ -114,17 +117,24 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
     val rootOwner = remember { object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() } }
     DisposableEffect(Unit) { onDispose { rootOwner.viewModelStore.clear() } }
 
-    // The bar's destinations come from settings; every destination keeps a stack so reordering
-    // or re-adding one later doesn't lose its place.
-    val tabs by container.settings.tabs.collectAsStateWithLifecycle(Tab.DEFAULT_TABS)
-    var selected by rememberSaveable { mutableStateOf(Tab.Home) }
-    val tab = if (selected in tabs) selected else tabs.first()
+    // The bar's destinations and the sidebar's come from settings, each with its own order; every
+    // page keeps a stack so reordering or re-adding one later doesn't lose its place.
+    val bar by container.settings.tabs.collectAsStateWithLifecycle(null)
+    val side by container.settings.sidebar.collectAsStateWithLifecycle(null)
+    // The same limit as the two columns in TabNavDisplay.
+    val windowWidth = with(androidx.compose.ui.platform.LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp().value }
+    val tabs = shellTabs(windowWidth >= 600, bar, side)
+    // The open page can be one the bar doesn't show (the phone was folded on it, or it was just
+    // switched off): it stays open with nothing marked, and back goes to the first one.
+    var selected by rememberSaveable { mutableStateOf<Tab?>(null) }
+    LaunchedEffect(bar != null && side != null) { if (bar != null && side != null && selected == null) selected = tabs.first() }
+    val tab = selected ?: tabs.first()
     val currentTab = rememberUpdatedState(tab)
     val stacks: Map<Tab, NavBackStack<NavKey>> = Tab.entries.associateWith { rememberNavBackStack(it.root) }
     val stack = stacks.getValue(tab)
-    // The same limit as the two columns in TabNavDisplay.
-    val windowWidth = with(androidx.compose.ui.platform.LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp().value }
     val twoColumns = rememberUpdatedState(windowWidth >= 840)
+    // The drawer is for the cover screen; a wide one has the sidebar. Unfolding puts it away.
+    LaunchedEffect(windowWidth >= 600) { if (windowWidth >= 600 && drawer.isOpen) drawer.snapTo(DrawerValue.Closed) }
     var barVisible by remember { mutableStateOf(true) }
     // The compose button comes back whenever the screen changes (it only tucks away while scrolling).
     LaunchedEffect(tab, stacks.getValue(tab).size) { barVisible = true }
@@ -178,7 +188,7 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
     }
     LaunchedEffect(Unit) {
         while (true) {
-            runCatching { container.repo.badgeCounts() }.onSuccess { container.unreadNotifications.value = it.notifications }
+            runCatching { container.notificationReads.check() }
             kotlinx.coroutines.delay(60_000)
         }
     }
@@ -186,17 +196,10 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
     val navigator = remember {
         object : Navigator {
             override fun open(key: NavKey) {
-                val st = stacks.getValue(currentTab.value)
-                // Picking another post in the list column replaces the thread on the right
-                // instead of stacking threads up behind it.
-                if (key is PostKey && key.inList) {
-                    val listIndex = st.indexOfLast { isListKey(it) }
-                    while (listIndex >= 0 && st.size > listIndex + 1) st.removeAt(st.lastIndex)
-                }
                 if (key is ProfileKey) ProfileOrigin.consume()
-                st.add(key); barVisible = true
+                stacks.getValue(currentTab.value).openPage(key, twoColumns.value); barVisible = true
             }
-            override fun back() { stacks.getValue(currentTab.value).let { if (it.size > 1) it.removeAt(it.lastIndex) } }
+            override fun back() { stacks.getValue(currentTab.value).leavePage(twoColumns.value) }
             override fun openDrawer() { scope.launch { drawer.open() } }
             override fun showMessage(text: String, action: Pair<String, () -> Unit>?) {
                 scope.launch {
@@ -240,13 +243,8 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
         }
     }
 
-    // Tab badge: X's unread count, minus what was already there when the tab was last opened.
-    val unread by container.unreadNotifications.collectAsStateWithLifecycle()
-    var dismissed by rememberSaveable { mutableIntStateOf(0) }
-    LaunchedEffect(tab, unread) { if (tab == Tab.Notifications || unread < dismissed) dismissed = unread }
-    // Plus the ones marked unread in the app: they stay counted until opened or marked read.
-    val localUnread by container.localUnread.collectAsStateWithLifecycle()
-    val badge = (unread - dismissed).coerceAtLeast(0) + localUnread.size
+    // Tab badge: exactly the ones not read yet, including those marked unread in the app (D98).
+    val badge by container.notificationReads.count.collectAsStateWithLifecycle()
 
     // Reads the current tab through state, never a captured value: the modal rail can hold on to
     // an older copy of its item lambdas, and a stale "current tab" turned a switch back to Home
@@ -254,7 +252,9 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
     fun selectTab(t: Tab) {
         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
         barVisible = true
-        if (t != currentTab.value) { selected = t; return }
+        val before = currentTab.value
+        selected = t
+        if (t != before) return
         val s = stacks.getValue(t)
         if (s.size > 1) while (s.size > 1) s.removeAt(s.lastIndex) else reselect.tryEmit(t)
     }
@@ -263,13 +263,13 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
     // the media viewer win while they're enabled). The fallback always pops the current stack, so a
     // two-pane scene that reports no previous entries can't let back close the app mid-stack.
     // Rule: back closes the most recent layer: the right pane's top, then the right pane, then the list.
-    LaunchedEffect(tabs) {
+    LaunchedEffect(Unit) {
         container.deepLinks.collect { key ->
             @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
             container.deepLinks.resetReplayCache()
             when {
-                key is NotificationsKey -> if (Tab.Notifications in tabs) selectTab(Tab.Notifications)
-                key is HomeKey -> if (Tab.Home in tabs) selectTab(Tab.Home)
+                key is NotificationsKey -> selectTab(Tab.Notifications)
+                key is HomeKey -> selectTab(Tab.Home)
                 else -> navigator.open(key)
             }
         }
@@ -319,7 +319,6 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
             val p = KeyCursor.post() ?: (page as? PostKey)?.let { com.grabsterstudios.materialx.ui.post.PostCache[it.id] } ?: return false
             act(p); return true
         }
-        fun go(t: Tab, key: NavKey) { if (t in tabs) selectTab(t) else navigator.open(key) }
         when (s) {
             Shortcut.Next -> { scope.launch { KeyCursor.move(down = true) }; true }
             Shortcut.Previous -> { scope.launch { KeyCursor.move(down = false) }; true }
@@ -330,10 +329,10 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
             Shortcut.Repost -> onPost { repostAsk = it }
             Shortcut.NewPost -> { onCompose(); true }
             Shortcut.Search -> { navigator.open(SearchKey("", edit = true)); true }
-            Shortcut.Home -> { go(Tab.Home, HomeKey); true }
-            Shortcut.Explore -> { go(Tab.Search, SearchKey()); true }
-            Shortcut.Notifications -> { go(Tab.Notifications, NotificationsKey); true }
-            Shortcut.Profile -> { container.viewer.value?.let { navigator.open(ProfileKey(it.handle)) }; true }
+            Shortcut.Home -> { selectTab(Tab.Home); true }
+            Shortcut.Explore -> { selectTab(Tab.Search); true }
+            Shortcut.Notifications -> { selectTab(Tab.Notifications); true }
+            Shortcut.Profile -> { selectTab(Tab.Profile); true }
             Shortcut.Help -> { shortcutHelp = true; true }
             Shortcut.Back -> false
         }
@@ -398,7 +397,8 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
                     )
                 },
                 drawerState = drawer,
-                gesturesEnabled = drawer.isOpen || (tab == tabs.first() && stack.size == 1),
+                scrimColor = com.grabsterstudios.materialx.designsystem.scrimColor(),
+                gesturesEnabled = drawer.isOpen || (windowWidth < 600 && tab == tabs.first() && stack.size == 1),
             ) {
                 BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
                     val wide = maxWidth >= 600.dp
@@ -406,7 +406,10 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
                         LocalWideShell provides wide,
                         LocalDrawerOpen provides (drawer.isOpen || drawer.targetValue == DrawerValue.Open),
                     ) {
-                        if (wide) WideLayout(tab, tabs, stacks, ::selectTab, onCompose, onAvatar = navigator::openDrawer)
+                        if (wide) WideLayout(
+                            tab, tabs, pinnedTabs(side), stacks, ::selectTab, onCompose, onOpen = navigator::open, permanent = windowWidth >= 1200,
+                            onAddAccount = onAddAccount, onLogout = onLogout,
+                        )
                         else CompactLayout(tab, tabs, stacks, barVisible, hideOnScroll, ::selectTab, onCompose)
                     }
                     // Messages, and under them the post being sent (D61), above the navigation.
@@ -434,6 +437,13 @@ fun AppShell(onLogout: () -> Unit, onAddAccount: () -> Unit) {
         }
     }
 }
+
+/** What the navigation shows: the sidebar's pages on a wide screen, the bar's on a phone. */
+internal fun shellTabs(wide: Boolean, bar: List<Tab>?, side: List<SidebarItem>?): List<Tab> =
+    if (wide && side != null) side.filter { it.on }.map { it.tab } else bar ?: Tab.DEFAULT_TABS
+
+/** How many of a wide screen's pages, the first ones, always stay in view. */
+internal fun pinnedTabs(side: List<SidebarItem>?): Int = side?.count { it.on && it.pinned } ?: Tab.DEFAULT_TABS.size
 
 /** Length of the seekable back timeline; the gesture's progress picks the point on it. */
 internal const val BACK_SEEK_MS = Motion.PREDICTIVE_MS

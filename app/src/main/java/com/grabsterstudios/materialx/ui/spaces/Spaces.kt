@@ -1,5 +1,12 @@
 package com.grabsterstudios.materialx.ui.spaces
 
+import com.grabsterstudios.materialx.ui.common.pageCard
+import com.grabsterstudios.materialx.ui.common.SectionHeading
+import com.grabsterstudios.materialx.ui.common.PageMessage
+import com.grabsterstudios.materialx.ui.common.PageLoading
+import com.grabsterstudios.materialx.designsystem.Space as Gap
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.grabsterstudios.materialx.ui.common.scrollTarget
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -8,7 +15,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +30,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -72,7 +77,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -106,7 +110,6 @@ import com.grabsterstudios.materialx.ui.post.Avatar
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 // --- the card on a post ---------------------------------------------------------------------
 
@@ -139,12 +142,12 @@ fun SpaceCard(id: String, modifier: Modifier = Modifier) {
                     Text(" " + compactCount(s.listenerCount, true), style = MaterialTheme.typography.labelLarge)
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(Gap.s))
             Text(
                 s?.title ?: "Space", style = MaterialTheme.typography.titleLargeEmphasized,
                 maxLines = 3, overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(Gap.m))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Facepile(s?.hosts.orEmpty().map { it.user } + s?.speakers.orEmpty().map { it.user }, 32.dp)
                 Spacer(Modifier.weight(1f))
@@ -179,7 +182,7 @@ private fun StateChip(s: Space?) {
         color = if (live) scheme.tertiary else scheme.secondaryContainer,
         contentColor = if (live) scheme.onTertiary else scheme.onSecondaryContainer,
     ) {
-        Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = Gap.s, vertical = Gap.xs), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, Modifier.size(16.dp).graphicsLayer { alpha = if (live) glow else 1f })
             Text(" $label", style = MaterialTheme.typography.labelLarge)
         }
@@ -239,45 +242,44 @@ fun SpaceScreen(id: String) {
                     }) { Icon(Icons.Outlined.Share, "Share") }
                     IconButton(onClick = { uri.openUri("https://x.com/i/spaces/$id") }) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Open on x.com") }
                 },
+                contentPadding = Gap.bar,
             )
         },
     ) { padding ->
         val s = space
         if (s == null) {
-            Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) {
-                if (failed) Text("This Space couldn't load.", style = MaterialTheme.typography.bodyLarge) else LoadingIndicator()
-            }
+            Box(Modifier.padding(padding)) { if (failed) PageMessage("This Space couldn't load.") else PageLoading() }
             return@Scaffold
         }
+        val list = rememberLazyListState()
         LazyColumn(
-            Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = LocalBottomInset.current + 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).scrollTarget(list), list,
+            contentPadding = PaddingValues(bottom = LocalBottomInset.current + Gap.xl),
         ) {
             item("head") {
                 Surface(
                     color = if (s.state == SpaceState.Live) scheme.tertiaryContainer else scheme.surfaceContainerHigh,
                     contentColor = if (s.state == SpaceState.Live) scheme.onTertiaryContainer else scheme.onSurface,
                     shape = RoundedCornerShape(32.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.pageCard(),
                 ) {
-                    Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.padding(Gap.l), horizontalAlignment = Alignment.CenterHorizontally) {
                         StateChip(s)
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(Gap.m))
                         Text(s.title, style = MaterialTheme.typography.headlineMediumEmphasized, textAlign = TextAlign.Center)
                         s.host?.let {
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(Gap.s))
                             Text("Hosted by ${it.name}", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(Gap.s))
                         Text(subtitle(s), style = MaterialTheme.typography.labelLarge)
-                        Spacer(Modifier.height(18.dp))
+                        Spacer(Modifier.height(Gap.l))
                         when {
                             s.playable -> PlayControls(s, mine, container.spaces) { haptics.performHapticFeedback(HapticFeedbackType.Confirm) }
                             s.state == SpaceState.Scheduled -> Text("It hasn't started yet.", style = MaterialTheme.typography.bodyLarge)
                             else -> Text("This Space has ended. There's no recording.", style = MaterialTheme.typography.bodyLarge)
                         }
-                        mine?.error?.let { Spacer(Modifier.height(10.dp)); Text(it, style = MaterialTheme.typography.bodyMedium, color = scheme.error) }
+                        mine?.error?.let { Spacer(Modifier.height(Gap.s)); Text(it, style = MaterialTheme.typography.bodyMedium, color = scheme.error) }
                     }
                 }
             }
@@ -339,7 +341,7 @@ private fun ReplaySeek(player: SpacePlayer) {
         }
     }
     if (len <= 0f) return
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = Gap.m)) {
         Slider(
             value = pos.coerceIn(0f, len), valueRange = 0f..len,
             onValueChange = { dragging = true; pos = it },
@@ -363,8 +365,11 @@ private fun clock(ms: Long): String {
 private fun People(label: String, people: List<SpaceParticipant>, size: Dp) {
     val nav = LocalNavigator.current
     Column {
-        Text(label, style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionHeading(label)
+        FlowRow(
+            Modifier.padding(horizontal = Gap.text),
+            horizontalArrangement = Arrangement.spacedBy(Gap.m), verticalArrangement = Arrangement.spacedBy(Gap.m),
+        ) {
             people.forEach { p ->
                 Column(
                     Modifier.widthIn(max = size + 16.dp).clip(RoundedCornerShape(16.dp))
@@ -382,7 +387,7 @@ private fun People(label: String, people: List<SpaceParticipant>, size: Dp) {
                             },
                         )
                         if (p.muted) Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.align(Alignment.BottomEnd).size(22.dp)) {
-                            Icon(Icons.Outlined.MicOff, "Muted", Modifier.padding(3.dp))
+                            Icon(Icons.Outlined.MicOff, "Muted", Modifier.padding(Gap.xxs))
                         }
                     }
                     Text(p.user.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
@@ -399,7 +404,7 @@ private fun People(label: String, people: List<SpaceParticipant>, size: Dp) {
  * all Spaces (Top or Live). Starting a Space still opens x.com.
  */
 @Composable
-fun SpacesScreen() {
+fun SpacesScreen(isRoot: Boolean = false) {
     val container = LocalAppContainer.current
     val nav = LocalNavigator.current
     var query by rememberSaveable { mutableStateOf("") }
@@ -425,19 +430,20 @@ fun SpacesScreen() {
         topBar = {
             TopAppBar(
                 title = { Text("Spaces", style = MaterialTheme.typography.titleLargeEmphasized) },
-                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                navigationIcon = { if (!isRoot) IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
                     TextButton(onClick = { nav.open(WebKey("https://x.com/i/spaces/start", "Start a Space")) }, modifier = Modifier.heightIn(min = 48.dp)) {
                         Icon(Icons.Outlined.Mic, null, Modifier.size(18.dp)); Text(" Start")
                     }
                 },
+                contentPadding = Gap.bar,
             )
         },
     ) { padding ->
+        val list = rememberLazyListState()
         LazyColumn(
-            Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalBottomInset.current + 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).scrollTarget(list), list,
+            contentPadding = PaddingValues(bottom = LocalBottomInset.current + Gap.xl),
         ) {
             item("search") {
                 TextField(
@@ -449,11 +455,11 @@ fun SpacesScreen() {
                     keyboardActions = KeyboardActions(onSearch = { submitted = query.trim() }),
                     shape = CircleShape,
                     colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.pageCard(),
                 )
             }
             if (submitted.isNotBlank()) item("filter") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.padding(horizontal = Gap.text, vertical = Gap.xs), horizontalArrangement = Arrangement.spacedBy(Gap.s)) {
                     listOf(true to "Live", false to "Top").forEach { (live, label) ->
                         val on = liveOnly == live
                         Surface(
@@ -461,29 +467,21 @@ fun SpacesScreen() {
                             shape = RoundedCornerShape(if (on) 12.dp else 20.dp),
                             color = if (on) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier.heightIn(min = 40.dp),
-                        ) { Box(Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) { Text(label, style = MaterialTheme.typography.labelLarge) } }
+                        ) { Box(Modifier.padding(horizontal = Gap.m, vertical = Gap.s)) { Text(label, style = MaterialTheme.typography.labelLarge) } }
                     }
                 }
             }
-            item("label") {
-                Text(
-                    if (submitted.isBlank()) "Live from people you follow" else "Results for \"$submitted\"",
-                    style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 4.dp, top = 8.dp),
-                )
-            }
+            item("label") { SectionHeading(if (submitted.isBlank()) "Live from people you follow" else "Results for \"$submitted\"") }
             val list = spaces
             when {
-                list == null -> item("loading") { Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { LoadingIndicator() } }
+                list == null -> item("loading") { PageLoading() }
                 list.isEmpty() -> item("empty") {
-                    Text(
+                    PageMessage(
                         if (submitted.isBlank()) "Nobody you follow is live right now. Search to find other Spaces."
                         else "No Spaces found.",
-                        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp),
                     )
                 }
-                else -> items(list, key = { it.id }) { SpaceCard(it.id) }
+                else -> items(list, key = { it.id }) { SpaceCard(it.id, Modifier.pageCard()) }
             }
         }
     }
@@ -514,11 +512,11 @@ fun SpaceMiniPlayer(onSpacePage: Boolean, modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.tertiaryContainer,
             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
             shadowElevation = 6.dp,
-            modifier = Modifier.padding(horizontal = 12.dp).widthIn(max = 560.dp).fillMaxWidth(),
+            modifier = Modifier.padding(horizontal = Gap.page).widthIn(max = 560.dp).fillMaxWidth(),
         ) {
-            Row(Modifier.padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(start = Gap.s, end = Gap.xs, top = Gap.s, bottom = Gap.s), verticalAlignment = Alignment.CenterVertically) {
                 cur.space.host?.let { Avatar(it, 40.dp, clickable = false, shape = MaterialShapes.Cookie9Sided.toShape()) }
-                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Column(Modifier.weight(1f).padding(horizontal = Gap.s)) {
                     Text(cur.space.title, style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         cur.error ?: if (cur.live) "Live · ${compactCount(cur.space.listenerCount, true)} listening" else "Replay",

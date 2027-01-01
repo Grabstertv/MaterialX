@@ -1,10 +1,10 @@
 package com.grabsterstudios.materialx.ui.notifications
 
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -33,8 +33,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.NotificationManagerCompat
 import com.grabsterstudios.materialx.data.NotificationTimes
 import com.grabsterstudios.materialx.designsystem.ContentTabs
-import com.grabsterstudios.materialx.model.TimelineItem
 import com.grabsterstudios.materialx.ui.nav.LocalNavigator
+import com.grabsterstudios.materialx.ui.nav.Navigator
+import com.grabsterstudios.materialx.ui.nav.PostKey
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.navigation3.runtime.NavKey
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** Notifications: All · Verified · Mentions, like X. */
 @Composable
@@ -57,6 +70,49 @@ fun NotificationsScreen() {
         }
     }
 
+    val reads = container.notificationReads
+    val all = vms[NotificationTab.All.ordinal]
+    DisposableEffect(reads) { onDispose { reads.visit.value = emptySet() } }
+    // What the page loads is what's counted: the number and the list never disagree.
+    LaunchedEffect(all) {
+        var last = all.state.value.takeIf { !it.initialLoading }?.let { it.generation to it.items.size }
+        all.state.collect { s ->
+            if (s.initialLoading || s.refreshing || s.items.isEmpty()) return@collect
+            val now = s.generation to s.items.size
+            if (now == last) return@collect
+            val more = last?.first == now.first
+            last = now
+            reads.load(s.items, all.topCursor, more)
+        }
+    }
+    // New ones came in: shown right away on opening the page, later only to someone at its top.
+    LaunchedEffect(all) {
+        var first = true
+        reads.rows.collect {
+            val s = all.state.value
+            if (!s.initialLoading && !s.refreshing && (first || lists[NotificationTab.All.ordinal].firstVisibleItemIndex == 0) && reads.newerThan(s.items)) all.refresh()
+            first = false
+        }
+    }
+    // Seen is read (unless switched off): most of it on screen for a moment, with the app in front.
+    val auto by container.settings.notificationsAutoRead.collectAsStateWithLifecycle(null)
+    val owner = LocalLifecycleOwner.current
+    val covered = with(LocalDensity.current) { LocalBottomInset.current.roundToPx() }
+    if (auto == true) LaunchedEffect(pager.settledPage, owner, covered) {
+        val vm = vms[pager.settledPage]
+        val list = lists[pager.settledPage]
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            snapshotFlow {
+                val info = list.layoutInfo
+                val end = info.viewportEndOffset - covered
+                info.visibleItemsInfo.filter { mostlyVisible(it.offset, it.size, info.viewportStartOffset, end) }.map { it.key }
+            }.distinctUntilChanged().collectLatest { keys ->
+                delay(SEEN_AFTER_MS)
+                reads.seen(vm.state.value.items.filter { it.key in keys })
+            }
+        }
+    }
+
     val reselect = LocalTabReselect.current
     LaunchedEffect(reselect) {
         reselect.collect { if (it == NavTab.Notifications) { lists[pager.currentPage].fastScrollToTop(); vms[pager.currentPage].refresh() } }
@@ -64,27 +120,22 @@ fun NotificationsScreen() {
 
     Column(Modifier.fillMaxSize()) {
         // Mark all read: clears MaterialX's own unread marks and tells X you've seen everything
-        // (its "New" markers and badge clear everywhere), then reloads.
-        val localUnread by container.localUnread.collectAsStateWithLifecycle()
-        val all = vms[NotificationTab.All.ordinal]
-        val allState by all.state.collectAsStateWithLifecycle()
-        val anyUnread = localUnread.isNotEmpty() || allState.items.any { (it as? TimelineItem.Notification)?.xUnread == true }
+        // (its "New" markers and badge clear everywhere).
+        val unread by reads.count.collectAsStateWithLifecycle()
+        val button by container.settings.notificationsMarkAll.collectAsStateWithLifecycle(false)
         val nav = LocalNavigator.current
         TopAppBar(
             title = { Text("Notifications", style = MaterialTheme.typography.headlineMediumEmphasized) },
             actions = {
-                if (anyUnread) {
+                if (button && unread > 0) {
                     IconButton(onClick = {
                         scope.launch {
-                            container.settings.clearLocalUnread()
-                            val seen = all.topCursor?.let { c -> runCatching { repo.markNotificationsSeen(c) }.isSuccess } ?: true
-                            if (!seen) nav.showMessage("Couldn't mark them read on X. Try again later.")
-                            all.refresh()
-                            runCatching { repo.badgeCounts() }.onSuccess { container.unreadNotifications.value = it.notifications }
+                            if (!reads.markAll(all.topCursor)) nav.showMessage("Couldn't mark them read on X. Try again later.")
                         }
                     }) { Icon(Icons.Outlined.DoneAll, "Mark all as read") }
                 }
             },
+            contentPadding = Space.bar,
         )
         ContentTabs(
             options = tabs, selected = tabs[pager.targetPage],
@@ -92,8 +143,28 @@ fun NotificationsScreen() {
             label = { if (it == NotificationTab.Priority) "Verified" else it.name },
             pager = pager,
         )
-        HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
-            TimelineList(vms[page], lists[page], contentPadding = PaddingValues(bottom = LocalBottomInset.current), emptyText = "Nothing here yet.")
+        // A mention or reply opened from here is read, like any other notification.
+        val opens = remember(nav, reads) {
+            object : Navigator by nav {
+                override fun open(key: NavKey) {
+                    if (key is PostKey) container.appScope.launch { reads.openedPost(key.id) }
+                    nav.open(key)
+                }
+            }
+        }
+        CompositionLocalProvider(LocalNavigator provides opens) {
+            HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+                TimelineList(vms[page], lists[page], contentPadding = PaddingValues(bottom = LocalBottomInset.current), emptyText = "Nothing here yet.")
+            }
         }
     }
 }
+
+/** At least half of it is in view, or it fills half the view (one taller than the screen). */
+internal fun mostlyVisible(offset: Int, size: Int, start: Int, end: Int): Boolean {
+    val shown = minOf(offset + size, end) - maxOf(offset, start)
+    return shown > 0 && (shown * 2 >= size || shown * 2 >= end - start)
+}
+
+/** Shorter than this is scrolling past, not reading. */
+private const val SEEN_AFTER_MS = 700L

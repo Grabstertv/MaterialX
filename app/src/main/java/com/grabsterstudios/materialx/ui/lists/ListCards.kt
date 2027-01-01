@@ -1,13 +1,11 @@
 package com.grabsterstudios.materialx.ui.lists
 
+import com.grabsterstudios.materialx.ui.common.CardRow
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -88,31 +86,23 @@ fun ListRow(
     trailing: (@Composable () -> Unit)? = { PinButton(l) },
 ) {
     val nav = LocalNavigator.current
-    Surface(
-        onClick = onClick ?: { nav.open(ListKey(l.id)) },
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.extraLarge,
-        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+    CardRow(
+        onClick ?: { nav.open(ListKey(l.id)) }, modifier,
+        leading = { ListBanner(l, Modifier.size(56.dp), MaterialShapes.Cookie9Sided.toShape()) }, trailing = trailing,
     ) {
-        Row(Modifier.padding(14.dp).heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
-            ListBanner(l, Modifier.size(64.dp), MaterialShapes.Cookie9Sided.toShape())
-            Column(Modifier.weight(1f).padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(l.name, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (l.isPrivate) Icon(Icons.Outlined.Lock, "Private", Modifier.padding(start = 4.dp).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                l.owner?.let {
-                    Text("@${it.handle}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Facepile(l.facepile.take(3), Modifier.padding(end = 6.dp), size = 18.dp)
-                    Text(listCounts(l), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                l.description?.let {
-                    Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            trailing?.invoke()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(l.name, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (l.isPrivate) Icon(Icons.Outlined.Lock, "Private", Modifier.padding(start = Space.xs).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        l.owner?.let {
+            Text("@${it.handle}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Facepile(l.facepile.take(3), Modifier.padding(end = Space.s), size = 20.dp)
+            Text(listCounts(l), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        l.description?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -128,9 +118,9 @@ fun PinnedListTile(l: XList, modifier: Modifier = Modifier) {
         shape = MaterialTheme.shapes.extraLarge,
         modifier = modifier,
     ) {
-        Row(Modifier.padding(start = 6.dp, end = 16.dp, top = 6.dp, bottom = 6.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            ListBanner(l, Modifier.size(44.dp), MaterialShapes.Cookie6Sided.toShape())
-            Text(l.name, style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp))
+        Row(Modifier.padding(start = Space.s, end = Space.m, top = Space.s, bottom = Space.s), verticalAlignment = Alignment.CenterVertically) {
+            ListBanner(l, Modifier.size(48.dp), MaterialShapes.Cookie6Sided.toShape())
+            Text(l.name, style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = Space.s))
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.common
 
+import com.grabsterstudios.materialx.designsystem.Space
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.edit
@@ -142,7 +143,7 @@ fun BackgroundAccessDialog(reason: BackgroundAccessReason, onDone: () -> Unit) {
                 Text(reason.text, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.size(16.dp))
                 AccessRow(Icons.Outlined.NotificationsActive, MaterialShapes.Cookie9Sided, "Notifications", "New X notifications, and how scheduled posts went", notifications)
-                Spacer(Modifier.size(12.dp))
+                Spacer(Modifier.size(Space.m))
                 AccessRow(Icons.Outlined.BatteryChargingFull, MaterialShapes.Cookie9Sided, "Battery Optimizations", "Turned off for MaterialX, checks and scheduled posts run on time while the phone sleeps", battery, grantedLabel = "off")
             }
         },
@@ -164,7 +165,7 @@ private fun AccessRow(
             contentColor = if (granted) scheme.onPrimary else scheme.onSecondaryContainer,
             modifier = Modifier.size(40.dp),
         ) { Box(contentAlignment = Alignment.Center) { Icon(if (granted) Icons.Filled.Check else icon, null, Modifier.size(20.dp)) } }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(Space.m))
         Column(Modifier.padding(end = 4.dp)) {
             Text(title + if (granted) " · $grantedLabel" else "", style = MaterialTheme.typography.titleSmallEmphasized)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)

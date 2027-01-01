@@ -1,15 +1,15 @@
 package com.grabsterstudios.materialx.ui.communities
 
+import com.grabsterstudios.materialx.ui.common.CardRow
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -74,29 +74,22 @@ fun Facepile(urls: List<String>, modifier: Modifier = Modifier, size: Dp = 28.dp
 @Composable
 fun CommunityRow(c: Community, modifier: Modifier = Modifier) {
     val nav = LocalNavigator.current
-    Surface(
-        onClick = { nav.open(CommunityKey(c.id)) },
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = MaterialTheme.shapes.extraLarge,
-        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+    CardRow(
+        { nav.open(CommunityKey(c.id)) }, modifier,
+        leading = { CommunityBanner(c, Modifier.size(56.dp), MaterialShapes.Cookie9Sided.toShape()) },
+        trailing = if (!c.isMember) null else ({
+            Surface(color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer, shape = CircleShape, modifier = Modifier.padding(end = Space.s)) {
+                Text("Joined", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = Space.s, vertical = Space.xs))
+            }
+        }),
     ) {
-        Row(Modifier.padding(14.dp).heightIn(min = 72.dp), verticalAlignment = Alignment.CenterVertically) {
-            CommunityBanner(c, Modifier.size(72.dp), MaterialShapes.Cookie9Sided.toShape())
-            Column(Modifier.weight(1f).padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(c.name, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Facepile(c.facepile.take(3), Modifier.padding(end = 6.dp), size = 20.dp)
-                    Text(memberLine(c), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                c.description?.let {
-                    Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            if (c.isMember) {
-                Surface(color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer, shape = CircleShape, modifier = Modifier.padding(start = 8.dp)) {
-                    Text("Joined", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
-                }
-            }
+        Text(c.name, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Facepile(c.facepile.take(3), Modifier.padding(end = Space.s), size = 20.dp)
+            Text(memberLine(c), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        c.description?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -112,14 +105,14 @@ fun CommunityTile(c: Community, modifier: Modifier = Modifier) {
         modifier = modifier.width(168.dp),
     ) {
         Column {
-            CommunityBanner(c, Modifier.fillMaxWidth().aspectRatio(2f).padding(6.dp), MaterialTheme.shapes.large)
+            CommunityBanner(c, Modifier.fillMaxWidth().aspectRatio(2f).padding(Space.s), MaterialTheme.shapes.large)
             Text(
                 c.name, style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 12.dp).padding(top = 2.dp),
+                modifier = Modifier.padding(horizontal = Space.m),
             )
             Text(
                 memberLine(c), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 12.dp),
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = Space.m, end = Space.m, top = Space.xxs, bottom = Space.m),
             )
         }
     }

@@ -56,6 +56,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -174,7 +175,7 @@ class AppContainer(private val app: Application) {
         settings.mediaActual.stateIn(appScope, SharingStarted.Eagerly, false)
 
     /** Trends and who to follow beside Home on the unfolded screen (D80). */
-    val sideColumn: StateFlow<Boolean> = settings.sideColumn.stateIn(appScope, SharingStarted.Eagerly, true)
+    val sideColumn: StateFlow<Boolean> = settings.sideColumn.stateIn(appScope, SharingStarted.Eagerly, com.grabsterstudios.materialx.data.sideColumnShown(null))
     val photoQuality: StateFlow<com.grabsterstudios.materialx.model.PhotoQuality> =
         settings.photoQuality.stateIn(appScope, SharingStarted.Eagerly, com.grabsterstudios.materialx.model.PhotoQuality.Auto)
 
@@ -222,6 +223,23 @@ class AppContainer(private val app: Application) {
 
     /** Unread X notifications (the Notifications tab badge), from the badge count endpoint. */
     val unreadNotifications = MutableStateFlow(0)
+
+    /** Which notifications are read, and how many aren't (the number on the tab). */
+    val notificationReads = com.grabsterstudios.materialx.data.NotificationReads(
+        object : com.grabsterstudios.materialx.data.ReadSource {
+            override suspend fun count() = repo.badgeCounts().notifications
+            override suspend fun newest(): Pair<List<com.grabsterstudios.materialx.model.TimelineItem>, String?> {
+                val page = repo.notifications()
+                val shown = com.grabsterstudios.materialx.adblock.TimelineFilter(settings.filters.first()).filter(page.items)
+                return shown.items to page.topCursor
+            }
+            override suspend fun seenOnX(cursor: String) = repo.markNotificationsSeen(cursor)
+            override suspend fun saveRead(keys: Set<String>, keep: Set<String>) = settings.addReadNotifications(keys, keep)
+            override suspend fun clearLocal() = settings.clearLocalUnread()
+        },
+        appScope, unreadNotifications,
+        settings.readNotifications.stateIn(appScope, SharingStarted.Eagerly, emptySet()), localUnread,
+    )
 
     /** Posts deleted this session: hidden everywhere at once. */
     val deletedPosts = MutableStateFlow<Set<String>>(emptySet())
@@ -286,6 +304,7 @@ class AppContainer(private val app: Application) {
         lists.reset()
         dismissals.reset()
         ownPosts.reset()
+        notificationReads.reset()
         viewer.value = null
         withContext(Dispatchers.Main) { WebViewCache.clear() }
         api.setSession(target.session)
@@ -317,7 +336,7 @@ class AppContainer(private val app: Application) {
         if (!active) { accounts.remove(id); return accounts.state.value.accounts.isNotEmpty() }
         settings.resetNotificationState()
         com.grabsterstudios.materialx.data.XNotifications.clearShown(app)
-        unreadNotifications.value = 0
+        notificationReads.reset()
         return signOutActive()
     }
 

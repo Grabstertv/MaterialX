@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.profile
 
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -153,21 +153,22 @@ fun EditProfileScreen() {
                     Button(
                         onClick = { confirm = true }, enabled = changed && valid && !saving,
                         shapes = ButtonDefaults.shapes(),
-                        modifier = Modifier.padding(end = 12.dp).heightIn(min = 48.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
                     ) { if (saving) LoadingIndicator(Modifier.size(24.dp), color = MaterialTheme.colorScheme.onPrimary) else Text("Save") }
                 },
+                contentPadding = Space.bar,
             )
         },
         contentWindowInsets = WindowInsets(0),
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
             Column(
-                Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding()
-                    .padding(horizontal = 16.dp).padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding()
+                    .padding(horizontal = Space.page).padding(bottom = Space.xl),
+                verticalArrangement = Arrangement.spacedBy(Space.s),
             ) {
                 // Banner (3:1) with the round avatar overlapping its bottom edge, like the profile.
-                Box(Modifier.fillMaxWidth().padding(bottom = 48.dp)) {
+                Box(Modifier.fillMaxWidth().padding(top = Space.s, bottom = Space.xxl)) {
                     val bannerModel = banner ?: user.bannerUrl.takeUnless { removeBanner }
                     PictureSlot(
                         model = bannerModel, label = "Change banner", shape = RoundedCornerShape(28.dp),
@@ -177,13 +178,13 @@ fun EditProfileScreen() {
                         FilledTonalIconButton(
                             onClick = { banner = null; removeBanner = user.bannerUrl != null },
                             shapes = IconButtonDefaults.shapes(),
-                            modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).size(48.dp),
+                            modifier = Modifier.align(Alignment.TopEnd).padding(Space.s).size(48.dp),
                         ) { Icon(Icons.Outlined.Delete, "Remove banner") }
                     }
                     PictureSlot(
                         model = avatar ?: user.avatarUrl, label = "Change profile photo", shape = CircleShape,
-                        modifier = Modifier.align(Alignment.BottomStart).offset(x = 16.dp, y = 48.dp).size(104.dp)
-                            .background(MaterialTheme.colorScheme.surface, CircleShape).padding(4.dp),
+                        modifier = Modifier.align(Alignment.BottomStart).offset(x = Space.m - Space.xs, y = Space.xxl).size(104.dp)
+                            .background(MaterialTheme.colorScheme.surface, CircleShape).padding(Space.xs),
                     ) { pickAvatar.launch(images) }
                 }
                 Field("Name", name, 50) { name = it }

@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.profile
 
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.animation.AnimatedVisibility
@@ -208,7 +209,7 @@ private fun ProfileContent(user: User, isRoot: Boolean) {
                 Box {
                     ProfileHeader(user)
                     if (!isRoot) FloatingBack(nav::back)
-                    FloatingBannerButton(Icons.Filled.Search, "Search @${user.handle}'s posts", Modifier.align(Alignment.TopEnd).padding(end = 20.dp), searchIn)
+                    FloatingBannerButton(Icons.Filled.Search, "Search @${user.handle}'s posts", Modifier.align(Alignment.TopEnd).padding(end = Space.page + Space.s), searchIn)
                 }
             }
             item("tabs") { ProfileTabs(tabs, tab, selectTab) }
@@ -228,6 +229,7 @@ private fun ProfileContent(user: User, isRoot: Boolean) {
                         },
                         actions = { IconButton(onClick = searchIn) { Icon(Icons.Filled.Search, "Search @${user.handle}'s posts") } },
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                        contentPadding = Space.bar,
                     )
                     ProfileTabs(tabs, tab, selectTab, pinned = true)
                 }
@@ -239,7 +241,7 @@ private fun ProfileContent(user: User, isRoot: Boolean) {
 
 /** A translucent back button drawn over a banner. */
 @Composable
-fun FloatingBack(onBack: () -> Unit) = FloatingBannerButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", Modifier.padding(start = 20.dp), onBack)
+fun FloatingBack(onBack: () -> Unit) = FloatingBannerButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", Modifier.padding(start = Space.page + Space.s), onBack)
 
 @Composable
 private fun FloatingBannerButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
@@ -279,13 +281,14 @@ private fun ProfileHeader(user: User) {
         Box {
             // The banner is an inset rounded card; the round avatar overlaps its bottom edge.
             Box(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).aspectRatio(2.6f)
+                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = Space.page, vertical = Space.s).aspectRatio(2.6f)
                     .clip(RoundedCornerShape(32.dp)).background(MaterialTheme.colorScheme.primaryContainer),
             ) {
                 user.bannerUrl?.let { AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
             }
+            // The picture itself starts on the text edge, its 4dp ring outside it.
             Box(
-                Modifier.align(Alignment.BottomStart).offset(x = 24.dp, y = AVATAR_OVERHANG).size(104.dp)
+                Modifier.align(Alignment.BottomStart).offset(x = Space.text - Space.xs, y = AVATAR_OVERHANG).size(104.dp)
                     .clip(CircleShape).background(MaterialTheme.colorScheme.surface),
                 contentAlignment = Alignment.Center,
             ) { Avatar(user, 96.dp, Modifier.sharedProfileAvatar(user.handle, active = ProfileOrigin.avatarId != null), clickable = false, shape = CircleShape) }
@@ -293,7 +296,7 @@ private fun ProfileHeader(user: User) {
         // The button sits beside the avatar's overhang (ending level with it), so the name follows
         // the avatar directly instead of after a row of its own.
         Row(
-            Modifier.fillMaxWidth().height(AVATAR_OVERHANG).padding(horizontal = 16.dp),
+            Modifier.fillMaxWidth().heightIn(min = AVATAR_OVERHANG).padding(horizontal = Space.text),
             horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.Bottom,
         ) {
             if (viewer?.id == user.id) {
@@ -308,7 +311,7 @@ private fun ProfileHeader(user: User) {
                 FilledTonalIconButton(
                     onClick = { addToList = true },
                     shapes = IconButtonDefaults.shapes(),
-                    modifier = Modifier.padding(end = 8.dp).size(48.dp),
+                    modifier = Modifier.padding(end = Space.s).size(48.dp),
                 ) { Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, "Add to list") }
                 FollowButton(user, Modifier.heightIn(min = 48.dp))
                 if (addToList) com.grabsterstudios.materialx.ui.lists.AddToListSheet(user) { addToList = false }
@@ -321,7 +324,7 @@ private fun ProfileHeader(user: User) {
         val trim = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both)
         var below = AVATAR_RING // the empty space the line above leaves under itself
         fun gap(above: Dp): Dp = (PROFILE_GAP - below - above).coerceAtLeast(0.dp)
-        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
+        Column(Modifier.padding(horizontal = Space.text).padding(bottom = Space.s)) {
             Spacer(Modifier.height(gap(NAME_TOP)))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(user.name, style = MaterialTheme.typography.headlineMediumEmphasized.copy(lineHeightStyle = trim), modifier = Modifier.weight(1f, fill = false))
@@ -342,7 +345,7 @@ private fun ProfileHeader(user: User) {
                         color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                         shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = 32.dp),
                     ) {
-                        Box(Modifier.padding(horizontal = 12.dp).heightIn(min = 32.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.padding(horizontal = Space.m).heightIn(min = 32.dp), contentAlignment = Alignment.Center) {
                             Text("Follows you", style = MaterialTheme.typography.labelLarge)
                         }
                     }
@@ -361,7 +364,7 @@ private fun ProfileHeader(user: User) {
             // Left out entirely when empty, so it doesn't add a second gap.
             if (location != null || user.url != null || joined != null) {
                 Spacer(Modifier.height(gap(META_TOP)))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.m), verticalArrangement = Arrangement.spacedBy(Space.s)) {
                     location?.let { Meta(Icons.Outlined.Place, it) }
                     user.url?.let { u -> Meta(Icons.Outlined.Link, displayUrl(u), MaterialTheme.colorScheme.primary) { uri.openUri(container.cleanLink(u)) } }
                     joined?.let { Meta(Icons.Outlined.CalendarMonth, it) }
@@ -397,13 +400,13 @@ private fun KnownFollowersRow(user: User) {
         Row(
             Modifier.fillMaxWidth().padding(top = 8.dp).clip(MaterialTheme.shapes.large)
                 .clickable(onClickLabel = "See who you know") { nav.open(FollowListKey(user.id, user.handle, "Known")) }
-                .heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 4.dp),
+                .heightIn(min = 48.dp).padding(vertical = Space.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) { k.users.take(3).forEach { Avatar(it, 28.dp, clickable = false) } }
             Text(
                 followedByLine(k.users.map { it.name }, k.total), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = Space.s),
             )
         }
     }
@@ -441,9 +444,9 @@ private fun ProfileSlopChip(user: User) {
         onClick = open, shape = RoundedCornerShape(50),
         color = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
     ) {
-        Row(Modifier.heightIn(min = 32.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.heightIn(min = 32.dp).padding(start = Space.s, end = Space.m), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.SmartToy, null, Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(Space.s))
             Text("Zero Slop", style = MaterialTheme.typography.labelLarge)
         }
     }
@@ -452,7 +455,7 @@ private fun ProfileSlopChip(user: User) {
 @Composable
 private fun StatTile(n: Long, label: String, color: Color, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     val content: @Composable () -> Unit = {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Column(Modifier.padding(Space.m)) {
             // Narrow columns (two-pane) shrink the text rather than breaking words.
             Text(
                 compactCount(n, true), style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1,
@@ -460,7 +463,7 @@ private fun StatTile(n: Long, label: String, color: Color, modifier: Modifier = 
             )
             Text(
                 label, style = MaterialTheme.typography.labelLarge, maxLines = 1,
-                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = MaterialTheme.typography.labelLarge.fontSize),
+                autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = MaterialTheme.typography.labelLarge.fontSize),
             )
         }
     }
@@ -486,7 +489,7 @@ private val AVATAR_OVERHANG: Dp = 48.dp
 
 // The profile header: the visible gap between its lines, and the empty space each line brings
 // above and below what you see (the avatar's ring; text above its capitals and below its baseline).
-private val PROFILE_GAP = 14.dp
+private val PROFILE_GAP = Space.m
 private val AVATAR_RING = 4.dp
 private val NAME_TOP = 6.5.dp
 private val NAME_BOTTOM = 14.dp

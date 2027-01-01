@@ -2,7 +2,19 @@ package com.grabsterstudios.materialx.ui.compose
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,10 +64,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import com.grabsterstudios.materialx.designsystem.LocalBrandInk
 import com.grabsterstudios.materialx.designsystem.Motion
+import com.grabsterstudios.materialx.designsystem.scrimColor
 import com.grabsterstudios.materialx.ui.common.rememberGestureProgress
 
 /**
- * Writing a post, reply, quote or a whole thread, full screen (D32). The composer grows out of
+ * Writing a post, reply, quote or a whole thread: full screen on the cover screen (D32), a window
+ * over the dimmed page on a wide one (D95). The composer grows out of
  * the button that opened it and shrinks back into it; the keyboard only comes up once it has
  * arrived. Each post of a thread has its own media and character ring. Leaving with something
  * written asks first. Publishing continues in the background with progress in a snackbar.
@@ -121,14 +135,29 @@ fun ComposeSheet(controller: ComposeController) {
 
     val density = LocalDensity.current
     val window = LocalWindowInfo.current.containerSize
-    val colors = MaterialTheme.colorScheme
+    val pageColors = MaterialTheme.colorScheme
     val fabCorner = with(density) { 16.dp.toPx() }
     val edge = with(density) { 24.dp.toPx() }
     val ink = LocalBrandInk.current
     val source = controller.source
-    val sourceColor = source?.color ?: ink?.fab ?: colors.primaryContainer
-    val sourceContent = source?.contentColor ?: ink?.onFab ?: colors.onPrimaryContainer
+    val sourceColor = source?.color ?: ink?.fab ?: pageColors.primaryContainer
+    val sourceContent = source?.contentColor ?: ink?.onFab ?: pageColors.onPrimaryContainer
     val full = Rect(0f, 0f, window.width.toFloat(), window.height.toFloat())
+    // Where the open composer sits: the whole window, or a smaller one floating over the page.
+    // Read in layout and draw only: its lower edge follows the keyboard every frame.
+    val bars = WindowInsets.systemBars
+    val ime = WindowInsets.ime
+    val floating = with(density) { composerWindow(full.width.toDp().value, full.height.toDp().value, 0f, 0f, 0f) } != null
+    fun open(): Rect {
+        if (!floating) return full
+        fun dp(px: Int) = px / density.density
+        val r = composerWindow(
+            full.width / density.density, full.height / density.density,
+            statusBar = dp(bars.getTop(density)), navBar = dp(bars.getBottom(density)), keyboard = dp(ime.getBottom(density)),
+        ) ?: return full
+        return Rect(r.left * density.density, r.top * density.density, r.right * density.density, r.bottom * density.density)
+    }
+    val openCorner = if (floating) with(density) { 28.dp.toPx() } else 0f
     val captured = source?.bounds ?: Rect(Offset(full.center.x, full.height * 0.85f), 66f)
     // Where the button is now (read every frame): the post can move while the composer is open
     // (live counts resize the pill, the feed shifts), and closing lands on the button, not on
@@ -136,12 +165,31 @@ fun ComposeSheet(controller: ComposeController) {
     val lastSeen = remember(source) { arrayOf(captured) }
     fun from(): Rect = source?.live?.invoke()?.takeIf { it.width > 0f && it.height > 0f }?.also { lastSeen[0] = it } ?: lastSeen[0]
     val fromCorner = minOf(source?.cornerPx ?: fabCorner, captured.minDimension / 2)
-    // The panel's bounds at progress p: the button's at 0, the window's at 1.
+    // The panel's bounds at progress p: the button's at 0, the open composer's at 1.
     fun panel(p: Float): Rect {
         val from = from()
+        val to = open()
         return Rect(
-            lerp(from.left, full.left, p), lerp(from.top, full.top, p),
-            lerp(from.right, full.right, p), lerp(from.bottom, full.bottom, p),
+            lerp(from.left, to.left, p), lerp(from.top, to.top, p),
+            lerp(from.right, to.right, p), lerp(from.bottom, to.bottom, p),
+        )
+    }
+    // Floating, it has a dialog's colour: in dark themes the page's own hardly stood out from it.
+    val colors = if (!floating) pageColors else pageColors.copy(
+        surface = pageColors.surfaceContainerHigh,
+        surfaceContainer = pageColors.surfaceContainerHighest, surfaceContainerHigh = pageColors.surfaceContainerHighest,
+    )
+    // The page behind the window dims; a tap on it leaves, asking first if something's written.
+    // It speaks to TalkBack too, which keeps the page under it out of reach.
+    if (floating) {
+        val leave = { if (request != null) closer[0]?.invoke() ?: controller.close() }
+        val leaveNow by rememberUpdatedState(leave)
+        val scrim = scrimColor()
+        Box(
+            Modifier.fillMaxSize().zIndex(10f)
+                .pointerInput(Unit) { detectTapGestures { leaveNow() } }
+                .semantics { contentDescription = "Close"; onClick { leaveNow(); true } }
+                .drawBehind { drawRect(scrim, alpha = scrim.alpha * progress.value.coerceIn(0f, 1f) * (1f - 0.5f * back.value)) },
         )
     }
     Box(
@@ -151,7 +199,7 @@ fun ComposeSheet(controller: ComposeController) {
             // exactly on the button (kept at full strength, the copy ended up beside it).
             val b = back.value * p
             val r = panel(p)
-            val corner = lerp(fromCorner, 0f, p) + b * 2 * fabCorner
+            val corner = lerp(fromCorner, openCorner, p) + if (floating) 0f else b * 2 * fabCorner
             shape = object : Shape {
                 override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density) =
                     Outline.Rounded(RoundRect(r, CornerRadius(corner)))
@@ -205,19 +253,30 @@ fun ComposeSheet(controller: ComposeController) {
                 val p = progress.value.coerceIn(0f, 1f)
                 alpha = Motion.window(p, 0.3f, 0.8f)
                 val r = panel(p)
-                val s = if (full.width > 0f) r.width / full.width else 1f
+                val to = open()
+                val s = if (to.width > 0f) r.width / to.width else 1f
                 transformOrigin = TransformOrigin(0f, 0f)
                 scaleX = s; scaleY = s
                 translationX = r.left; translationY = r.top
-            },
+            }
+                .layout { measurable, constraints ->
+                    val to = open()
+                    val p = measurable.measure(Constraints.fixed(to.width.roundToInt().coerceAtLeast(0), to.height.roundToInt().coerceAtLeast(0)))
+                    layout(constraints.maxWidth, constraints.maxHeight) { p.place(0, 0) }
+                }
+                // The window already keeps clear of the system bars and the keyboard.
+                .then(if (floating) Modifier.consumeWindowInsets(bars.union(ime)) else Modifier),
         ) {
-            if (contentOn) ComposeContent(
-                request = active,
-                arrived = arrived,
-                onClosed = { controller.close() },
-                registerCloser = { closer[0] = it },
-                onKeepOpen = { back.animateTo(0f, motion.fastSpatialSpec()) },
-            )
+            // Always inside this theme, floating or not: folding must not start the content anew.
+            MaterialTheme(colors, motionScheme = MaterialTheme.motionScheme) {
+                if (contentOn) ComposeContent(
+                    request = active,
+                    arrived = arrived,
+                    onClosed = { controller.close() },
+                    registerCloser = { closer[0] = it },
+                    onKeepOpen = { back.animateTo(0f, motion.fastSpatialSpec()) },
+                )
+            }
         }
     }
 }

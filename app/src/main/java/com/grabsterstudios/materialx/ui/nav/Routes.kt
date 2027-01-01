@@ -19,15 +19,21 @@ import androidx.compose.material.icons.automirrored.outlined.ListAlt
 import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation3.runtime.NavKey
 import kotlinx.serialization.Serializable
 
 /**
- * Everything that can sit in the navigation bar / rail. The user picks which ones and their order
- * in App Settings > Navigation bar ([DEFAULT_TABS] until then; Grok is available but off by default).
+ * Every page with a place in the navigation: each keeps its own pages behind it. The phone's bar
+ * shows the ones picked in App Settings > Navigation bar ([DEFAULT_TABS] until then), the sidebar
+ * of a wide screen the ones left on in App Settings > Sidebar (all of them until then).
+ * [inBar]: can also sit in the phone's bar.
  */
-enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector, val root: NavKey) {
+enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector, val root: NavKey, val inBar: Boolean = true) {
     Home("Home", Icons.Outlined.Home, Icons.Filled.Home, HomeKey),
     Search("Search", Icons.Outlined.Search, Icons.Filled.Search, SearchKey()),
     Notifications("Notifications", Icons.Outlined.Notifications, Icons.Filled.Notifications, NotificationsKey),
@@ -37,10 +43,14 @@ enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: Image
     Communities("Communities", Icons.Outlined.Groups, Icons.Filled.Groups, CommunitiesKey),
     Lists("Lists", Icons.AutoMirrored.Outlined.ListAlt, Icons.AutoMirrored.Filled.ListAlt, ListsKey),
     Profile("Profile", Icons.Outlined.Person, Icons.Filled.Person, SelfProfileKey),
+    Spaces("Spaces", Icons.Outlined.Mic, Icons.Filled.Mic, SpacesKey, inBar = false),
+    Premium("Premium", Icons.Outlined.WorkspacePremium, Icons.Filled.WorkspacePremium, WebKey("https://x.com/i/premium_sign_up", "Premium"), inBar = false),
     ;
 
     companion object {
         val DEFAULT_TABS = listOf(Home, Search, Notifications, Chat)
+        /** The sidebar's order, after whatever is in the phone's bar. */
+        val SIDEBAR_ORDER = listOf(Home, Search, Notifications, Chat, Profile, Bookmarks, Lists, Communities, Spaces, Grok, Premium)
         const val MIN_TABS = 2
         const val MAX_TABS = 5
     }
@@ -67,6 +77,7 @@ enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: Image
 @Serializable data object ReportKey : NavKey
 @Serializable data object LicensesKey : NavKey
 @Serializable data object NavBarSettingsKey : NavKey
+@Serializable data object SidebarSettingsKey : NavKey
 @Serializable data object FeedSettingsKey : NavKey
 @Serializable data object ComposerSettingsKey : NavKey
 @Serializable data object AccountsKey : NavKey

@@ -31,12 +31,12 @@ val LocalNotificationBadge = compositionLocalOf { 0 }
 
 /** A tab's icon (filled when selected), with the unread badge on Notifications. */
 @Composable
-internal fun TabIcon(t: Tab, selected: Boolean, badge: Boolean = true) {
+internal fun TabIcon(t: Tab, selected: Boolean, badge: Boolean = true, described: Boolean = true) {
     val count = if (t == Tab.Notifications && badge) LocalNotificationBadge.current else 0
     // A plain overlay, not BadgedBox: BadgedBox reads the badge text's baseline, and inside the
     // modal rail's lookahead animation that crashes Compose (NPE in getAlignmentLinesOwner).
     Box {
-        Icon(if (selected) t.selectedIcon else t.icon, t.label)
+        Icon(if (selected) t.selectedIcon else t.icon, if (described) t.label else null)
         if (count > 0) {
             androidx.compose.material3.Badge(
                 Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp)

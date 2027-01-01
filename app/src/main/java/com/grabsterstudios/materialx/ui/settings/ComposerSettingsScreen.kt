@@ -1,14 +1,13 @@
 package com.grabsterstudios.materialx.ui.settings
 
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Pin
@@ -16,7 +15,6 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -26,7 +24,6 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.grabsterstudios.materialx.LocalAppContainer
@@ -61,21 +58,13 @@ fun ComposerSettingsScreen(onBack: () -> Unit) {
         item {
             // How long a post waits before it goes out, with Edit and Send now while it waits.
             Surface(color = scheme.surfaceContainer, shape = cardShape(CardPosition.First, 28.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer, shape = MaterialShapes.Pill.toShape(), modifier = Modifier.size(48.dp)) {
-                            Box(contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Outlined.Undo, null) }
-                        }
-                        Column(Modifier.weight(1f).padding(start = 16.dp)) {
-                            Text("Undo send", style = MaterialTheme.typography.titleMediumEmphasized)
-                            Text(
-                                "Posts wait a moment before going out, so you can still edit them",
-                                style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+                Column {
+                    SettingsRowContent(
+                        "Undo send", "Posts wait a moment before going out, so you can still edit them",
+                        leading = { SettingsBadge(Icons.AutoMirrored.Outlined.Undo, scheme.primaryContainer, scheme.onPrimaryContainer, MaterialShapes.Pill.toShape()) },
+                    )
                     Row(
-                        Modifier.fillMaxWidth().padding(top = 12.dp),
+                        Modifier.fillMaxWidth().padding(start = Space.m, end = Space.m, bottom = Space.m),
                         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                     ) {
                         UNDO_CHOICES.forEachIndexed { i, s ->

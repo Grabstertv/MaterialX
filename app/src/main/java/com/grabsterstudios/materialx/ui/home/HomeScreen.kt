@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.home
 
+import com.grabsterstudios.materialx.designsystem.Space
 import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -29,6 +30,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ListAlt
+import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.PushPin
@@ -118,9 +120,10 @@ private sealed interface HomeTab {
  * Home: one header row (D66) with the account avatar (opens the drawer) and swipeable pill chips,
  * For you, Following, then the lists pinned on X, and a "+" to pin more. The row tucks away while
  * scrolling down and comes back on a small scroll up; the feeds swipe under it.
+ * [onShowTrends] brings back the hidden trending column on a wide screen; null when there's none to show.
  */
 @Composable
-fun HomeScreen() {
+fun HomeScreen(onShowTrends: (() -> Unit)? = null) {
     val container = LocalAppContainer.current
     val nav = LocalNavigator.current
     val viewer by container.viewer.collectAsStateWithLifecycle()
@@ -199,13 +202,25 @@ fun HomeScreen() {
                 },
                 navigationIcon = {
                     if (!wideShell) {
-                        IconButton(onClick = nav::openDrawer, modifier = Modifier.padding(start = 4.dp)) {
-                            viewer?.let { Avatar(it, 36.dp, clickable = false) }
+                        // In line with the avatars of the posts below.
+                        IconButton(onClick = nav::openDrawer, modifier = Modifier.padding(start = Space.xs)) {
+                            viewer?.let { Avatar(it, 32.dp, clickable = false) }
                                 ?: Icon(Icons.Filled.AccountCircle, "Account")
                         }
                     }
                 },
+                actions = {
+                    // Keeps its last action while it fades, so the chips take the room over smoothly.
+                    val show = remember { arrayOfNulls<() -> Unit>(1) }
+                    if (onShowTrends != null) show[0] = onShowTrends
+                    androidx.compose.animation.AnimatedVisibility(onShowTrends != null) {
+                        IconButton(onClick = { show[0]?.invoke() }, shapes = androidx.compose.material3.IconButtonDefaults.shapes()) {
+                            Icon(Icons.AutoMirrored.Outlined.TrendingUp, "Show trending")
+                        }
+                    }
+                },
                 scrollBehavior = scroll,
+                contentPadding = Space.bar,
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
                     scrolledContainerColor = MaterialTheme.colorScheme.surface,
@@ -233,7 +248,7 @@ fun HomeScreen() {
             val page = pager.currentPage.coerceIn(0, vms.lastIndex)
             NewPostsPill(
                 vms[page], lists[page],
-                Modifier.align(Alignment.TopCenter).padding(top = 12.dp),
+                Modifier.align(Alignment.TopCenter).padding(top = Space.s),
                 onShow = { scroll.state.heightOffset = 0f },
             )
         }
@@ -253,8 +268,8 @@ private fun FeedChips(tabs: List<HomeTab>, selected: Int, onSelect: (Int) -> Uni
     LazyRow(
         state = row,
         modifier = Modifier.fadingEdges(row),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(end = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
+        contentPadding = PaddingValues(end = Space.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         itemsIndexed(tabs, key = { _, t -> t.key }) { i, t ->
@@ -268,7 +283,7 @@ private fun FeedChips(tabs: List<HomeTab>, selected: Int, onSelect: (Int) -> Uni
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 interactionSource = interaction,
-                modifier = Modifier.size(48.dp).padding(4.dp),
+                modifier = Modifier.size(48.dp).padding(Space.xs),
             ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Add, "Pin a list") } }
         }
     }
@@ -319,7 +334,7 @@ private fun FeedChip(tab: HomeTab, selected: Boolean, onClick: () -> Unit, modif
                 .semantics { role = Role.Tab; this.selected = selected }
                 .combinedClickableShape(corner, interaction, onClick, onLongClick = list?.let { { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menu = true } }),
         ) {
-            Box(Modifier.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.padding(horizontal = Space.m), contentAlignment = Alignment.Center) {
                 Text(
                     tab.label,
                     style = if (selected) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,

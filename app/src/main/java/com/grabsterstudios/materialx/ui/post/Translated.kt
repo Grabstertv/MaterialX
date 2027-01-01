@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.post
 
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -108,9 +109,9 @@ fun TranslationBadge(post: Post, compact: Boolean = false, modifier: Modifier = 
             },
         ) {
             Row(
-                Modifier.height(28.dp).padding(horizontal = if (compact) 6.dp else 10.dp),
+                Modifier.height(28.dp).padding(horizontal = Space.s),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
                 Icon(Icons.Outlined.Translate, null, Modifier.size(16.dp))
                 if (!compact) AnimatedContent(

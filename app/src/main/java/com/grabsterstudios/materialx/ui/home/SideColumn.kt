@@ -1,20 +1,25 @@
 package com.grabsterstudios.materialx.ui.home
 
+import com.grabsterstudios.materialx.ui.common.PageMessage
+import com.grabsterstudios.materialx.ui.common.PageLoading
+import com.grabsterstudios.materialx.designsystem.Space
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,10 +43,11 @@ private const val MAX_PEOPLE = 5
 
 /**
  * Beside Home on the unfolded screen while no post is open there (D80): what's trending and who to
- * follow. Your ad and "Who to follow" switches apply, as in any feed.
+ * follow. Your ad and "Who to follow" switches apply, as in any feed. Hidden until asked for;
+ * [onHide] puts it away again (D93).
  */
 @Composable
-fun SideColumn() {
+fun SideColumn(onHide: () -> Unit) {
     val container = LocalAppContainer.current
     val vm = rememberTimeline("home-side", root = true) { cursor -> container.repo.sidebar(cursor) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -49,29 +55,30 @@ fun SideColumn() {
     LaunchedEffect(Unit) { if (android.os.SystemClock.elapsedRealtime() - loadedAt > STALE_MS) vm.refresh() }
     val trends = state.items.filterIsInstance<TimelineItem.Trend>().take(MAX_TRENDS)
     val people = state.items.filterIsInstance<TimelineItem.UserItem>().take(MAX_PEOPLE)
-    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(top = 8.dp, bottom = LocalBottomInset.current)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    // As tall as Home's top bar beside it, and always there, so the column can be put away at any time.
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(end = Space.flush), verticalAlignment = Alignment.CenterVertically) {
+        Title(if (trends.isEmpty() && people.isNotEmpty()) "Who to follow" else "Trending", Modifier.weight(1f))
+        IconButton(onClick = onHide, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Outlined.Close, "Hide trending") }
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomInset.current)) {
         if (state.initialLoading) item("loading") {
-            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().padding(48.dp), Alignment.Center) { LoadingIndicator() }
+            PageLoading()
         }
         else if (trends.isEmpty() && people.isEmpty()) item("empty") {
-            Row(Modifier.padding(horizontal = 24.dp, vertical = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(state.error ?: "Nothing trending right now.", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = vm::refresh, modifier = Modifier.heightIn(min = 48.dp)) { Text("Try again") }
-            }
+            PageMessage(state.error ?: "Nothing trending right now.", action = "Try again", onAction = vm::refresh)
         }
-        if (trends.isNotEmpty()) {
-            item("trends") { Title("Trending") }
-            items(trends, key = { it.key }) { TrendRow(it) }
-        }
+        items(trends, key = { it.key }) { TrendRow(it) }
         if (people.isNotEmpty()) {
-            item("people") { Spacer(Modifier.height(12.dp)); Title("Who to follow") }
+            if (trends.isNotEmpty()) item("people") { Title("Who to follow", Modifier.padding(top = Space.m)) }
             items(people, key = { it.key }) { UserRow(it.user) }
         }
+    }
     }
 }
 
 @Composable
-private fun Title(text: String) = Text(
+private fun Title(text: String, modifier: Modifier = Modifier) = Text(
     text, style = MaterialTheme.typography.titleLargeEmphasized,
-    modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp).semantics { heading() },
+    modifier = modifier.padding(horizontal = Space.text, vertical = Space.s).semantics { heading() },
 )

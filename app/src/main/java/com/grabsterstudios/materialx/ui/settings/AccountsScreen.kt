@@ -1,12 +1,9 @@
 package com.grabsterstudios.materialx.ui.settings
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -28,7 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
@@ -91,21 +87,19 @@ fun AccountsScreen(onAddAccount: () -> Unit, onBack: () -> Unit) {
 private fun AccountRow(a: StoredAccount, active: Boolean, busy: Boolean, position: CardPosition, onSignOut: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Surface(color = scheme.surfaceContainer, shape = cardShape(position, 28.dp), modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(shape = CircleShape, color = scheme.surfaceContainerHighest, modifier = Modifier.size(44.dp)) {
-                if (a.avatarUrl != null) AsyncImage(a.avatarUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                else Box(contentAlignment = Alignment.Center) { Text((a.name ?: a.handle ?: "?").take(1), style = MaterialTheme.typography.titleMedium) }
-            }
-            Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                Text(a.name ?: a.handle ?: a.id, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    (a.handle?.let { "@$it" } ?: "") + if (active) " · Using now" else "",
-                    style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (busy) LoadingIndicator(Modifier.size(48.dp))
-            else OutlinedButton(onClick = onSignOut, modifier = Modifier.heightIn(min = 48.dp)) { Text("Sign out") }
-        }
+        SettingsRowContent(
+            a.name ?: a.handle ?: a.id, (a.handle?.let { "@$it" } ?: "") + if (active) " · Using now" else "", titleLines = 1, subtitleLines = 1,
+            leading = {
+                Surface(shape = CircleShape, color = scheme.surfaceContainerHighest, modifier = Modifier.size(48.dp)) {
+                    if (a.avatarUrl != null) AsyncImage(a.avatarUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    else Box(contentAlignment = Alignment.Center) { Text((a.name ?: a.handle ?: "?").take(1), style = MaterialTheme.typography.titleMedium) }
+                }
+            },
+            trailing = {
+                if (busy) LoadingIndicator(Modifier.size(48.dp))
+                else OutlinedButton(onClick = onSignOut, modifier = Modifier.heightIn(min = 48.dp)) { Text("Sign out") }
+            },
+        )
     }
 }
 

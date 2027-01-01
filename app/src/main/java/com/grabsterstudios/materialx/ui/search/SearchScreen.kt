@@ -1,5 +1,8 @@
 package com.grabsterstudios.materialx.ui.search
 
+import com.grabsterstudios.materialx.ui.common.PageMessage
+import com.grabsterstudios.materialx.ui.common.PageLoading
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.outlined.Tune
@@ -10,7 +13,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,7 +29,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -36,13 +37,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.network.XRepository.SearchTab
 import com.grabsterstudios.materialx.ui.nav.LocalBottomInset
@@ -52,8 +50,6 @@ import com.grabsterstudios.materialx.ui.timeline.rememberTimeline
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.Button
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -120,7 +116,7 @@ fun SearchScreen(initialQuery: String?, isRoot: Boolean, edit: Boolean = false) 
             colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { search(text) }),
-            modifier = Modifier.focusRequester(requester).onFocusChanged { focused = it.isFocused }.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.focusRequester(requester).onFocusChanged { focused = it.isFocused }.fillMaxWidth().padding(horizontal = Space.page, vertical = Space.s),
         )
         // Focused with nothing typed and nothing searched before: Explore stays.
         val recents by recent.list.collectAsStateWithLifecycle()
@@ -175,13 +171,7 @@ private fun Explore() {
     }
     val list = tabs
     if (list == null) {
-        Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) {
-            if (!failed) LoadingIndicator()
-            else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Explore couldn't load.", textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = { attempt++ }, modifier = Modifier.padding(top = 12.dp)) { Text("Try again") }
-            }
-        }
+        if (failed) PageMessage("Explore couldn't load.", action = "Try again") { attempt++ } else PageLoading()
         return
     }
     val pager = rememberPagerState { list.size }

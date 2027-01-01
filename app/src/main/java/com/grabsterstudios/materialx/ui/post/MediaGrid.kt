@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.post
 
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -345,7 +345,7 @@ private fun MediaCell(
         when (m.type) {
             MediaType.Video -> {
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.Center).size(48.dp)) {
-                    Icon(Icons.Filled.PlayArrow, "Play", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.padding(10.dp))
+                    Icon(Icons.Filled.PlayArrow, "Play", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.padding(Space.s))
                 }
                 durationLabel(m.durationMs)?.let { Badge(it, Modifier.align(Alignment.BottomStart)) }
             }
@@ -371,7 +371,7 @@ private fun AltChip(alt: String, modifier: Modifier) {
     ) {
         Text(
             "ALT", color = Color.White, style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(8.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
+            modifier = Modifier.padding(8.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp)).padding(horizontal = Space.xs, vertical = Space.xxs),
         )
     }
     if (open) AltTextSheet(alt) { open = false }
@@ -381,7 +381,7 @@ private fun AltChip(alt: String, modifier: Modifier) {
 private fun Badge(text: String, modifier: Modifier) {
     Text(
         text, color = Color.White, style = MaterialTheme.typography.labelSmall,
-        modifier = modifier.padding(8.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
+        modifier = modifier.padding(8.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp)).padding(horizontal = Space.xs, vertical = Space.xxs),
     )
 }
 

@@ -5,6 +5,7 @@ import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -12,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import com.materialkolor.PaletteStyle
 import com.materialkolor.rememberDynamicColorScheme
@@ -103,6 +105,16 @@ fun MaterialXTheme(settings: ThemeSettings = ThemeSettings(), content: @Composab
             content = content,
         )
     }
+}
+
+/**
+ * What dims the page behind something in front of it (the composer, the open sidebar, sheets).
+ * Darker than Material's 32 %, which on dark pages left the two hardly apart.
+ */
+@Composable
+fun scrimColor(): Color {
+    val scheme = MaterialTheme.colorScheme
+    return scheme.scrim.copy(alpha = if (scheme.surface.luminance() < 0.5f) 0.65f else 0.5f)
 }
 
 private fun ColorScheme.amoled() = copy(

@@ -1,5 +1,7 @@
 package com.grabsterstudios.materialx.ui.filters
 
+import com.grabsterstudios.materialx.ui.common.pageCard
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
@@ -50,6 +52,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.grabsterstudios.materialx.designsystem.scrimColor
 import com.grabsterstudios.materialx.AppContainer
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.adblock.FilterRule
@@ -115,11 +118,11 @@ private fun CollapsedRow(rule: FilterRule, inSheet: Boolean, onShow: () -> Unit)
     Surface(
         color = if (inSheet) androidx.compose.ui.graphics.Color.Transparent else scheme.surfaceContainerLow,
         shape = MaterialTheme.shapes.extraLarge,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = if (inSheet) 0.dp else 12.dp, vertical = 4.dp),
+        modifier = if (inSheet) Modifier.fillMaxWidth().padding(vertical = Space.xs) else Modifier.pageCard(),
     ) {
-        Row(Modifier.heightIn(min = 56.dp).padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.heightIn(min = 56.dp).padding(start = Space.m, end = Space.s, top = Space.xs, bottom = Space.xs), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.VisibilityOff, null, tint = scheme.onSurfaceVariant)
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(Space.m))
             Text(
                 if (rule.kind == RuleKind.Pattern) "Hidden by your pattern" else "Hidden: ${rule.label()}",
                 style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
@@ -205,10 +208,10 @@ fun RuleEditorSheet(
     }
     fun close() { scope.launch { sheet.hide(); onDismiss() } }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+    ModalBottomSheet(scrimColor = scrimColor(), onDismissRequest = onDismiss, sheetState = sheet) {
         Column(
-            Modifier.verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 24.dp).padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.verticalScroll(rememberScrollState()).imePadding().padding(horizontal = Space.l).padding(bottom = Space.l),
+            verticalArrangement = Arrangement.spacedBy(Space.m),
         ) {
             Text(if (rule == null) "New filter" else "Edit filter", style = MaterialTheme.typography.headlineSmallEmphasized)
             if (suggestions.isNotEmpty()) {
@@ -267,7 +270,7 @@ fun RuleEditorSheet(
             Text("For how long", style = MaterialTheme.typography.titleSmall)
             ChoiceChipsRow(lasts, last, { last = it }, { it.label }, contentPadding = PaddingValues(0.dp))
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (rule != null) TextButton(onClick = { deleteRule(container, nav, rule); close() }, modifier = Modifier.heightIn(min = 48.dp)) {
+                if (rule != null) TextButton(onClick = { deleteRule(container, nav, rule); close() }, contentPadding = PaddingValues(0.dp), modifier = Modifier.heightIn(min = 48.dp)) {
                     Icon(Icons.Outlined.Delete, null)
                     Spacer(Modifier.width(8.dp))
                     Text("Delete")

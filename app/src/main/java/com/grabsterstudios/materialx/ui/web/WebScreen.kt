@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.web
 
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.core.net.toUri
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.key
@@ -240,7 +241,7 @@ private fun parseCssColor(raw: String?): Color? {
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun WebScreen(key: WebKey) {
+fun WebScreen(key: WebKey, first: Boolean = false) {
     val nav = LocalNavigator.current
     val uri = LocalUriHandler.current
     val container = LocalAppContainer.current
@@ -307,13 +308,14 @@ fun WebScreen(key: WebKey) {
             TopAppBar(
                 title = { Text(title, maxLines = 1) },
                 navigationIcon = {
-                    IconButton(onClick = { if (canGoBack) webView?.goBack() else nav.back() }) {
+                    if (!first || canGoBack) IconButton(onClick = { if (canGoBack) webView?.goBack() else nav.back() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = bg, titleContentColor = onBg, navigationIconContentColor = onBg,
                 ),
+                contentPadding = Space.bar,
             )
         }
         // Root pages stop above the floating toolbar so X's composer and buttons stay reachable. The
@@ -325,7 +327,7 @@ fun WebScreen(key: WebKey) {
                 .then(if (key.root && chat) Modifier.background(surface) else Modifier)
                 // The page shrinks above the keyboard rather than being panned under it (X's
                 // sheets otherwise slide their header off the top).
-                .padding(bottom = maxOf(imeBottom, if (fullHeightChat) (if (chromeHost.immersive) inset else 0.dp) else if (key.root) inset else 0.dp)),
+                .padding(bottom = maxOf(imeBottom, if (fullHeightChat) (if (chromeHost.immersive) inset else 0.dp) else if (key.root || first) inset else 0.dp)),
         ) {
             var renderKey by remember { mutableIntStateOf(0) }
             // Never a page signed in as another account than the app.

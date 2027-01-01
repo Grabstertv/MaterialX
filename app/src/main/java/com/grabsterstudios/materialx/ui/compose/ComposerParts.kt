@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.compose
 
+import com.grabsterstudios.materialx.designsystem.Space
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -212,8 +213,8 @@ internal fun MediaRow(media: SnapshotStateList<Attachment>, onAlt: (Int) -> Unit
                         onClick = { media.indexOfFirst { it.uri == a.uri }.takeIf { it >= 0 }?.let(onAlt) },
                         shape = RoundedCornerShape(10.dp),
                         color = if (a.alt.isBlank()) scheme.surfaceContainerHighest else scheme.primaryContainer,
-                        modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
-                    ) { Text("ALT", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) }
+                        modifier = Modifier.align(Alignment.BottomStart).padding(Space.xs),
+                    ) { Text("ALT", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = Space.s, vertical = Space.xs)) }
                 }
             }
         }
@@ -243,8 +244,8 @@ internal fun SuggestionStrip(token: Token?, results: Typeahead?, onPick: (String
     ) {
         val (shownUsers, shownTags) = last[0] ?: (emptyList<User>() to emptyList())
         LazyRow(
-            Modifier.fillMaxWidth().padding(vertical = 6.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp),
+            Modifier.fillMaxWidth().padding(vertical = Space.s),
+            contentPadding = PaddingValues(horizontal = Space.l),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(shownUsers, key = { "u" + it.id }) { u ->
@@ -253,9 +254,9 @@ internal fun SuggestionStrip(token: Token?, results: Typeahead?, onPick: (String
                     shape = CircleShape, color = scheme.secondaryContainer, contentColor = scheme.onSecondaryContainer,
                     modifier = Modifier.heightIn(min = 52.dp).animateItem(),
                 ) {
-                    Row(Modifier.padding(start = 6.dp, end = 18.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(start = Space.s, end = Space.m, top = Space.s, bottom = Space.s), verticalAlignment = Alignment.CenterVertically) {
                         Avatar(u, 40.dp, clickable = false)
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(Space.s))
                         Column(Modifier.widthIn(max = 180.dp)) {
                             Text(u.name, style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("@" + u.handle, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -269,7 +270,7 @@ internal fun SuggestionStrip(token: Token?, results: Typeahead?, onPick: (String
                     shape = CircleShape, color = scheme.secondaryContainer, contentColor = scheme.onSecondaryContainer,
                     modifier = Modifier.heightIn(min = 48.dp).animateItem(),
                 ) {
-                    Box(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.padding(horizontal = Space.m, vertical = Space.s), contentAlignment = Alignment.Center) {
                         Text(tag, style = MaterialTheme.typography.titleSmallEmphasized)
                     }
                 }

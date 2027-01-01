@@ -1,5 +1,8 @@
 package com.grabsterstudios.materialx.ui.search
 
+import com.grabsterstudios.materialx.designsystem.Space
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.grabsterstudios.materialx.ui.common.scrollTarget
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -58,10 +61,11 @@ internal fun SearchPanel(text: String, onPick: (String) -> Unit) {
             .onFailure { if (it is CancellationException) throw it; found = null }
     }
     val past = if (typed.isEmpty()) recent else recent.filter { it.contains(typed, ignoreCase = true) && !it.equals(typed, ignoreCase = true) }.take(3)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomInset.current)) {
+    val list = rememberLazyListState()
+    LazyColumn(Modifier.fillMaxSize().scrollTarget(list), list, contentPadding = PaddingValues(bottom = LocalBottomInset.current)) {
         if (typed.isEmpty() && recent.isNotEmpty()) item("recent") {
-            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Recent", style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.weight(1f).semantics { heading() })
+            Row(Modifier.fillMaxWidth().padding(start = Space.text, end = Space.flush), verticalAlignment = Alignment.CenterVertically) {
+                Text("Recent", style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f).semantics { heading() })
                 TextButton(onClick = container.recentSearches::clear, modifier = Modifier.heightIn(min = 48.dp)) { Text("Clear all") }
             }
         }
@@ -80,7 +84,7 @@ internal fun SearchPanel(text: String, onPick: (String) -> Unit) {
 @Composable
 private fun TextRow(icon: ImageVector, text: String, modifier: Modifier = Modifier, onRemove: (() -> Unit)? = null, onClick: () -> Unit) {
     Row(
-        modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Search", onClick = onClick).heightIn(min = 56.dp).padding(start = 24.dp, end = 12.dp),
+        modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Search", onClick = onClick).heightIn(min = 56.dp).padding(start = Space.text, end = Space.flush),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)

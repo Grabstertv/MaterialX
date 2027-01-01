@@ -265,7 +265,11 @@ data class BookmarkFolder(val id: String, val name: String, val thumbnailUrl: St
 sealed interface TimelineItem {
     val key: String
 
-    data class PostItem(override val key: String, val post: Post, val socialContext: String? = null) : TimelineItem
+    data class PostItem(
+        override val key: String, val post: Post, val socialContext: String? = null,
+        /** Among notifications (a mention or reply): new on X, like [Notification.xUnread]. */
+        val xUnread: Boolean = false,
+    ) : TimelineItem
 
     /** A reply chain shown together (home conversation module / thread). */
     data class Thread(override val key: String, val posts: List<Post>) : TimelineItem

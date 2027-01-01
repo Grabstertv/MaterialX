@@ -2,6 +2,33 @@
 
 User-facing changes only. Newest first.
 
+## 0.15.0 (2027-01-01)
+
+This version overhauls how MaterialX looks on large screens (including foldables and tablets), and more!
+
+### What's new on large screens
+- **Better sidebar.** Items have been reordered and divided into 2 sections. Nav and other tabs are now always accessible and reorderable, so you can personalize the sidebar to your own needs.
+- **Switch accounts from the sidebar.** Tap your picture for your accounts, or swipe it up or down to quickly switch between them.
+- **Scroll one-handed.** Drag on the empty space beside the timeline, between the columns or on the sidebar to scroll with ease.
+- **Settings side by side.** Two-column settings for faster adjustments and less navigation.
+- **Write in a floating window.** New posts, threads, replies and quotes open over the page instead of covering it. Tap outside the window to close it.
+- **Notifications are read when you see them.** Prefer to do it yourself? Turn off "Mark as read when seen" in Settings. The "Mark all as read" button can be hidden there too.
+
+### Little big UI changes
+- **New spacing on every screen.** Titles, posts, cards and buttons line up and have even gaps, on phones and tablets. Before, this was different from screen to screen. You're welcome, OCD havers.
+- **Wider posts on phones.** There is less empty space at the edges of the screen.
+- **Nothing stretches on tablets.** Settings, Spaces and the report page used to run across the whole screen.
+- **One look for similar pages.** All Settings pages share the same style, including Appearance and Zero Slop. Lists and Communities match each other too.
+- **Tidier buttons under posts.** Reply, repost and like get the most room, with even spacing all around. Under replies they line up with the text.
+- **Trending beside Home is hidden at first,** so your timeline gets the space. The arrow button at the top of Home shows it. If you had set this yourself in Settings → Feed, your choice stays.
+- **Drag the handle to the edge to close the right column.** It closes everything open there. Going back still goes one page at a time.
+- **Smaller touches.** The page behind a window, menu or open sidebar is darker, so what's in front stands out. Loading and error messages look the same on more screens.
+
+### What's fixed
+- The number on Notifications is now the number of notifications you haven't read. It could count ones you never see, or drop to zero too early.
+- New mentions and replies are marked "New" in Notifications, like everything else there.
+- On large screens, opening a reply keeps it in place while the posts above it load, instead of jumping.
+
 ## 0.14.0 (2026-12-31)
 
 ### What's new

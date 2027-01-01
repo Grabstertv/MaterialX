@@ -1,5 +1,10 @@
 package com.grabsterstudios.materialx.ui.post
 
+import com.grabsterstudios.materialx.ui.common.pageCard
+import com.grabsterstudios.materialx.ui.common.PageMessage
+import com.grabsterstudios.materialx.ui.common.PageLoading
+import com.grabsterstudios.materialx.designsystem.Space
+import com.grabsterstudios.materialx.ui.common.scrollTarget
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -10,7 +15,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,7 +35,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -112,9 +115,9 @@ import com.grabsterstudios.materialx.ui.nav.sharedRow
 
 private val AVATAR = 40.dp
 private val ROW_START = 16.dp
-private val ROW_TOP = 12.dp
+private val ROW_TOP = 16.dp
 /** Extra start padding per branch level of a reply thread. */
-private val DEPTH_INDENT = 20.dp
+private val DEPTH_INDENT = 16.dp
 
 /** How often an open post refreshes its numbers. */
 /** How often an open post asks for its numbers when X's live stream is down. */
@@ -263,7 +266,9 @@ fun PostDetailScreen(
         DetailPrefetch.start(container.appScope, repo, p.id)
         nav.open(PostKey(p.id))
     }
-    val openAncestor: (Post, List<Post>, Float) -> Unit = { p, _, _ ->
+    val openAncestor: (Post, List<Post>, Float) -> Unit = { p, path, rowTop ->
+        // The same going up the thread: what was above it stays above it, and it keeps its place.
+        ThreadSeeds.put(p.id, ThreadSeed(from = id, path = path.takeWhile { it.id != p.id }, below = emptyList(), rowTop = rowTop))
         PostCache.put(p)
         DetailPrefetch.start(container.appScope, repo, p.id)
         nav.open(PostKey(p.id))
@@ -321,8 +326,8 @@ fun PostDetailScreen(
     val placeholders = s.initialLoading && focalIndex < 0 && (seed != null || slowLoad)
     // Rows next to the post ride along with it as it grows out of its card or row (D69). Not when
     // the post is off screen: then the rows keep still and only fade.
-    val belowHero = if (heroShown) Modifier.followHero(id) else Modifier
-    val aboveHero = if (heroShown) Modifier.followHero(id, HeroEdge.Top) else Modifier
+    val belowHero = if (heroShown && heroVisible) Modifier.followHero(id) else Modifier
+    val aboveHero = if (heroShown && heroVisible) Modifier.followHero(id, HeroEdge.Top) else Modifier
     // Back from a page scrolled away from its post (D69 round 4, user's choice): only the post moves.
     // A copy of it comes in from the edge of the list it went out of and shrinks into its card or
     // reply row, like a normal back; the rest of the page keeps still and fades.
@@ -350,7 +355,7 @@ fun PostDetailScreen(
                 title = {
                     if ((heroVisible || focal == null) && depth >= 2) Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Reply", style = MaterialTheme.typography.titleLargeEmphasized)
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(Space.m))
                         DepthChip(depth, onDepth)
                     }
                     else if (heroVisible || focal == null) Text("Post", style = MaterialTheme.typography.titleLargeEmphasized)
@@ -361,6 +366,7 @@ fun PostDetailScreen(
                 },
                 navigationIcon = { IconButton(onClick = nav::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 scrollBehavior = scroll,
+                contentPadding = Space.bar,
             )
         },
         contentWindowInsets = WindowInsets(0),
@@ -380,27 +386,21 @@ fun PostDetailScreen(
         }
         LazyColumn(
             state = list,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize().scrollTarget(list)
                 .onGloballyPositioned { viewport.value = it.boundsInWindow() },
             // The last reply clears the button.
-            contentPadding = PaddingValues(bottom = LocalBottomInset.current + 8.dp + if (ownReply) 80.dp else 0.dp),
+            contentPadding = PaddingValues(bottom = LocalBottomInset.current + Space.s + if (ownReply) Space.xxl + Space.xl else 0.dp),
         ) {
             when {
-                s.initialLoading && focal == null -> item("loading") { Box(Modifier.fillMaxWidth().padding(48.dp), Alignment.Center) { LoadingIndicator() } }
-                focal == null && s.error != null -> item("error") {
-                    Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(s.error, style = MaterialTheme.typography.bodyLarge)
-                        Spacer(Modifier.height(12.dp))
-                        OutlinedButton(onClick = { vm.retry() }) { Text("Retry") }
-                    }
-                }
+                s.initialLoading && focal == null -> item("loading") { PageLoading() }
+                focal == null && s.error != null -> item("error") { PageMessage(s.error, action = "Retry") { vm.retry() } }
             }
             if (focal != null) {
                 if (hiddenCount > 0) {
                     item("earlier") {
                         FilledTonalButton(
                             onClick = { showEarlier = true },
-                            modifier = aboveHero.padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
+                            modifier = aboveHero.padding(start = Space.page, top = Space.xs, bottom = Space.xs),
                         ) {
                             Icon(Icons.Filled.UnfoldMore, null)
                             Spacer(Modifier.width(8.dp))
@@ -412,7 +412,7 @@ fun PostDetailScreen(
                     item("ancestors") {
                         // Joined to the post below like a feed thread group: small inner corners, 2dp apart.
                         Sheet(
-                            aboveHero.padding(top = 4.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            aboveHero.padding(top = Space.xs), color = MaterialTheme.colorScheme.surfaceContainerLow,
                             top = true, bottom = !heroVisible, bottomInner = heroVisible,
                         ) {
                             shownAncestors.forEachIndexed { i, p ->
@@ -432,8 +432,8 @@ fun PostDetailScreen(
                     }
                 }
                 if (settled) item("replies-header") {
-                    Column(belowHero.padding(top = if (heroVisible) 8.dp else 4.dp)) {
-                        Row(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(belowHero.padding(top = if (heroVisible) Space.m else 0.dp)) {
+                        Row(Modifier.padding(horizontal = Space.text, vertical = Space.s), verticalAlignment = Alignment.CenterVertically) {
                             Text("Replies", style = MaterialTheme.typography.titleLargeEmphasized)
                             if (focal.replyCount > 0) {
                                 Text(
@@ -445,7 +445,7 @@ fun PostDetailScreen(
                         ChoiceChipsRow(
                             ReplySort.entries, sort, { sort = it },
                             { when (it) { ReplySort.Relevant -> "Top"; ReplySort.Recent -> "Recent"; ReplySort.Likes -> "Most liked" } },
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                            contentPadding = PaddingValues(horizontal = Space.text, vertical = Space.xs),
                         )
                         // The author limited replies: say so, like x.com ("Who can reply?"). A change made
                         // from the menu here shows at once, in X's words.
@@ -460,11 +460,11 @@ fun PostDetailScreen(
                             Surface(
                                 shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                                modifier = Modifier.pageCard(),
                             ) {
-                                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Outlined.Lock, null, Modifier.size(20.dp))
-                                    Spacer(Modifier.width(12.dp))
+                                Row(Modifier.padding(Space.m), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Outlined.Lock, null, Modifier.size(24.dp))
+                                    Spacer(Modifier.width(Space.m))
                                     Column {
                                         Text("Who can reply?", style = MaterialTheme.typography.titleSmallEmphasized)
                                         Text(limit, style = MaterialTheme.typography.bodyMedium)
@@ -478,16 +478,16 @@ fun PostDetailScreen(
                     item("no-replies") {
                         Text(
                             if (focal.replyLimit != null) "No replies here yet." else "No replies yet.", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = belowHero.padding(horizontal = 24.dp, vertical = 16.dp),
+                            modifier = belowHero.padding(horizontal = Space.text, vertical = Space.m),
                         )
                     }
                 }
                 if (settled) itemsIndexed(replies, key = { _, r -> r.first }) { i, (_, posts) ->
                     Sheet(
-                        belowHero.padding(top = if (i == 0) 8.dp else 0.dp).animateItem(),
+                        belowHero.padding(top = if (i == 0) Space.xs else 0.dp).animateItem(),
                         top = i == 0, bottom = i == replies.lastIndex && !placeholders,
                     ) {
-                        if (i > 0) HorizontalDivider(Modifier.padding(start = ROW_START + AVATAR + 12.dp, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                        if (i > 0) HorizontalDivider(Modifier.padding(start = ROW_START + AVATAR + Space.s, end = Space.m), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                         // Who answers whom: connectors for straight chains, indents + "Replying to" where it branches.
                         val placed = remember(posts, focal.id) { placeReplies(posts, focal) }
                         posts.forEachIndexed { j, p ->
@@ -505,11 +505,11 @@ fun PostDetailScreen(
                     Surface(
                         onClick = { nav.open(com.grabsterstudios.materialx.ui.nav.HiddenRepliesKey(focal.id)) },
                         shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = belowHero.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = belowHero.pageCard(),
                     ) {
-                        Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp).heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.padding(Space.m), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.VisibilityOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("Hidden replies", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 14.dp).weight(1f))
+                            Text("Hidden replies", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = Space.m).weight(1f))
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -518,15 +518,15 @@ fun PostDetailScreen(
                 else if (placeholders) {
                     items(PLACEHOLDER_ROWS, key = { "placeholder-$it" }) { i ->
                         Sheet(
-                            belowHero.padding(top = if (i == 0 && replies.isEmpty()) 8.dp else 0.dp).animateItem(),
+                            belowHero.padding(top = if (i == 0 && replies.isEmpty()) Space.xs else 0.dp).animateItem(),
                             top = i == 0 && replies.isEmpty(), bottom = i == PLACEHOLDER_ROWS - 1,
                         ) { PlaceholderRow(divider = i > 0 || replies.isNotEmpty()) }
                     }
                 }
                 else if (s.initialLoading) Unit
-                else if (s.appending) item("append") { Box(belowHero.fillMaxWidth().padding(24.dp), Alignment.Center) { LoadingIndicator() } }
+                else if (s.appending) item("append") { PageLoading(belowHero) }
                 else if (s.error != null) item("append-error") {
-                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = Space.text, vertical = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.m), verticalAlignment = Alignment.CenterVertically) {
                         Text(if (focalIndex < 0 && s.unreachable) "Replies need a connection." else if (focalIndex < 0) "Replies couldn't load. ${s.error}" else s.error, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         OutlinedButton(onClick = { vm.retry() }) { Text("Retry") }
                     }
@@ -557,13 +557,13 @@ private fun Sheet(
             topStart = if (top) r else 0.dp, topEnd = if (top) r else 0.dp,
             bottomStart = b, bottomEnd = b,
         ),
-        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = Space.page),
     ) { Column { content() } }
 }
 
 /**
  * One post inside the sheet: avatar column on the left with optional connector lines above and
- * below it, then name, text, media and compact actions. Tapping opens it (morphing on compact).
+ * below it, then name, text and media, and compact actions lined up with the text (D102). Tapping opens it (morphing on compact).
  */
 @Composable
 private fun ReplyRow(
@@ -580,7 +580,7 @@ private fun ReplyRow(
     val indent = DEPTH_INDENT * depth
     // One colour per level, so a branch can be followed down the page.
     val rails = listOf(scheme.primary, scheme.tertiary, scheme.secondary)
-    Row(
+    Column(
         Modifier.fillMaxWidth()
             .onGloballyPositioned { rowTop[0] = it.boundsInWindow().top }
             // Grows into its page (D69), or, on the path above an opened reply, just moves between the pages.
@@ -591,8 +591,8 @@ private fun ReplyRow(
             .drawBehind {
                 val x = (ROW_START + indent + AVATAR / 2).toPx()
                 val w = 2.dp.toPx()
-                if (lineTop) drawLine(line, Offset(x, 0f), Offset(x, (ROW_TOP - 4.dp).toPx()), w)
-                if (lineBottom) drawLine(line, Offset(x, (ROW_TOP + AVATAR + 4.dp).toPx()), Offset(x, size.height), w)
+                if (lineTop) drawLine(line, Offset(x, 0f), Offset(x, (ROW_TOP - Space.xs).toPx()), w)
+                if (lineBottom) drawLine(line, Offset(x, (ROW_TOP + AVATAR + Space.xs).toPx()), Offset(x, size.height), w)
                 for (level in 1..depth) {
                     val rx = (ROW_START + DEPTH_INDENT * (level - 1) + 4.dp).toPx()
                     drawLine(
@@ -601,12 +601,13 @@ private fun ReplyRow(
                     )
                 }
             }
-            .padding(start = ROW_START + indent, end = 4.dp, top = ROW_TOP, bottom = 8.dp),
+            .padding(top = ROW_TOP, bottom = Space.xs),
     ) {
+        Row(Modifier.padding(start = ROW_START + indent)) {
         Avatar(post.author, AVATAR, Modifier.sharedPart(post.id, "avatar"))
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(Space.s))
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).sharedPart(post.id, "name", PartFit.Move)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -618,8 +619,8 @@ private fun ReplyRow(
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer,
-                                modifier = Modifier.padding(start = 6.dp),
-                            ) { Text("Author", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) }
+                                modifier = Modifier.padding(start = Space.xs),
+                            ) { Text("Author", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = Space.s, vertical = Space.xxs)) }
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -628,7 +629,7 @@ private fun ReplyRow(
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                         )
-                        SlopLabel(post, Modifier.padding(start = 6.dp))
+                        SlopLabel(post, Modifier.padding(start = Space.s))
                     }
                 }
                 PostMenu(post)
@@ -636,13 +637,18 @@ private fun ReplyRow(
             placement?.replyingTo?.let { handle ->
                 Text(
                     "Replying to @$handle", style = MaterialTheme.typography.labelLarge, color = scheme.primary,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = Space.xs, end = Space.m),
                 )
             }
-            PostBody(post, Modifier.padding(end = 12.dp), showReplyingTo = false, collapsible = true, side = TextSide.Row)
-            StatsLine(post, Modifier.padding(top = 8.dp, end = 12.dp))
-            ActionRow(post, Modifier.padding(top = 6.dp, end = 8.dp))
+            PostBody(post, Modifier.padding(end = Space.m), showReplyingTo = false, collapsible = true, side = TextSide.Row)
+            StatsLine(post, Modifier.padding(top = Space.s, end = Space.m))
         }
+        }
+        // From the text's edge to the media's (D102); a row too narrow for its numbers goes 8dp from the sides.
+        ActionRow(
+            post, Modifier.padding(start = Space.s + indent, end = Space.s, top = Space.s),
+            lead = ROW_START + AVATAR, trail = Space.m - Space.s,
+        )
     }
 }
 
@@ -660,7 +666,7 @@ private fun HeroPost(post: Post, connected: Boolean) {
     Surface(
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (connected) 2.dp else 4.dp)
+        modifier = Modifier.fillMaxWidth().padding(start = Space.page, end = Space.page, top = if (connected) Space.xxs else Space.xs)
             .sharedPost(post.id, shape, TextSide.Page)
             .then(
                 if (!connected) Modifier else Modifier.drawWithContent {
@@ -674,25 +680,20 @@ private fun HeroPost(post: Post, connected: Boolean) {
     ) {
         // The card is a high surface itself: the usual resting tone was too close to it.
         CompositionLocalProvider(LocalActionColors provides MaterialTheme.colorScheme.actionColors(rest = MaterialTheme.colorScheme.surfaceBright)) {
-        Column(Modifier.sharedPostContent(post.id).padding(top = 18.dp, bottom = 12.dp)) {
-            PostHeader(post, Modifier.padding(start = 18.dp, end = 4.dp), avatar = 52.dp)
-            PostBody(post, Modifier.padding(horizontal = 18.dp), large = true)
-            FlowRow(
-                Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    buildAnnotatedString {
-                        withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append(fullTime(post.createdAt)) }
-                        if (post.isEdited) append(" · Edited")
-                    },
-                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                StatsLine(post, large = true, own = own, onOpen = { sheet = it })
-            }
-            ActionRow(post, Modifier.padding(start = 12.dp, end = 12.dp, top = 14.dp), large = true)
+        Column(Modifier.sharedPostContent(post.id).padding(top = Space.m, bottom = Space.s)) {
+            PostHeader(post, Modifier.padding(start = Space.m, end = Space.xs), avatar = 52.dp)
+            PostBody(post, Modifier.padding(horizontal = Space.m), large = true)
+            Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append(fullTime(post.createdAt)) }
+                    if (post.isEdited) append(" · Edited")
+                },
+                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = Space.m, end = Space.m, top = Space.m),
+            )
+            // The numbers have 8dp of touch area on each side, so what you see still starts at 16dp.
+            StatsLine(post, Modifier.padding(horizontal = Space.s), large = true, own = own, onOpen = { sheet = it })
+            ActionRow(post, Modifier.padding(start = Space.s, end = Space.s, top = Space.s), large = true)
         }
         }
     }
@@ -704,8 +705,8 @@ private const val ROOM_BEFORE_LAYOUT = 4000
 private const val ANCHOR_HOLD_MS = 1500L
 /** Inner corners where the thread above joins the open post (a feed thread group's INNER). */
 private val JOINED_CORNER = 6.dp
-/** Where the connector meets the hero's avatar (52dp at 18dp/18dp; its edge at the rail's x). */
-private val HERO_LINE_END = 19.dp
+/** Where the connector meets the hero's avatar (52dp at 16dp/16dp; its edge at the rail's x). */
+private val HERO_LINE_END = 17.dp
 /** Rows shown while a thread loads. */
 private const val PLACEHOLDER_ROWS = 3
 /** A page opened from a list shows them only if the thread takes longer than this. */
@@ -722,11 +723,11 @@ private fun PlaceholderRow(divider: Boolean) {
     )
     val tone = MaterialTheme.colorScheme.surfaceContainerHighest
     Column(Modifier.graphicsLayer { this.alpha = alpha }) {
-        if (divider) HorizontalDivider(Modifier.padding(start = ROW_START + AVATAR + 12.dp, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-        Row(Modifier.fillMaxWidth().padding(start = ROW_START, end = 16.dp, top = ROW_TOP, bottom = 16.dp)) {
+        if (divider) HorizontalDivider(Modifier.padding(start = ROW_START + AVATAR + Space.s, end = Space.m), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        Row(Modifier.fillMaxWidth().padding(start = ROW_START, end = Space.m, top = ROW_TOP, bottom = Space.m)) {
             Box(Modifier.size(AVATAR).background(tone, androidx.compose.foundation.shape.CircleShape))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(Modifier.width(Space.s))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s)) {
                 Box(Modifier.fillMaxWidth(0.4f).height(14.dp).background(tone, RoundedCornerShape(50)))
                 Box(Modifier.fillMaxWidth().height(12.dp).background(tone, RoundedCornerShape(50)))
                 Box(Modifier.fillMaxWidth(0.7f).height(12.dp).background(tone, RoundedCornerShape(50)))
@@ -744,12 +745,12 @@ private fun DepthChip(depth: Int, onClick: () -> Unit) {
     androidx.compose.material3.FilledTonalButton(
         onClick = onClick,
         shapes = androidx.compose.material3.ButtonDefaults.shapes(),
-        contentPadding = PaddingValues(start = 12.dp, end = 16.dp),
+        contentPadding = PaddingValues(horizontal = Space.m),
         modifier = Modifier.heightIn(min = 48.dp).padding(vertical = 4.dp).animateContentSize()
             .semantics { contentDescription = "$depth deep. Back to the first post" },
     ) {
         Icon(Icons.Filled.VerticalAlignTop, null, Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(Space.xs))
         Text("$depth deep", style = MaterialTheme.typography.labelLarge)
     }
 }

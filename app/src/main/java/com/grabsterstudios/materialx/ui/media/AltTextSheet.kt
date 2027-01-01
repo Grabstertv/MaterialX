@@ -1,6 +1,9 @@
 package com.grabsterstudios.materialx.ui.media
 
+import androidx.compose.foundation.layout.height
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.compose.foundation.layout.Column
+import com.grabsterstudios.materialx.designsystem.scrimColor
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,10 +31,10 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun AltTextSheet(alt: String, onDismiss: () -> Unit) {
     @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
-            Text("Image description", style = MaterialTheme.typography.titleLargeEmphasized)
-            Spacer(Modifier.padding(top = 12.dp))
+    ModalBottomSheet(scrimColor = scrimColor(), onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Space.l).padding(bottom = Space.l)) {
+            Text("Image description", style = MaterialTheme.typography.headlineSmallEmphasized)
+            Spacer(Modifier.height(Space.m))
             Column(Modifier.weight(1f, fill = false).heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
                 Text(alt, style = MaterialTheme.typography.bodyLarge)
             }

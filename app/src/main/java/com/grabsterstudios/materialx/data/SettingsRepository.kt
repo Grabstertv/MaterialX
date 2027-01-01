@@ -27,6 +27,9 @@ import kotlinx.serialization.Serializable
 
 private val Context.dataStore by preferencesDataStore("settings")
 
+/** A page of the sidebar. [on]: it shows. [pinned]: always in view, above the ones that scroll. */
+data class SidebarItem(val tab: Tab, val on: Boolean = true, val pinned: Boolean = false)
+
 /** App preferences (theme, ad block, navigation bar). Account data lives in [AccountStore]. */
 class SettingsRepository(private val context: Context) {
     private object K {
@@ -41,10 +44,12 @@ class SettingsRepository(private val context: Context) {
         val textScale = floatPreferencesKey("theme_text_scale")
         val filters = stringPreferencesKey("filters_json")
         val tabs = stringPreferencesKey("nav_items")
+        val sidebar = stringPreferencesKey("sidebar_items")
         val cleanLinks = booleanPreferencesKey("privacy_clean_links")
         val blockTrackers = booleanPreferencesKey("privacy_block_trackers")
         val push = booleanPreferencesKey("notifications_push")
         val split = floatPreferencesKey("layout_split")
+        val sidebarExpanded = booleanPreferencesKey("layout_sidebar_expanded")
         val zeroSlop = stringPreferencesKey("zeroslop_json")
         val seenNotifications = stringSetPreferencesKey("notifications_seen")
         val shortenLong = booleanPreferencesKey("feed_shorten_long")
@@ -54,6 +59,9 @@ class SettingsRepository(private val context: Context) {
         val draftsNotice = booleanPreferencesKey("composer_drafts_notice_shown")
         val localUnread = stringSetPreferencesKey("notifications_local_unread")
         val unreadHint = booleanPreferencesKey("notifications_unread_hint")
+        val readNotifications = stringSetPreferencesKey("notifications_read")
+        val notificationsAutoRead = booleanPreferencesKey("notifications_auto_read")
+        val notificationsMarkAll = booleanPreferencesKey("notifications_mark_all")
         val embedHost = stringPreferencesKey("share_embed_host")
         val translateAuto = booleanPreferencesKey("translate_auto")
         val translator = stringPreferencesKey("translate_engine")
@@ -82,6 +90,17 @@ class SettingsRepository(private val context: Context) {
 
     /** Navigation bar destinations in order (see [Tab.DEFAULT_TABS]). */
     val tabs: Flow<List<Tab>> = context.dataStore.data.map { p -> parseTabs(p[K.tabs]) }
+
+    /** Every page of the sidebar in order, pinned ones first, the ones switched off included. */
+    val sidebar: Flow<List<SidebarItem>> = context.dataStore.data.map { p -> parseSidebar(p[K.sidebar], parseTabs(p[K.tabs])) }
+
+    /** Null: back to the standard order, which starts with the navigation bar's own. */
+    suspend fun setSidebar(items: List<SidebarItem>?) {
+        context.dataStore.edit { p ->
+            if (items == null) p.remove(K.sidebar)
+            else p[K.sidebar] = sidebarText(items)
+        }
+    }
 
     val privacy: Flow<PrivacySettings> = context.dataStore.data.map { p ->
         PrivacySettings(cleanLinks = p[K.cleanLinks] ?: true, blockTrackers = p[K.blockTrackers] ?: true)
@@ -112,6 +131,11 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setSplitFraction(f: Float) { context.dataStore.edit { it[K.split] = f } }
 
+    /** Very wide screens: the sidebar stays open beside the pages. */
+    val sidebarExpanded: Flow<Boolean> = context.dataStore.data.map { it[K.sidebarExpanded] ?: false }
+
+    suspend fun setSidebarExpanded(on: Boolean) { context.dataStore.edit { it[K.sidebarExpanded] = on } }
+
     /** System notifications for new X notifications (checked in the background). On by default. */
     val pushNotifications: Flow<Boolean> = context.dataStore.data.map { it[K.push] ?: true }
 
@@ -128,6 +152,25 @@ class SettingsRepository(private val context: Context) {
      * that (X entry ids, no "|") are dropped. Capped so it can't grow without end.
      */
     val localUnread: Flow<Set<String>> = context.dataStore.data.map { p -> (p[K.localUnread] ?: emptySet()).filterTo(HashSet()) { '|' in it } }
+
+    /** Notifications read here one by one that X still counts as new (`readKey`s; see NotificationReads). */
+    val readNotifications: Flow<Set<String>> = context.dataStore.data.map { it[K.readNotifications] ?: emptySet() }
+
+    /** Adds [keys]; past a few hundred only those still in the list ([keep]) stay. */
+    suspend fun addReadNotifications(keys: Set<String>, keep: Set<String>) {
+        context.dataStore.edit { p ->
+            val now = p[K.readNotifications] ?: emptySet()
+            p[K.readNotifications] = (if (now.size > 300) now intersect keep else now) + keys
+        }
+    }
+
+    /** A notification counts as read once it was on screen. On by default. */
+    val notificationsAutoRead: Flow<Boolean> = context.dataStore.data.map { it[K.notificationsAutoRead] ?: true }
+    suspend fun setNotificationsAutoRead(on: Boolean) { context.dataStore.edit { it[K.notificationsAutoRead] = on } }
+
+    /** The "Mark all as read" button on the Notifications page. On by default. */
+    val notificationsMarkAll: Flow<Boolean> = context.dataStore.data.map { it[K.notificationsMarkAll] ?: true }
+    suspend fun setNotificationsMarkAll(on: Boolean) { context.dataStore.edit { it[K.notificationsMarkAll] = on } }
 
     suspend fun clearLocalUnread() { context.dataStore.edit { it.remove(K.localUnread) } }
 
@@ -192,8 +235,8 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
-    /** Trends and who to follow beside Home on a wide screen. On by default. */
-    val sideColumn: Flow<Boolean> = context.dataStore.data.map { it[K.sideColumn] ?: true }
+    /** Trends and who to follow beside Home on a wide screen. Hidden by default (D93). */
+    val sideColumn: Flow<Boolean> = context.dataStore.data.map { sideColumnShown(it[K.sideColumn]) }
     suspend fun setSideColumn(on: Boolean) { context.dataStore.edit { it[K.sideColumn] = on } }
 
     /** How sharp photos load in lists: by connection, always sharp, or always small. */
@@ -247,7 +290,7 @@ class SettingsRepository(private val context: Context) {
      */
     suspend fun resetNotificationState() {
         context.dataStore.edit { p ->
-            p.remove(K.seenNotifications); p.remove(K.localUnread)
+            p.remove(K.seenNotifications); p.remove(K.localUnread); p.remove(K.readNotifications)
             p[K.notificationsWatermark] = System.currentTimeMillis()
         }
     }
@@ -291,9 +334,29 @@ class SettingsRepository(private val context: Context) {
     companion object {
         /** Unknown names are dropped; too few left (or nothing stored) falls back to the defaults. */
         fun parseTabs(raw: String?): List<Tab> {
-            val parsed = raw.orEmpty().split(',').mapNotNull { n -> Tab.entries.firstOrNull { it.name == n.trim() } }.distinct()
+            val parsed = raw.orEmpty().split(',').mapNotNull { n -> Tab.entries.firstOrNull { it.inBar && it.name == n.trim() } }.distinct()
             return if (parsed.size < Tab.MIN_TABS) Tab.DEFAULT_TABS else parsed.take(Tab.MAX_TABS)
         }
+
+        /**
+         * The saved order ("-" before a page: switched off; "|": the pinned ones end here). Pages it
+         * doesn't know, from a later version, go to the end, switched on. Nothing saved: [bar] pinned,
+         * then the standard order.
+         */
+        fun parseSidebar(raw: String?, bar: List<Tab>): List<SidebarItem> {
+            fun read(part: String, pinned: Boolean) = part.split(',').mapNotNull { n ->
+                val name = n.trim()
+                Tab.entries.firstOrNull { it.name == name.removePrefix("-") }?.let { SidebarItem(it, on = !name.startsWith("-"), pinned) }
+            }
+            val text = raw.orEmpty()
+            val saved = (read(text.substringBefore('|', ""), true) + read(text.substringAfter('|'), false)).distinctBy { it.tab }
+            val order = if (saved.count { it.on } < Tab.MIN_TABS) bar.map { SidebarItem(it, pinned = true) } else saved
+            return order + Tab.SIDEBAR_ORDER.filter { t -> order.none { it.tab == t } }.map { SidebarItem(it) }
+        }
+
+        /** What [parseSidebar] reads. */
+        fun sidebarText(items: List<SidebarItem>): String =
+            items.partition { it.pinned }.toList().joinToString("|") { part -> part.joinToString(",") { (if (it.on) "" else "-") + it.tab.name } }
     }
 
     private fun Preferences.toTheme(): ThemeSettings {
@@ -334,3 +397,6 @@ data class ZeroSlopSettings(
     val action: SlopAction = SlopAction.Blur,
     val threshold: Int = 85,
 )
+
+/** Trending beside Home on a wide screen: hidden unless you asked for it (D93). [saved]: the switch, if ever touched. */
+internal fun sideColumnShown(saved: Boolean?): Boolean = saved ?: false

@@ -1,5 +1,7 @@
 package com.grabsterstudios.materialx.ui.lists
 
+import androidx.compose.foundation.layout.PaddingValues
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.grabsterstudios.materialx.designsystem.scrimColor
 import com.grabsterstudios.materialx.LocalAppContainer
 import com.grabsterstudios.materialx.model.XList
 import com.grabsterstudios.materialx.network.createList
@@ -92,10 +95,10 @@ fun ListEditorSheet(existing: XList?, onDismiss: () -> Unit, addUserId: String? 
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+    ModalBottomSheet(scrimColor = scrimColor(), onDismissRequest = onDismiss, sheetState = sheet) {
         Column(
-            Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 24.dp).padding(bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = Space.l).padding(bottom = Space.l),
+            verticalArrangement = Arrangement.spacedBy(Space.m),
         ) {
             Text(if (existing == null) "New list" else "Edit list", style = MaterialTheme.typography.headlineSmallEmphasized)
             OutlinedTextField(
@@ -114,9 +117,9 @@ fun ListEditorSheet(existing: XList?, onDismiss: () -> Unit, addUserId: String? 
                 color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.large,
                 modifier = Modifier.fillMaxWidth().toggleable(private, role = Role.Switch) { private = it },
             ) {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(Space.m), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Lock, null)
-                    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                    Column(Modifier.weight(1f).padding(horizontal = Space.m)) {
                         Text("Private", style = MaterialTheme.typography.titleMedium)
                         Text("Only you can see this list.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -128,7 +131,7 @@ fun ListEditorSheet(existing: XList?, onDismiss: () -> Unit, addUserId: String? 
                     TextButton(
                         onClick = { confirmDelete = true },
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        contentPadding = PaddingValues(0.dp), modifier = Modifier.heightIn(min = 48.dp),
                     ) { Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp)); Spacer(Modifier.size(8.dp)); Text("Delete") }
                 }
                 Spacer(Modifier.weight(1f))

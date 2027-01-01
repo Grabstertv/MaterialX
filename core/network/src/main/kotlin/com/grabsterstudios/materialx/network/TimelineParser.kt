@@ -81,9 +81,14 @@ object TimelineParser {
         }
         unreadAbove?.let { mark ->
             for (i in items.indices) {
-                val n = items[i] as? TimelineItem.Notification ?: continue
-                val idx = sortIndex[n.key]?.toBigIntegerOrNull() ?: continue
-                if (idx > mark) items[i] = n.copy(xUnread = true)
+                val item = items[i]
+                val idx = sortIndex[item.key]?.toBigIntegerOrNull() ?: continue
+                if (idx <= mark) continue
+                items[i] = when (item) {
+                    is TimelineItem.Notification -> item.copy(xUnread = true)
+                    is TimelineItem.PostItem -> item.copy(xUnread = true)
+                    else -> item
+                }
             }
         }
         return TimelinePage(items, top, bottom, startsOver = startsOver)

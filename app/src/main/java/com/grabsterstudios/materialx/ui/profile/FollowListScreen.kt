@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.profile
 
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -64,6 +65,7 @@ fun FollowListScreen(userId: String, handle: String, initial: FollowKind) {
                 navigationIcon = {
                     IconButton(onClick = nav::back, shapes = IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },
+                contentPadding = Space.bar,
             )
         },
         contentWindowInsets = WindowInsets(0),
@@ -96,7 +98,7 @@ fun FollowListScreen(userId: String, handle: String, initial: FollowKind) {
                             OutlinedButton(
                                 onClick = { uri.openUri(REGISTRY_URL + "?audit=" + handles.take(200).joinToString(",")) },
                                 enabled = handles.isNotEmpty(),
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 48.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = Space.page, vertical = Space.s).heightIn(min = 48.dp),
                             ) { Text("Audit this list in Zero Slop") }
                         }
                     },

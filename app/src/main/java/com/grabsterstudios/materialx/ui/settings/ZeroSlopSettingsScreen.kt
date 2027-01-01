@@ -1,37 +1,27 @@
 package com.grabsterstudios.materialx.ui.settings
 
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.FormatUnderlined
+import androidx.compose.material.icons.outlined.PersonSearch
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.foundation.shape.CircleShape
+import com.grabsterstudios.materialx.ui.post.CardPosition
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.grabsterstudios.materialx.designsystem.ValueSlider
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFlexibleTopAppBar
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -41,8 +31,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import com.grabsterstudios.materialx.LocalAppContainer
@@ -67,96 +55,87 @@ fun ZeroSlopSettingsScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     fun update(f: (ZeroSlopSettings) -> ZeroSlopSettings) { scope.launch { container.settings.updateZeroSlop(f) } }
     var explain by rememberSaveable { mutableStateOf(false) }
-    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scheme = MaterialTheme.colorScheme
 
-    Scaffold(
-        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text("Zero Slop") },
-                subtitle = { Text("Community labels for AI slop") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                scrollBehavior = scroll,
+    SettingsPage("Zero Slop", "Community labels for AI slop", onBack) {
+        item("on") {
+            SwitchRow(
+                Icons.Outlined.SmartToy, "Zero Slop", "Labels and votes from the Zero Slop community",
+                scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Single, checked = cfg.enabled,
+            ) { on -> if (on) explain = true else update { it.copy(enabled = false) } }
+        }
+        item("how") {
+            SettingsNote(
+                "Posts and accounts the community flagged get a coloured label. " +
+                    "Tap one to see why, vote on it, or say whether a post is slop yourself.",
             )
-        },
-    ) { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            SlopGroup(null) {
-                SlopToggle(
-                    "Zero Slop", "Labels and votes from the Zero Slop community", cfg.enabled,
-                ) { on -> if (on) explain = true else update { it.copy(enabled = false) } }
-                Text(
-                    "How it works: posts and accounts the community flagged get a coloured label. " +
-                        "Tap one to see why, vote on it, or say whether a post is slop yourself.",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
-                )
+        }
+        if (cfg.enabled) {
+            item { GroupLabel("Labels") }
+            item {
+                SwitchRow(
+                    Icons.Outlined.Image, "Image labels", "Photos and videos the community scored as likely AI",
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.First, checked = cfg.imageLabels,
+                ) { v -> update { it.copy(imageLabels = v) } }
             }
-            if (cfg.enabled) {
-                SlopGroup("Labels") {
-                    SlopToggle("Image labels", "Photos and videos the community scored as likely AI", cfg.imageLabels) { v -> update { it.copy(imageLabels = v) } }
-                    SlopToggle("Profile alerts", "A notice on profiles of flagged accounts", cfg.profileAlerts) { v -> update { it.copy(profileAlerts = v) } }
-                }
-                SlopGroup("When slop is found") {
-                    Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ConnectedChoiceGroup(
-                            SlopAction.entries, cfg.action, { a -> update { it.copy(action = a) } },
-                            { when (it) { SlopAction.Label -> "Label only"; SlopAction.Blur -> "Blur"; SlopAction.Hide -> "Hide" } },
+            item {
+                SwitchRow(
+                    Icons.Outlined.PersonSearch, "Profile alerts", "A notice on profiles of flagged accounts",
+                    scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Last, checked = cfg.profileAlerts,
+                ) { v -> update { it.copy(profileAlerts = v) } }
+            }
+            item { GroupLabel("When slop is found") }
+            item("action") {
+                SettingsCard(CardPosition.Single) {
+                    ConnectedChoiceGroup(
+                        SlopAction.entries, cfg.action, { a -> update { it.copy(action = a) } },
+                        { when (it) { SlopAction.Label -> "Label only"; SlopAction.Blur -> "Blur"; SlopAction.Hide -> "Hide" } },
+                    )
+                    Text(
+                        when (cfg.action) {
+                            SlopAction.Label -> "Flagged posts get a label and stay fully visible."
+                            SlopAction.Blur -> "Flagged posts are blurred. Tap to show one."
+                            SlopAction.Hide -> "Flagged posts fold into a one-line note you can open."
+                        },
+                        style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
+                    )
+                    if (cfg.action != SlopAction.Label) {
+                        var t by remember(cfg.threshold) { mutableFloatStateOf(cfg.threshold.toFloat()) }
+                        Text("For posts scoring at least ${t.toInt()}% AI", style = MaterialTheme.typography.titleSmall)
+                        ValueSlider(
+                            value = t, onValueChange = { t = it }, valueRange = 20f..100f, steps = 15,
+                            onValueChangeFinished = { update { it.copy(threshold = t.toInt()) } },
                         )
-                        Text(
-                            when (cfg.action) {
-                                SlopAction.Label -> "Flagged posts get a label and stay fully visible."
-                                SlopAction.Blur -> "Flagged posts are blurred. Tap to show one."
-                                SlopAction.Hide -> "Flagged posts fold into a one-line note you can open."
-                            },
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (cfg.action != SlopAction.Label) {
-                            var t by remember(cfg.threshold) { mutableFloatStateOf(cfg.threshold.toFloat()) }
-                            Text("For posts scoring at least ${t.toInt()}% AI", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-                            ValueSlider(
-                                value = t, onValueChange = { t = it }, valueRange = 20f..100f, steps = 15,
-                                onValueChangeFinished = { update { it.copy(threshold = t.toInt()) } },
-                            )
-                            Text(
-                                "Known slop factories always count as 100%.",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Text("Known slop factories always count as 100%.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                     }
                 }
             }
-            SlopGroup("On your phone") {
-                SlopToggle(
-                    "Highlight bait phrases", "Underlines engagement bait in posts, using MaterialX's own rules. Nothing is sent.",
-                    cfg.highlightBait,
-                ) { v -> update { it.copy(highlightBait = v) } }
-            }
-            SlopGroup("About") {
-                ListItem(
-                    supportingContent = { Text("The community's labels, maps and stats") },
-                    trailingContent = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null) },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.padding(horizontal = 4.dp).heightIn(min = 56.dp)
-                        .then(Modifier.clickableRow { uri.openUri(REGISTRY_URL) }),
-                ) { Text("Zero Slop registry") }
-                ListItem(
-                    supportingContent = { Text("Clears what this phone cached. What you already sent stays in the registry.") },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                        .then(Modifier.clickableRow { container.zeroSlop.clear(); nav.showMessage("Zero Slop data cleared") }),
-                ) { Text("Forget labels and my answers") }
-            }
-            Text(
+        }
+        item { GroupLabel("On your phone") }
+        item {
+            SwitchRow(
+                Icons.Outlined.FormatUnderlined, "Highlight bait phrases", "Underlines engagement bait in posts, using MaterialX's own rules. Nothing is sent.",
+                scheme.secondaryContainer, scheme.onSecondaryContainer, CircleShape, CardPosition.Single, checked = cfg.highlightBait,
+            ) { v -> update { it.copy(highlightBait = v) } }
+        }
+        item { GroupLabel("About") }
+        item {
+            SettingsRow(
+                Icons.Outlined.Public, "Zero Slop registry", "The community's labels, maps and stats",
+                scheme.surfaceContainerHighest, scheme.onSurface, CircleShape, CardPosition.First, trailing = Icons.AutoMirrored.Outlined.OpenInNew,
+            ) { uri.openUri(REGISTRY_URL) }
+        }
+        item {
+            SettingsRow(
+                Icons.Outlined.DeleteSweep, "Forget labels and my answers", "Clears what this phone cached. What you already sent stays in the registry.",
+                scheme.surfaceContainerHighest, scheme.onSurface, CircleShape, CardPosition.Last,
+            ) { container.zeroSlop.clear(); nav.showMessage("Zero Slop data cleared") }
+        }
+        item {
+            SettingsNote(
                 "Zero Slop is a community project by woodrock (github.com/woodrock/zero-slop). MaterialX reads and adds to its " +
                     "registry with its own code; labels come from people and can be wrong.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 8.dp),
             )
-            Spacer(Modifier.height(32.dp))
         }
     }
 
@@ -165,12 +144,12 @@ fun ZeroSlopSettingsScreen(onBack: () -> Unit) {
             onDismissRequest = { explain = false },
             title = { Text("Zero Slop") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
                     Text("A community list of accounts and posts that mass-produce AI content and engagement bait.")
                     Bullet("Posts and profiles get labels like \"Slop factory\" or \"82% AI\".")
                     Bullet("You can blur or hide flagged posts.")
                     Bullet("Vote on labels and mark posts as slop or not, to help everyone.")
-                    Text("What's shared", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+                    Text("What's shared", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = Space.s))
                     Text(
                         "The IDs and @handles of posts you scroll past are checked against the Zero Slop registry. " +
                             "Your votes and answers are public and anonymous; nothing about your X account is sent. " +
@@ -191,32 +170,4 @@ private fun Bullet(text: String) {
         Text("•", modifier = Modifier.width(16.dp))
         Text(text, style = MaterialTheme.typography.bodyMedium)
     }
-}
-
-private fun Modifier.clickableRow(onClick: () -> Unit): Modifier = this.clickable(onClick = onClick)
-
-@Composable
-private fun SlopGroup(title: String?, content: @Composable () -> Unit) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        shape = MaterialTheme.shapes.extraLarge,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(vertical = 12.dp)) {
-            if (title != null) {
-                Text(title, style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-            }
-            content()
-        }
-    }
-}
-
-@Composable
-private fun SlopToggle(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    ListItem(
-        supportingContent = { Text(subtitle) },
-        trailingContent = { Switch(checked, onChange) },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.padding(horizontal = 4.dp),
-    ) { Text(title) }
 }

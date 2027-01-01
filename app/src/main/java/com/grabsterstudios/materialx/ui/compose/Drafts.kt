@@ -1,5 +1,9 @@
 package com.grabsterstudios.materialx.ui.compose
 
+import com.grabsterstudios.materialx.ui.common.PageMessage
+import com.grabsterstudios.materialx.ui.common.PageLoading
+import com.grabsterstudios.materialx.designsystem.Space
+import com.grabsterstudios.materialx.ui.post.positionOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableIntStateOf
 import android.net.Uri
@@ -67,7 +71,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import com.grabsterstudios.materialx.designsystem.ContentTabs
@@ -151,9 +154,9 @@ internal fun UnsentPanel(
     val scope = rememberCoroutineScope()
     Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Space.flush, vertical = Space.s), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to writing") }
-                Text("Unsent", style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.padding(start = 4.dp))
+                Text("Unsent", style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.padding(start = Space.xs))
             }
             val tabs = UnsentTab.entries
             ContentTabs(
@@ -167,12 +170,12 @@ internal fun UnsentPanel(
             HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
                 LazyColumn(
                     Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    contentPadding = PaddingValues(start = Space.page, end = Space.page, top = Space.s, bottom = Space.xl),
+                    verticalArrangement = Arrangement.spacedBy(Space.xxs),
                 ) {
                     when (tabs[page]) {
                         UnsentTab.Drafts -> {
-                            if (drafts.isEmpty()) item("empty") { Empty("No other drafts. What you write is saved here as you type, until it's posted. Drafts stay on this phone.") }
+                            if (drafts.isEmpty()) item("empty") { PageMessage("No other drafts. What you write is saved here as you type, until it's posted. Drafts stay on this phone.") }
                             itemsIndexed(drafts, key = { _, d -> d.id }) { i, d ->
                                 Box(Modifier.animateItem()) {
                                     DraftRow(
@@ -187,7 +190,7 @@ internal fun UnsentPanel(
                         UnsentTab.Scheduled -> {
                             xError?.let { e ->
                                 item("x-error") {
-                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = Space.m, vertical = Space.s)) {
                                         Text(
                                             "Couldn't load posts scheduled on X: $e", color = MaterialTheme.colorScheme.error,
                                             style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
@@ -197,11 +200,9 @@ internal fun UnsentPanel(
                                 }
                             }
                             if (onX == null && xError == null) item("loading") {
-                                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                                    LoadingIndicator()
-                                }
+                                PageLoading()
                             } else if (scheduled.isEmpty() && xError == null) item("empty") {
-                                Empty("Nothing scheduled. Use the arrow next to Post to pick a time.")
+                                PageMessage("Nothing scheduled. Use the arrow next to Post to pick a time.")
                             }
                             itemsIndexed(scheduled, key = { _, r -> r.key }) { i, r ->
                                 Box(Modifier.animateItem()) {
@@ -228,7 +229,7 @@ internal fun UnsentPanel(
                                 item("save") {
                                     FilledTonalButton(
                                         onClick = save, shapes = ButtonDefaults.shapes(),
-                                        modifier = Modifier.padding(bottom = 12.dp).heightIn(min = 48.dp),
+                                        modifier = Modifier.padding(start = Space.m, top = Space.s, bottom = Space.m).heightIn(min = 48.dp),
                                     ) {
                                         Icon(Icons.Outlined.BookmarkAdd, null, Modifier.size(20.dp))
                                         Spacer(Modifier.width(8.dp))
@@ -236,7 +237,7 @@ internal fun UnsentPanel(
                                     }
                                 }
                             }
-                            if (templates.isEmpty()) item("empty") { Empty("No templates yet. Save a post you write often, then start new ones from it here.") }
+                            if (templates.isEmpty()) item("empty") { PageMessage("No templates yet. Save a post you write often, then start new ones from it here.") }
                             itemsIndexed(templates, key = { _, d -> d.id }) { i, t ->
                                 Box(Modifier.animateItem()) {
                                     DraftRow(
@@ -307,18 +308,6 @@ internal fun UnsentPanel(
     }
 }
 
-private fun positionOf(i: Int, size: Int) = when {
-    size == 1 -> CardPosition.Single
-    i == 0 -> CardPosition.First
-    i == size - 1 -> CardPosition.Last
-    else -> CardPosition.Middle
-}
-
-@Composable
-private fun Empty(text: String) {
-    Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
-}
-
 /** A post X will publish: its time, text and media previews; tap to change it. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -329,8 +318,8 @@ private fun ScheduledOnXRow(p: ScheduledTweet, position: CardPosition, onOpen: (
         Row(Modifier.padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 4.dp)) {
             Surface(
                 color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer,
-                shape = MaterialShapes.Cookie9Sided.toShape(), modifier = Modifier.size(44.dp),
-            ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Schedule, null, Modifier.size(22.dp)) } }
+                shape = MaterialShapes.Cookie9Sided.toShape(), modifier = Modifier.size(48.dp),
+            ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Schedule, null, Modifier.size(24.dp)) } }
             Column(Modifier.weight(1f).padding(start = 16.dp, end = 4.dp)) {
                 Text(scheduleLabel(p.executeAt), style = MaterialTheme.typography.titleSmallEmphasized, color = scheme.primary)
                 Text(
@@ -339,7 +328,7 @@ private fun ScheduledOnXRow(p: ScheduledTweet, position: CardPosition, onOpen: (
                     color = if (p.text.isBlank()) scheme.onSurfaceVariant else scheme.onSurface, modifier = Modifier.padding(top = 4.dp),
                 )
                 if (p.mediaUrls.isNotEmpty()) {
-                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.padding(top = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                         p.mediaUrls.take(4).forEach { u ->
                             AsyncImage(u, null, contentScale = ContentScale.Crop, modifier = Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)))
                         }
@@ -386,8 +375,8 @@ private fun DraftRow(
                 color = if (failure != null) scheme.errorContainer else scheme.secondaryContainer,
                 contentColor = if (failure != null) scheme.onErrorContainer else scheme.onSecondaryContainer,
                 shape = shape.toShape(),
-                modifier = Modifier.size(44.dp),
-            ) { Box(contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(22.dp)) } }
+                modifier = Modifier.size(48.dp),
+            ) { Box(contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(24.dp)) } }
             Column(Modifier.weight(1f).padding(start = 16.dp, end = 4.dp)) {
                 scheduledAt?.let {
                     Text(scheduleLabel(it), style = MaterialTheme.typography.titleSmallEmphasized, color = scheme.tertiary, modifier = Modifier.padding(bottom = 4.dp))
@@ -410,7 +399,7 @@ private fun DraftRow(
                     maxLines = 3, overflow = TextOverflow.Ellipsis,
                 )
                 if (first.media.isNotEmpty()) {
-                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.padding(top = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                         first.media.forEach { m ->
                             AsyncImage(
                                 Uri.fromFile(File(m.path)), m.alt.ifBlank { null }, contentScale = ContentScale.Crop,
@@ -422,7 +411,7 @@ private fun DraftRow(
                 first.poll?.let { poll ->
                     Text(
                         "Poll: " + poll.filled.joinToString(" / "), style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp),
+                        color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = Space.s),
                     )
                 }
                 // Then what it is and when, quietly.
@@ -444,7 +433,7 @@ private fun DraftRow(
                     modifier = Modifier.padding(top = 8.dp),
                 )
                 failure?.let { f ->
-                    Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(top = Space.s), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             (if (f.scheduledFor != null) "Couldn't schedule" else "Didn't send") +
                                 (if (f.posted > 0) " (${f.posted} of ${parts.size} posted)" else "") + ": " + f.message,

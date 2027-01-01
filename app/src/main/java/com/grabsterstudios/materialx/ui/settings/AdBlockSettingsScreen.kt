@@ -1,5 +1,8 @@
 package com.grabsterstudios.materialx.ui.settings
 
+import com.grabsterstudios.materialx.ui.post.positionOf
+import androidx.compose.foundation.layout.Arrangement
+import com.grabsterstudios.materialx.designsystem.Space
 import android.content.Context
 import android.net.Uri
 import android.text.format.DateUtils
@@ -52,7 +55,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.grabsterstudios.materialx.LocalAppContainer
@@ -79,13 +81,6 @@ import java.io.IOException
 import java.util.UUID
 
 private const val FEW_RULES = 6
-
-private fun positionOf(i: Int, size: Int) = when {
-    size == 1 -> CardPosition.Single
-    i == 0 -> CardPosition.First
-    i == size - 1 -> CardPosition.Last
-    else -> CardPosition.Middle
-}
 
 /** Ads, your own filters, web blocklists, and moving them between phones (D76, D77). */
 @Composable
@@ -136,15 +131,15 @@ fun AdBlockSettingsScreen(onBack: () -> Unit) {
             ChoiceChipsRow(
                 listOf<RuleKind?>(null) + RuleKind.entries, kind, { kind = it },
                 { when (it) { null -> "All"; RuleKind.Word -> "Words"; RuleKind.Pattern -> "Patterns"; RuleKind.Account -> "Accounts"; RuleKind.Website -> "Websites" } },
-                contentPadding = PaddingValues(bottom = 8.dp),
+                contentPadding = PaddingValues(bottom = Space.s),
             )
         }
         if (shown.isEmpty()) item("no-rules") {
-            Surface(color = scheme.surfaceContainer, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth()) {
+            SettingsCard(CardPosition.Single) {
                 Text(
                     "Hide or collapse posts by word, account or website. Filters work in your feeds, search, notifications and replies, " +
                         "not on profiles you open or in your bookmarks.",
-                    style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, modifier = Modifier.padding(20.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
                 )
             }
         }
@@ -156,13 +151,13 @@ fun AdBlockSettingsScreen(onBack: () -> Unit) {
             )
         }
         item("add-rule") {
-            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(top = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
                 FilledTonalButton(onClick = { adding = true }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Icon(Icons.Filled.Add, null)
                     Spacer(Modifier.width(8.dp))
                     Text("Add filter")
                 }
-                if (shown.size > FEW_RULES) TextButton(onClick = { all = !all }, modifier = Modifier.padding(start = 8.dp).heightIn(min = 48.dp)) {
+                if (shown.size > FEW_RULES) TextButton(onClick = { all = !all }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(if (all) "Show fewer" else "Show all ${shown.size}")
                 }
             }
@@ -219,7 +214,7 @@ fun AdBlockSettingsScreen(onBack: () -> Unit) {
             ) { addList = true }
         }
         item("list-note") {
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Column(Modifier.padding(horizontal = Space.m, vertical = Space.s)) {
                 Text(
                     "For X's web pages inside the app: Grok, Chat, Premium and X's settings. Lists come straight from their makers and update weekly on Wi-Fi.",
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
@@ -274,11 +269,11 @@ fun AdBlockSettingsScreen(onBack: () -> Unit) {
 private fun CountCard(c: BlockCounts, onReset: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Surface(color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(Space.m), horizontalArrangement = Arrangement.spacedBy(Space.m), verticalAlignment = Alignment.CenterVertically) {
             Surface(color = scheme.primary, contentColor = scheme.onPrimary, shape = MaterialShapes.Cookie9Sided.toShape(), modifier = Modifier.size(72.dp)) {
                 androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Shield, null, Modifier.size(32.dp)) }
             }
-            Column(Modifier.weight(1f).padding(start = 20.dp)) {
+            Column(Modifier.weight(1f)) {
                 Text(compactCount(c.total, showZero = true), style = MaterialTheme.typography.displaySmallEmphasized)
                 Text(
                     "blocked since " + DateUtils.formatDateTime(LocalContext.current, c.since, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH),
@@ -298,22 +293,16 @@ private fun CountCard(c: BlockCounts, onReset: () -> Unit) {
 private fun RuleRow(r: FilterRule, now: Long, hits: Long, position: CardPosition, onClick: () -> Unit, onEnabled: (Boolean) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Surface(onClick = onClick, color = scheme.surfaceContainer, shape = cardShape(position, 28.dp), modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.heightIn(min = 76.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(color = scheme.tertiaryContainer, contentColor = scheme.onTertiaryContainer, shape = CircleShape, modifier = Modifier.size(48.dp)) {
-                androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) { Icon(r.kind.icon, r.kind.name) }
-            }
-            Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                Text(r.label(), style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(
-                    listOfNotNull(
-                        if (r.action == RuleAction.Hide) "Hide" else "Collapse", r.timeLeft(now),
-                        if (hits > 0) "${compactCount(hits)} blocked" else null,
-                    ).joinToString(" · "),
-                    style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
-                )
-            }
-            Switch(r.enabled, onEnabled, modifier = Modifier.semantics { contentDescription = "Use ${r.label()}" })
-        }
+        SettingsRowContent(
+            r.label(),
+            listOfNotNull(
+                if (r.action == RuleAction.Hide) "Hide" else "Collapse", r.timeLeft(now),
+                if (hits > 0) "${compactCount(hits)} blocked" else null,
+            ).joinToString(" · "),
+            titleLines = 2,
+            leading = { SettingsBadge(r.kind.icon, scheme.tertiaryContainer, scheme.onTertiaryContainer, description = r.kind.name) },
+            trailing = { Switch(r.enabled, onEnabled, modifier = Modifier.semantics { contentDescription = "Use ${r.label()}" }) },
+        )
     }
 }
 
@@ -321,14 +310,13 @@ private fun RuleRow(r: FilterRule, now: Long, hits: Long, position: CardPosition
 private fun ListRow(l: WebList, position: CardPosition, detail: String, failed: Boolean, onEnabled: (Boolean) -> Unit, onRemove: (() -> Unit)?) {
     val scheme = MaterialTheme.colorScheme
     Surface(color = scheme.surfaceContainer, shape = cardShape(position, 28.dp), modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.heightIn(min = 76.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                Text(l.name, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(detail, style = MaterialTheme.typography.bodyMedium, color = if (failed) scheme.error else scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            onRemove?.let { IconButton(onClick = it) { Icon(Icons.Outlined.Delete, "Remove ${l.name}") } }
-            Switch(l.enabled, onEnabled, modifier = Modifier.semantics { contentDescription = "Use ${l.name}" })
-        }
+        SettingsRowContent(
+            l.name, detail, faded = if (failed) scheme.error else scheme.onSurfaceVariant, titleLines = 1, subtitleLines = 2,
+            trailing = {
+                onRemove?.let { IconButton(onClick = it) { Icon(Icons.Outlined.Delete, "Remove ${l.name}") } }
+                Switch(l.enabled, onEnabled, modifier = Modifier.semantics { contentDescription = "Use ${l.name}" })
+            },
+        )
     }
 }
 

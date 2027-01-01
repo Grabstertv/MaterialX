@@ -1,6 +1,10 @@
 package com.grabsterstudios.materialx.ui.compose
 
+import androidx.compose.foundation.layout.PaddingValues
+import com.grabsterstudios.materialx.ui.common.pageCard
+import com.grabsterstudios.materialx.designsystem.Space
 import androidx.compose.runtime.mutableIntStateOf
+import com.grabsterstudios.materialx.designsystem.scrimColor
 import com.grabsterstudios.materialx.designsystem.revealOut
 import com.grabsterstudios.materialx.designsystem.revealIn
 import androidx.compose.animation.AnimatedVisibility
@@ -132,7 +136,7 @@ internal fun ReplyControlRow(control: ReplyControl, enabled: Boolean, onClick: (
     val color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         modifier.clip(RoundedCornerShape(24.dp)).clickable(enabled = enabled, onClick = onClick)
-            .heightIn(min = 48.dp).padding(horizontal = 12.dp),
+            .heightIn(min = 48.dp).padding(horizontal = Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(control.icon, null, tint = color, modifier = Modifier.size(20.dp))
@@ -146,12 +150,12 @@ internal fun ReplyControlRow(control: ReplyControl, enabled: Boolean, onClick: (
 @Composable
 fun ReplyControlSheet(current: ReplyControl, title: String = "Who can reply?", onPick: (ReplyControl) -> Unit, onDismiss: () -> Unit) {
     val state = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.padding(horizontal = 24.dp))
+    ModalBottomSheet(scrimColor = scrimColor(), onDismissRequest = onDismiss, sheetState = state) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = Space.l)) {
+            Text(title, style = MaterialTheme.typography.headlineSmallEmphasized, modifier = Modifier.padding(horizontal = Space.l))
             Text(
                 "Anyone mentioned can always reply.", style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 12.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = Space.l, end = Space.l, top = Space.xs, bottom = Space.m),
             )
             ReplyControl.entries.forEach { c ->
                 val on = c == current
@@ -163,8 +167,8 @@ fun ReplyControlSheet(current: ReplyControl, title: String = "Who can reply?", o
                         shape = MaterialShapes.Cookie9Sided.toShape(),
                         color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(44.dp),
-                    ) { Box(contentAlignment = Alignment.Center) { Icon(c.icon, null, Modifier.size(22.dp)) } }
+                        modifier = Modifier.size(48.dp),
+                    ) { Box(contentAlignment = Alignment.Center) { Icon(c.icon, null, Modifier.size(24.dp)) } }
                     Spacer(Modifier.width(16.dp))
                     Text(
                         c.label, style = if (on) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.titleMedium,
@@ -194,7 +198,7 @@ internal fun PostSplitButton(
         SplitButtonLayout(
             leadingButton = {
                 SplitButtonDefaults.LeadingButton(onClick = onPost, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
-                    if (scheduled) { Icon(Icons.Outlined.Schedule, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }
+                    if (scheduled) { Icon(Icons.Outlined.Schedule, null, Modifier.size(18.dp)); Spacer(Modifier.width(Space.s)) }
                     Text(label)
                 }
             },
@@ -236,11 +240,11 @@ internal fun ScheduleChip(
         color = if (phone) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer,
         contentColor = if (phone) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
         shape = MaterialTheme.shapes.large,
-        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        modifier = modifier.pageCard(),
     ) {
-        Row(Modifier.clickable(onClick = onEdit).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Schedule, null, Modifier.size(20.dp))
-            Spacer(Modifier.width(12.dp))
+        Row(Modifier.clickable(onClick = onEdit).padding(start = Space.m, end = Space.xs, top = Space.s, bottom = Space.s), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Schedule, null, Modifier.size(24.dp))
+            Spacer(Modifier.width(Space.m))
             Column(Modifier.weight(1f)) {
                 Text(scheduleLabel(at), style = MaterialTheme.typography.titleSmallEmphasized)
                 Text(
@@ -250,7 +254,7 @@ internal fun ScheduleChip(
                 )
             }
             if (canClear) IconButton(onClick = onClear, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Filled.Close, "Don't schedule") }
-            else Spacer(Modifier.width(12.dp))
+            else Spacer(Modifier.width(Space.m))
         }
     }
 }
@@ -328,13 +332,13 @@ internal fun PollEditor(poll: DraftPoll, onChange: (DraftPoll) -> Unit, onRemove
         shape = RoundedCornerShape(24.dp),
         modifier = modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 12.dp)) {
+        Column(Modifier.padding(start = Space.m, end = Space.s, top = Space.s, bottom = Space.m)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Poll", style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.weight(1f).padding(start = 4.dp))
+                Text("Poll", style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.weight(1f))
                 IconButton(onClick = onRemove, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Filled.Close, "Remove poll") }
             }
             poll.choices.forEachIndexed { i, c ->
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 8.dp, bottom = 6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = Space.s, bottom = Space.s)) {
                     OutlinedTextField(
                         value = c,
                         onValueChange = { v -> onChange(poll.copy(choices = poll.choices.toMutableList().also { it[i] = v.replace("\n", "").take(DraftPoll.MAX_CHOICE) })) },
@@ -354,16 +358,16 @@ internal fun PollEditor(poll: DraftPoll, onChange: (DraftPoll) -> Unit, onRemove
             if (poll.choices.size < DraftPoll.MAX_CHOICES) {
                 TextButton(
                     onClick = { onChange(poll.copy(choices = poll.choices + "")) },
-                    modifier = Modifier.heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(0.dp), modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text("Add a choice") }
             }
             Text(
                 "Poll length", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 6.dp),
+                modifier = Modifier.padding(vertical = Space.s),
             )
             var custom by remember { mutableStateOf(false) }
             val preset = POLL_PRESETS.any { it.first == poll.minutes }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(end = 8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s), modifier = Modifier.padding(end = 8.dp)) {
                 POLL_PRESETS.forEach { (m, label) ->
                     ToggleButton(
                         checked = poll.minutes == m && !custom, onCheckedChange = { custom = false; onChange(poll.copy(minutes = m)) },
@@ -425,7 +429,7 @@ fun pollLength(minutes: Int): String {
 internal fun KeptMedia(count: Int, urls: List<String>, onRemove: () -> Unit, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (urls.isNotEmpty()) {
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 urls.take(4).forEach { u ->
                     coil3.compose.AsyncImage(
                         model = u, contentDescription = null,

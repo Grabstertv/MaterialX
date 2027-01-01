@@ -1,11 +1,11 @@
 package com.grabsterstudios.materialx.ui.compose
 
+import com.grabsterstudios.materialx.designsystem.Space
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -100,14 +100,14 @@ internal fun SegmentEditor(
             // The thread line runs from this avatar down to the next post's.
             .drawBehind {
                 if (index < count - 1) {
-                    val x = (16 + 20).dp.toPx()
-                    drawLine(line, Offset(x, (12 + 40 + 6).dp.toPx()), Offset(x, size.height + 6.dp.toPx()), 2.dp.toPx(), StrokeCap.Round)
+                    val x = (Space.l + AVATAR / 2).toPx()
+                    drawLine(line, Offset(x, (Space.m + AVATAR + Space.xs).toPx()), Offset(x, size.height + (Space.m - Space.xs).toPx()), 2.dp.toPx(), StrokeCap.Round)
                 }
             }
-            .padding(start = 16.dp, end = 12.dp, top = 12.dp),
+            .padding(start = Space.l, end = if (index > 0) Space.flush else Space.l, top = Space.m),
     ) {
         PostAsAvatar(viewer, accounts, badge = index == 0, onPick = onAccount)
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(Space.s))
         Column(Modifier.weight(1f)) {
             Box(Modifier.fillMaxWidth().heightIn(min = 72.dp)) {
                 if (seg.text.isEmpty()) {
@@ -219,3 +219,7 @@ fun weightedLength(text: String): Int {
     }
     return total
 }
+
+private val AVATAR = 40.dp
+/** Where what you write starts: beside your picture, as a name does in the feed. */
+internal val WRITING_START = Space.l + AVATAR + Space.s

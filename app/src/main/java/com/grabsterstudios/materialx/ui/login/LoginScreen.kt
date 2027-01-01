@@ -1,5 +1,6 @@
 package com.grabsterstudios.materialx.ui.login
 
+import com.grabsterstudios.materialx.designsystem.Space
 import com.grabsterstudios.materialx.ui.web.WebViewCache
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.key
@@ -87,6 +88,7 @@ fun LoginScreen(onLoggedIn: (XSession) -> Unit, onCancel: (() -> Unit)? = null) 
                         }
                     }
                 },
+                contentPadding = Space.bar,
             )
         },
     ) { padding ->
